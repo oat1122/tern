@@ -76,6 +76,9 @@ pub struct Outbox {
 	/// Files `media` nodes named since the last [`Self::take_named_media`],
 	/// with their pane, oldest first.
 	pub(super) named_media:    Vec<(u64, stencil_term::NamedMedia)>,
+	/// Messages agent chats sent: the block, and the `<agent>:<session>` it
+	/// went to ([`super::Session::take_letters`]).
+	pub(super) letters:        Vec<(u64, String)>,
 	/// Hosts whose daemon client was attached afresh, oldest first
 	/// ([`Self::take_reattached`]).
 	pub(super) reattached:     Vec<hosts::HostId>,

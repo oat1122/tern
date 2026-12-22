@@ -4,6 +4,9 @@ use stencil_filetype::{clipboard::Text, mime};
 
 use super::*;
 
+/// How many letters may wait for the view ([`Session::take_letters`]).
+const LETTERS: usize = 16;
+
 /// What [`Session::poll`] changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Polled {
@@ -412,6 +415,17 @@ impl Session {
 					},
 					ShellEvent::TransferRequest(request) => {
 						term.respond(|s| s.permit_transfer(&request.id, false));
+					},
+					ShellEvent::Other(Event::UserVar { name, value: Some(value) })
+						if name == shell_events::SENT_VAR =>
+					{
+						// Any program can write this: more than fly at once are
+						// dropped.
+						if self.out.letters.len() < LETTERS
+							&& let Some(to) = shell_events::parse_sent(&value)
+						{
+							self.out.letters.push((pane.id, to.to_owned()));
+						}
 					},
 					ShellEvent::Other(Event::MediaNamed(named)) => {
 						self.out.named_media.push((pane.id, named));

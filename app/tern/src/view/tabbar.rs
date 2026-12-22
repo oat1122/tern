@@ -1008,6 +1008,7 @@ pub fn mount(app: &mut Tern) {
 	{
 		super::team::install(app, team.expect("mounted tabbar team"));
 		super::colab::install(app, colab.expect("mounted tabbar colab"));
+		super::letters::install(app, bar);
 	}
 	super::inbox::badge(app, inner, None);
 }

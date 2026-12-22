@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// Whether steps of a to-do list are neither done nor dropped.
+pub(super) fn steps_left(entries: &[acp::PlanEntry]) -> bool {
+	entries.iter().any(|e| {
+		e.status != acp::PlanEntryStatus::Completed
+			&& e
+				.meta
+				.as_ref()
+				.is_none_or(|m| !m.contains_key(ext::STEP_STATUS))
+	})
+}
+
 impl Transcript {
 	/// A `compaction_update`: the first one places the compaction, later
 	/// ones patch it (an omitted `summary` / `error` keeps its value, `null`
@@ -87,9 +98,11 @@ impl Transcript {
 		{
 			*old = entries;
 			item.rev += 1;
+			let id = item.id;
+			self.todos = Some(Todos { at: TodosAt::Turn(id), written: false });
 			return;
 		}
-		self.with_turn(now, |turn, _| {
+		let index = self.with_turn(now, |turn, index| {
 			if let Some(Block::Plan(old)) =
 				turn.blocks.iter_mut().find(|b| matches!(b, Block::Plan(_)))
 			{
@@ -98,7 +111,62 @@ impl Transcript {
 				end_thinking(turn, now);
 				turn.blocks.push(Block::Plan(entries));
 			}
+			index
 		});
+		let at = TodosAt::Turn(self.items[index].id);
+		self.todos = Some(Todos { at, written: false });
+	}
+
+	/// The to-do list at `at`, unless it is gone or removed.
+	pub(super) fn todos_at(&self, at: &TodosAt) -> Option<&[acp::PlanEntry]> {
+		fn blocks(item: &Item) -> Option<&[Block]> {
+			match &item.entry {
+				Entry::Turn(turn) => Some(&turn.blocks),
+				_ => None,
+			}
+		}
+		match at {
+			TodosAt::Turn(id) => {
+				let item = self.items.iter().rev().find(|item| item.id == *id)?;
+				blocks(item)?.iter().find_map(|b| match b {
+					Block::Plan(entries) => Some(entries.as_slice()),
+					_ => None,
+				})
+			},
+			TodosAt::Doc(id) => {
+				let &Loc { entry, slot: Slot::Block(i) } = self.plans.get(id)? else {
+					return None;
+				};
+				match blocks(self.items.get(entry)?)?.get(i)? {
+					Block::PlanDoc(PlanDoc {
+						body: PlanBody::Items(entries), removed: false, ..
+					}) => Some(entries),
+					_ => None,
+				}
+			},
+		}
+	}
+
+	/// The user writes: the to-do list is from before that. One that was
+	/// already, and outlived the turn since, is over.
+	pub(super) fn user_wrote(&mut self) {
+		let live = self.live.is_some();
+		match &mut self.todos {
+			Some(todos) if live || !todos.written => todos.written = true,
+			todos => *todos = None,
+		}
+	}
+
+	/// A turn ends: with it a to-do list that is done, or that the agent left
+	/// as it was though the user wrote.
+	pub(super) fn todos_after_turn(&mut self) {
+		let over = self
+			.todos
+			.as_ref()
+			.is_some_and(|todos| todos.written || !self.todos_at(&todos.at).is_some_and(steps_left));
+		if over {
+			self.todos = None;
+		}
 	}
 
 	/// A `plan_update`: the plan document of its `planId` is placed in the
@@ -119,14 +187,14 @@ impl Transcript {
 			},
 		};
 		let id = id.0.to_string();
+		let doc = PlanDoc { id: id.clone(), body, removed: false };
+		if doc.is_todos() {
+			self.todos = Some(Todos { at: TodosAt::Doc(id.clone()), written: false });
+		}
 		if self.plans.contains_key(&id) {
-			self.with_plan(&id, |doc| {
-				doc.body = body;
-				doc.removed = false;
-			});
+			self.with_plan(&id, |old| *old = doc);
 			return;
 		}
-		let doc = PlanDoc { id: id.clone(), body, removed: false };
 		let at = self.with_turn(now, |turn, index| {
 			end_thinking(turn, now);
 			turn.blocks.push(Block::PlanDoc(doc));

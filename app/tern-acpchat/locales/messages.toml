@@ -14253,6 +14253,10 @@ vi = "{count, plural, other {cập nhật {count} mục}}"
 zh-Hans = "{count, plural, other {更新 {count} 项}}"
 zh-Hant = "{count, plural, other {更新 {count} 項}}"
 
+[view_tools_todo.before_your_message]
+en = "Plan from before your last message"
+th = "แผนจากก่อนข้อความล่าสุดของคุณ"
+
 [view_tools_todo.todo]
 en = "Todo"
 ar = "مهام"

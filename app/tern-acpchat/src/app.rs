@@ -14,7 +14,10 @@
 //! Windows) wakes the loop the same way and quits it as the user would
 //! ([`stencil_os::hangup`]): `session/close`, then the agent stopped.
 
-use std::time::{Duration, Instant};
+use std::{
+	collections::HashSet,
+	time::{Duration, Instant},
+};
 
 use flume::Receiver;
 use serde::Serialize;
@@ -375,6 +378,9 @@ struct Prompts {
 	/// heavy work on Google Colab ([`crate::prompt::colab_mode`]). `None`
 	/// without a `colab` program to do it with.
 	colab:    Option<bool>,
+	/// The calls whose message to another session was announced
+	/// ([`osc::SENT_VAR`]).
+	letters:  HashSet<String>,
 }
 
 /// The program status (OSC 7501): what was last reported and what it

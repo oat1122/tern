@@ -7,7 +7,7 @@ use stencil_acp::{
 };
 use tern_sdk::ui::Node;
 
-use super::{Effect, End, ForkPoint, Limits, Rewind, Transcript};
+use super::{Effect, End, ForkPoint, Limits, PINNED_PLAN, Rewind, Transcript};
 use crate::{
 	model::{Block, CompactionStatus, Entry, Tone, ToolStatus, TurnStatus, User},
 	msg::Msg,
@@ -1033,11 +1033,87 @@ fn ctrl_o_opens_every_fold_until_pressed_again_and_ctrl_t_folds_the_to_do_list()
 	assert_eq!(t.fold("c1/compaction"), None, "back to the defaults");
 	assert_eq!(collapsed(&t), json!(true));
 
-	let todos = format!("plan-{}", t.items()[1].id);
 	assert!(t.toggle_todos());
-	assert_eq!(t.fold(&todos), Some(true));
+	assert_eq!(t.fold(PINNED_PLAN), Some(true), "the list over the composer");
 	assert!(t.toggle_todos());
-	assert_eq!(t.fold(&todos), Some(false));
+	assert_eq!(t.fold(PINNED_PLAN), Some(false));
+}
+
+#[test]
+fn terns_to_do_tool_is_the_plan_over_the_composer_until_it_is_done_or_dropped() {
+	let call = |id: &str, statuses: [&str; 2]| {
+		json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": "todo_write (tern MCP Server)",
+			"kind": "other", "status": "pending", "rawInput": {"todos": [
+				{"content": "Build", "status": statuses[0]}, {"content": "Test", "status": statuses[1]}]}})
+	};
+	let pinned = |t: &Transcript| {
+		t.pinned_plan()
+			.map(|(entries, stale)| (entries.len(), stale))
+	};
+	let mut t = Transcript::new();
+	t.submit("go", 0, 1_000);
+	assert_eq!(pinned(&t), None);
+	apply(&mut t, call("a", ["in_progress", "pending"]), 1_100);
+	apply(
+		&mut t,
+		json!({"sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"}),
+		1_200,
+	);
+	assert_eq!(t.working(), Some("Build"));
+	let Entry::Turn(turn) = &t.items()[1].entry else {
+		panic!("a turn");
+	};
+	assert!(matches!(turn.blocks.as_slice(), [Block::Plan(_)]), "no card for the call");
+	t.end_turn(End::Response(json!({"stopReason": "end_turn"})), 1_300);
+	assert_eq!(pinned(&t), Some((2, false)), "steps are left");
+	t.submit("wait", 0, 1_400);
+	assert_eq!(pinned(&t), Some((2, true)), "from before the message");
+	apply(&mut t, call("b", ["completed", "completed"]), 1_500);
+	assert_eq!(pinned(&t), Some((2, false)), "done, while the turn runs");
+	t.end_turn(End::Response(json!({"stopReason": "end_turn"})), 1_600);
+	assert_eq!(pinned(&t), None);
+	assert!(t.is_todo_call("a") && !t.is_todo_call("c"));
+}
+
+/// Claude and Codex send their list as a `plan_update`, which stays one block
+/// however many turns it lives.
+#[test]
+fn an_agents_own_list_is_over_the_composer_until_a_turn_leaves_it_as_it_was() {
+	let list = |id: &str, statuses: [&str; 2]| {
+		json!({"sessionUpdate": "plan_update", "plan": {"type": "items", "planId": id, "entries": [
+			{"content": "Build", "priority": "medium", "status": statuses[0]},
+			{"content": "Test", "priority": "medium", "status": statuses[1]}]}})
+	};
+	let pinned = |t: &Transcript| {
+		t.pinned_plan()
+			.map(|(entries, stale)| (entries.len(), stale))
+	};
+	let end = |t: &mut Transcript, now| {
+		t.end_turn(End::Response(json!({"stopReason": "end_turn"})), now);
+	};
+	let mut t = Transcript::new();
+	t.submit("go", 0, 1_000);
+	apply(&mut t, list("plan:toolu_1", ["in_progress", "pending"]), 1_050);
+	assert_eq!(pinned(&t), None, "a subagent's list stays in the chat");
+	apply(&mut t, list("plan", ["in_progress", "pending"]), 1_100);
+	assert_eq!(pinned(&t), Some((2, false)));
+	t.steer_user(User::new("also lint".into(), 0, 1_200));
+	assert_eq!(pinned(&t), Some((2, true)));
+	apply(&mut t, list("plan", ["completed", "in_progress"]), 1_300);
+	assert_eq!(pinned(&t), Some((2, false)), "taken up after the steer");
+	end(&mut t, 1_400);
+	assert_eq!(pinned(&t), Some((2, false)), "a step is left");
+	t.submit("something else", 0, 1_500);
+	assert_eq!(pinned(&t), Some((2, true)));
+	end(&mut t, 1_600);
+	t.submit("and more", 0, 1_700);
+	assert_eq!(pinned(&t), None, "the last turn dropped it");
+	apply(&mut t, list("plan", ["completed", "completed"]), 1_800);
+	assert_eq!(pinned(&t), Some((2, false)), "taken up again");
+	assert!(t.toggle_todos());
+	assert_eq!(t.fold(PINNED_PLAN), Some(true));
+	end(&mut t, 1_900);
+	assert_eq!(pinned(&t), None, "done");
 }
 
 /// A running compaction without a summary is a bare divider (no fold, no

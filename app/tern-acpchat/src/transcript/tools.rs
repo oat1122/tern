@@ -67,6 +67,23 @@ impl Transcript {
 		self.tools.insert(id, at);
 	}
 
+	/// Takes the list off a call of Tern's own to-do tool ([`todo`]), which is
+	/// the turn's plan and draws no card; `false` for any other call.
+	fn todo_list(&mut self, tool: &Tool, now: u64) -> bool {
+		if !todo::is_ours(tool.given.as_deref(), Some(&tool.title)) {
+			return false;
+		}
+		if let Some(entries) = todo::of_call(tool.raw_input.as_ref()) {
+			self.plan(entries, now);
+		}
+		true
+	}
+
+	/// Whether call `id` is one of Tern's own to-do tool.
+	pub fn is_todo_call(&self, id: &str) -> bool {
+		self.todo_calls.contains(id)
+	}
+
 	pub(super) fn tool_call(
 		&mut self,
 		call: acp::ToolCall,
@@ -101,6 +118,10 @@ impl Transcript {
 		tool.raw_input = call.raw_input;
 		tool.raw_output = call.raw_output;
 		merge_meta(&mut tool, call.meta.as_ref());
+		if parent.is_none() && self.todo_list(&tool, now) {
+			self.todo_calls.insert(id);
+			return;
+		}
 		tool.resolve();
 		tool.images = upload(&tool.content, read_image(&tool, live), blob);
 		if tool.status.settled() {
@@ -121,6 +142,12 @@ impl Transcript {
 		blob: &mut dyn FnMut(Vec<u8>, &str) -> Option<String>,
 	) {
 		let id = update.tool_call_id.0.to_string();
+		if self.todo_calls.contains(&id) {
+			if let Some(entries) = todo::of_call(update.fields.raw_input.as_ref()) {
+				self.plan(entries, now);
+			}
+			return;
+		}
 		if !self.tools.contains_key(&id) {
 			self.place(Tool::new(id.clone(), now), parent, now);
 		}

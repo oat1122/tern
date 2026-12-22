@@ -1,7 +1,7 @@
 //! The window's agent team ([`crate::team`]) over its blocks: starting it,
 //! and handing each agent what it is to hear between its turns.
 
-use super::{Pane, Session};
+use super::{Pane, Session, shell_events::SessionHandle};
 use crate::{
 	plugins::{cx::agents::state, ops::agents::exited},
 	settings::AgentPlacement,
@@ -96,6 +96,28 @@ impl Session {
 			team.members[at].reply = reply;
 		}
 		Ok(())
+	}
+
+	/// The messages agents sent each other since the last call, as the blocks
+	/// they went from and to, oldest first; those to a chat no block here shows
+	/// are left out.
+	pub fn take_letters(&mut self) -> Vec<(u64, u64)> {
+		let sent = std::mem::take(&mut self.out.letters);
+		let mut letters: Vec<(u64, u64)> = sent
+			.into_iter()
+			.filter_map(|(from, session)| {
+				let chat = Some(SessionHandle::Acp(session));
+				let to = self
+					.panes
+					.iter()
+					.find(|pane| pane.reported_chat() == chat)?;
+				Some((from, to.id))
+			})
+			.collect();
+		if let Some(team) = &mut self.team {
+			letters.append(&mut team.letters);
+		}
+		letters
 	}
 
 	/// Follows the members' turns and hands the idle ones their next message

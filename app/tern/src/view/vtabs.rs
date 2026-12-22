@@ -1026,7 +1026,7 @@ pub fn set_filter(app: &mut Tern, query: &str) {
 
 /// Every visible tab element by tab id: the vertical rows, else the tab
 /// bar's buttons.
-fn tab_nodes(app: &Tern) -> Vec<(u64, NodeId)> {
+pub(super) fn tab_nodes(app: &Tern) -> Vec<(u64, NodeId)> {
 	if vertical(app) {
 		rows(app).collect()
 	} else {

@@ -220,6 +220,8 @@ pub mod tabdrag;
 mod tabrow;
 pub mod tabswipe;
 #[cfg(desktop)]
+mod letters;
+#[cfg(desktop)]
 mod team;
 pub mod term_actions;
 pub mod term_blocks;

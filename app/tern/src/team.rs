@@ -238,6 +238,9 @@ pub struct Team {
 	last_id:     u32,
 	/// Messages the agents sent each other.
 	messages:    u32,
+	/// What went from one member's block to another's since the window last
+	/// showed it ([`crate::session::Session::take_letters`]).
+	pub letters: Vec<(u64, u64)>,
 	/// The lead was told that everyone went quiet, since a task last moved on.
 	roused:      bool,
 	/// The lead is to sum the work up; the team ends once it hears so.
@@ -285,6 +288,7 @@ impl Team {
 			stalled: false,
 			last_id: 0,
 			messages: 0,
+			letters: Vec::new(),
 			roused: false,
 			closing: false,
 		};
@@ -416,6 +420,7 @@ impl Team {
 				self.moved(at, TaskState::Review, note);
 				let brief = self.review_brief(at);
 				self.members[reviewer].queue.push_back(brief);
+				self.letter(me, reviewer);
 				self.assign();
 				Ok(format!("task {task} goes to review; end your turn"))
 			},
@@ -483,6 +488,8 @@ impl Team {
 			"The review of task {task} found problems. Fix them, then run `tern team done {task} \
 			 \"what you changed and how you checked it\"`.\n\n{note}"
 		));
+		let owner = self.tasks[at].owner;
+		self.letter(me, owner);
 		// Back in line: another task may hold its files by now.
 		self.moved(at, TaskState::Todo, note);
 		self.assign();
@@ -530,6 +537,7 @@ impl Team {
 			self.members[me].name, self.members[me].name
 		);
 		self.members[to].queue.push_back(text);
+		self.letter(me, to);
 		self.stalled = false;
 		if self.messages >= MAX_MESSAGES {
 			self.phase = Phase::Paused;
@@ -843,13 +851,24 @@ impl Team {
 					})
 			});
 			let Some(at) = next else { continue };
-			let brief = self.tasks[at]
-				.resume
-				.take()
-				.unwrap_or_else(|| self.task_brief(at));
+			// One taken up again comes from the reviewer, who already sent it,
+			// or from the user.
+			let brief = if let Some(again) = self.tasks[at].resume.take() {
+				again
+			} else {
+				self.letter(self.with_role(Role::Lead), owner);
+				self.task_brief(at)
+			};
 			self.tasks[at].state = TaskState::Working;
 			self.members[owner].queue.push_back(brief);
 		}
+	}
+
+	/// Notes that something went from member `from` to member `to`.
+	fn letter(&mut self, from: usize, to: usize) {
+		self
+			.letters
+			.push((self.members[from].pane, self.members[to].pane));
 	}
 
 	/// Moves task `at` on: the counters that watch for idling start over.

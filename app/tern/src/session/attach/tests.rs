@@ -19,6 +19,27 @@ fn reattach_keeps_the_program_behind_a_conversation_title() {
 	}
 }
 
+/// A chat that ran before this window attached says its session only in the
+/// screen it left.
+#[test]
+fn a_letter_reaches_a_chat_that_ran_before_this_window() {
+	use stencil_encoding::base64::{Engine as _, STANDARD};
+	use stencil_term::{Inbox, Screen, Terminal};
+
+	use crate::session::tests::Played;
+
+	let mut screen = Screen::new(80, 24);
+	let id = STANDARD.encode(b"claude:abc");
+	screen.feed(format!("\x1b]1337;SetUserVar=tern_acp_session={id}\x07").as_bytes());
+	let restored = Screen::restore(&screen.save(), Default::default()).unwrap();
+	let mut session = Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true);
+	let mut pane = Pane::new(77, std::env::temp_dir(), None);
+	pane.term = Some(Terminal::remote(restored, Played, &Inbox::new()));
+	session.panes.push(pane);
+	session.out.letters = vec![(5, "claude:gone".into()), (5, "claude:abc".into())];
+	assert_eq!(session.take_letters(), [(5, 77)]);
+}
+
 #[cfg(desktop)]
 #[test]
 fn restart_is_one_replacement_even_if_the_mirror_missed_the_wake() {

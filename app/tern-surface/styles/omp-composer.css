@@ -2154,6 +2154,70 @@
 		color: var(--t4);
 	}
 
+	/* ---------- the agent's plan, over the activity line: a heading that
+	   folds it, then its steps in ink only; what is done steps back, the step
+	   at work stands out */
+	.sf-col[data-role='omp.dock.todo'] {
+		flex: none;
+		box-sizing: border-box;
+		margin: 0 12px 8px;
+		padding: 8px 14px;
+		border: 1px solid var(--l1);
+		border-radius: var(--r-card);
+		font: 13px/18px var(--sans);
+	}
+	.sf-row[data-role='omp.dock.todo.head'] {
+		height: 24px;
+		gap: 8px;
+		color: var(--t3);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		cursor: pointer;
+		&:hover {
+			color: var(--t1);
+		}
+		> .sf-icon {
+			width: 12px;
+			height: 12px;
+			margin-left: auto;
+		}
+	}
+	[data-role='omp.dock.todo'] > .sf-checklist {
+		max-height: 228px;
+		overflow: auto;
+		scrollbar-width: thin;
+		.sf-ck-item {
+			min-height: 28px;
+			column-gap: 10px;
+		}
+		.sf-ck-g {
+			width: 16px;
+			height: 16px;
+			box-sizing: border-box;
+		}
+		.st-pending .sf-ck-g {
+			border: 1.5px dashed var(--t4);
+			box-shadow: none;
+		}
+		.st-pending .sf-ck-t {
+			color: var(--t3);
+		}
+		.st-active .sf-ck-g {
+			box-shadow: inset 0 0 0 1.5px var(--t1);
+		}
+		.st-active .sf-ck-g .dot {
+			background: var(--t1);
+		}
+		.st-done .sf-ck-g {
+			background: var(--t3);
+			color: var(--bg-3);
+		}
+		.st-done .sf-ck-t {
+			color: var(--t3);
+			text-decoration: none;
+		}
+	}
+
 	/* ---------- steering / queued: stacked 26px rows */
 	.sf-col[data-role='omp.queue'] {
 		margin: 0 12px 6px;

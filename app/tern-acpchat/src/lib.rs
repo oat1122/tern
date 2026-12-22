@@ -30,9 +30,11 @@ mod overlays {
 	pub mod traffic;
 }
 mod paste;
+mod peers;
 mod prompt;
 mod search;
 mod sessions;
+pub mod todo;
 mod transcript;
 mod view;
 

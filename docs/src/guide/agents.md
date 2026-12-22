@@ -61,6 +61,13 @@ interface. Settings › Agents › Custom agents adds any command that
 speaks ACP over stdio, and Settings › Agents › MCP servers gives agents in
 Tern's chat more tools.
 
+While an agent works through a plan, its steps stay in a list over the
+composer: done, at work and still to do. Click the heading or press Ctrl+T to
+fold it. It goes away when every step is done, or when a turn you started since
+ends without a new plan. Agents without a to-do list of their own get one from
+Tern, as an MCP server named `tern`; an MCP server of yours by that name
+replaces it.
+
 In **Claude Code**, **Codex** and local **Antigravity** chats, each subagent
 gets a card above the composer. Click one to follow its tool calls and
 replies, or type `/agents` to pick from the list. The transcript is

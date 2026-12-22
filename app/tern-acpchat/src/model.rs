@@ -395,6 +395,14 @@ pub struct PlanDoc {
 	pub removed: bool,
 }
 
+impl PlanDoc {
+	/// It is the agent's own to-do list. A subagent's that Claude sends to its
+	/// parent's chat is `plan:<toolUseId>`.
+	pub fn is_todos(&self) -> bool {
+		!self.removed && matches!(self.body, PlanBody::Items(_)) && !self.id.starts_with("plan:")
+	}
+}
+
 /// The content of a [`PlanDoc`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanBody {

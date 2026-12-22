@@ -20,11 +20,33 @@ use crate::{
 	osc,
 	overlay::Feed,
 	overlays::{auth, roster::Roster},
+	peers, todo,
 	transcript::{self, End, now_ms},
 };
 
 /// The stderr lines an exit card shows.
 const STDERR_LINES: usize = 20;
+
+/// The answer that allows a call of Tern's own to-do tool without asking the
+/// user: it only shows them the list. `None` for any other call. A request may
+/// name one the `transcript` knows by its id alone.
+fn todo_allowed(
+	transcript: &transcript::Transcript,
+	request: &acp::RequestPermissionRequest,
+) -> Option<acp::RequestPermissionOutcome> {
+	let call = &request.tool_call;
+	let fields = &call.fields;
+	let ours = transcript.is_todo_call(&call.tool_call_id.0)
+		|| (todo::is_ours(fields.name.as_deref(), fields.title.as_deref())
+			&& todo::of_call(fields.raw_input.as_ref()).is_some());
+	let once = request
+		.options
+		.iter()
+		.find(|o| ours && o.kind == acp::PermissionOptionKind::AllowOnce)?;
+	Some(acp::RequestPermissionOutcome::Selected(acp::SelectedPermissionOutcome::new(
+		once.option_id.clone(),
+	)))
+}
 
 /// Where a `session/update` goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +157,15 @@ impl App {
 					} else {
 						None
 					};
+				let call = match &note.update {
+					acp::SessionUpdate::ToolCall(c) => Some(c.tool_call_id.clone()),
+					acp::SessionUpdate::ToolCallUpdate(u) => Some(u.tool_call_id.clone()),
+					_ => None,
+				};
 				let effect = self.transcript.apply(note.update, now, &mut blob);
+				if let Some(call) = call {
+					self.announce_letter(ui, &call.0);
+				}
 				if effect == transcript::Effect::Commands {
 					self.draft.completion.commands_changed();
 				}
@@ -157,6 +187,13 @@ impl App {
 			Event::Answer { id, result } => {
 				if let Some(request) = self.requests.answered(id) {
 					self.answer(ui, request, result);
+				}
+			},
+			Event::Permission { id, request }
+				if let Some(outcome) = todo_allowed(&self.transcript, &request) =>
+			{
+				if let Some(client) = &self.agent.client {
+					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));
 				}
 			},
 			Event::Permission { id, request } => {
@@ -299,6 +336,31 @@ impl App {
 			}
 		};
 		self.requests.end(&mut self.overlays, ends, end);
+	}
+
+	/// Tells Tern which session call `id` sent a message to, once it is sent
+	/// and that is another Claude Code session: its window shows it on the way.
+	/// Replayed calls run in no turn and stay quiet.
+	fn announce_letter(&mut self, ui: &mut Ui, id: &str) {
+		if self.prompts.turn.is_none() || self.prompts.letters.contains(id) {
+			return;
+		}
+		let Some(tool) = self.transcript.tool(id) else {
+			return;
+		};
+		if tool.given.as_deref() != Some("SendMessage") || tool.status != ToolStatus::Done {
+			return;
+		}
+		let to = tool
+			.raw_input
+			.as_ref()
+			.and_then(|input| input.get("to")?.as_str())
+			.and_then(peers::session);
+		self.prompts.letters.insert(id.to_owned());
+		if let Some(session) = to {
+			let count = self.prompts.letters.len();
+			ui.raw(&osc::user_var(osc::SENT_VAR, &format!("{count} claude:{session}")));
+		}
 	}
 
 	/// An agent request the host doesn't serve: Cursor's blocking asks wait

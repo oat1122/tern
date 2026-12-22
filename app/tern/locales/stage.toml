@@ -57130,6 +57130,10 @@ vi = "Không thể đánh thức khung này"
 zh-Hans = "无法唤醒此窗格"
 zh-Hant = "無法喚醒此窗格"
 
+[stage.letters.from]
+en = "From {name}"
+th = "จาก {name}"
+
 [stage.colab.unnamed]
 en = "Unnamed machine"
 th = "เครื่องที่ไม่มีชื่อ"
@@ -57165,6 +57169,10 @@ th = "Colab ไม่ตอบ อาจต้องลงชื่อเข้�
 [stage.colab.sign_in]
 en = "Sign in"
 th = "ลงชื่อเข้าใช้"
+
+[stage.colab.elsewhere]
+en = "Colab opens from sessions on this computer. This one is on a remote host."
+th = "เปิด Colab ได้จากเซสชันในเครื่องนี้เท่านั้น เซสชันนี้อยู่บนโฮสต์ระยะไกล"
 
 [stage.colab.none]
 en = "No machine is running."

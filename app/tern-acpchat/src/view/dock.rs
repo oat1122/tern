@@ -19,7 +19,7 @@ use tern_sdk::{
 use crate::{
 	composer::{Attachment, Composer, media_kind},
 	msg::Msg,
-	transcript::{Cost, Limits, Observed, Transcript},
+	transcript::{Cost, Limits, Observed, PINNED_PLAN, Transcript},
 	view::{self, compact},
 };
 
@@ -162,6 +162,12 @@ const fn msg(action: Action) -> Msg {
 /// where the context meter's labels are.
 pub fn nodes(cx: &Dock<'_>, dialog: Option<Node<Msg>>) -> Vec<Node<Msg>> {
 	let mut nodes = Vec::new();
+	if cx.child.is_none()
+		&& let Some((entries, stale)) = cx.transcript.pinned_plan()
+	{
+		let folded = cx.transcript.fold(PINNED_PLAN).unwrap_or(false);
+		nodes.push(super::tools::pinned_plan(entries, stale, folded));
+	}
 	let observed = cx.transcript.observed().next().is_some();
 	let tray = cx.tray && observed;
 	let running = cx.transcript.running_subagents();
@@ -610,7 +616,11 @@ fn tick(key: &'static str, on: bool, name: String, title: String, action: Action
 		.on_click(msg(action))
 		.child(ui::icon(if on { "done" } else { key }).key("icon"))
 		.child(ui::text(name).key("name").wrap("none"));
-	if on { chip.tone("accent") } else { chip }
+	if on {
+		chip.tone("accent").into()
+	} else {
+		chip.into()
+	}
 }
 
 /// The composer's bottom bar.

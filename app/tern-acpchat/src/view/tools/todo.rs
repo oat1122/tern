@@ -12,6 +12,7 @@ use super::{Action, Card, Clamp, Cx, input, input_value, note_text, output_text,
 use crate::{
 	model::{PlanBody, PlanDoc, Tool, ToolStatus},
 	msg::Msg,
+	transcript::PINNED_PLAN,
 };
 
 /// omp's todo (`todo.ts`): `Todo` · the operations while the call runs
@@ -210,13 +211,46 @@ pub fn plan(entries: &[acp::PlanEntry], entry: u64, live: bool, fold: Option<boo
 		.status(if finished { "done" } else { "running" })
 		.frame("card")
 		.collapsible(!items.is_empty())
-		.collapsed(fold.unwrap_or(false))
+		// The list over the composer shows it while it matters.
+		.collapsed(fold.unwrap_or(true))
 		.prop("preview", "none")
 		.on_toggle(move |collapsed| {
 			Msg::Transcript(Action::Toggle { key: toggle_key.clone(), collapsed })
 		})
 		.child(checklist(items))
 		.into()
+}
+
+/// The plan over the composer (`Transcript::pinned_plan`): a heading with
+/// `done/total` that folds it, and its steps. `stale`: the user wrote since
+/// the agent last changed it.
+pub fn pinned_plan(entries: &[acp::PlanEntry], stale: bool, folded: bool) -> Node<Msg> {
+	let done = entries
+		.iter()
+		.filter(|e| e.status == acp::PlanEntryStatus::Completed)
+		.count();
+	let title = if stale {
+		stencil_i18n::tr!("view_tools_todo.before_your_message")
+	} else {
+		stencil_i18n::tr!("view_tools_todo.todo")
+	};
+	let head = ui::row()
+		.align("center")
+		.gap("sm")
+		.key("head")
+		.role("omp.dock.todo.head")
+		.on_click(Msg::Transcript(Action::Toggle {
+			key:       PINNED_PLAN.to_owned(),
+			collapsed: !folded,
+		}))
+		.child(ui::text(title.into_owned()).key("title"))
+		.child(ui::text(format!("{done}/{}", entries.len())).key("count"))
+		.child(ui::icon(if folded { "chevron-right" } else { "chev" }).key("chev"));
+	let mut col = ui::col().key("todo").role("omp.dock.todo").child(head);
+	if !folded {
+		col = col.child(checklist(plan_items(entries)));
+	}
+	col.into()
 }
 
 /// A plan document (`plan_update`): omp's plan card keyed by its fold key
@@ -260,7 +294,8 @@ pub fn plan_doc(doc: &PlanDoc, live: bool, fold: Option<bool>) -> Node<Msg> {
 		.status(if live { "running" } else { "done" })
 		.frame("card")
 		.collapsible(true)
-		.collapsed(fold.unwrap_or(!live))
+		// The list over the composer shows a to-do list while it matters.
+		.collapsed(fold.unwrap_or(!live || doc.is_todos()))
 		.prop("preview", "none")
 		.on_toggle(move |collapsed| {
 			Msg::Transcript(Action::Toggle { key: toggle_key.clone(), collapsed })
@@ -473,7 +508,7 @@ mod tests {
 			assert_eq!(p["title"], "Todo", "{name}");
 			assert_eq!(p["target"], target, "{name}");
 			assert_eq!(p["status"], "running", "{name}");
-			assert_eq!(p["collapsed"], false, "{name}");
+			assert_eq!(p["collapsed"], true, "{name}");
 			assert_eq!(p["preview"], "none", "{name}");
 			let expect: Vec<(String, String)> = expect
 				.into_iter()

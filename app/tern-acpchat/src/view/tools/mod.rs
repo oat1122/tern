@@ -42,7 +42,7 @@ use serde_json::Value;
 use stencil_acp::acp;
 use stencil_filetype::FileType;
 use tern_sdk::ui::{self, BadgeSpec, CodeMark, Hunk, Node, Span, Text, ToolPreview};
-pub use todo::{plan, plan_doc};
+pub use todo::{pinned_plan, plan, plan_doc};
 
 use super::{Action, Context};
 use crate::{

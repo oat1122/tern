@@ -588,7 +588,7 @@ impl Pane {
 	}
 
 	/// Identify the current program, not the previous attach's cached listing.
-	fn reported_chat(&self) -> Option<shell_events::SessionHandle> {
+	pub(super) fn reported_chat(&self) -> Option<shell_events::SessionHandle> {
 		if let Some(handle) = &self.commands.handles.handle {
 			return Some(handle.clone());
 		}
