@@ -685,6 +685,10 @@ pub struct ProgramFeatures {
 	/// editable composer's ordinary submission path when that node reports
 	/// `sendable:true`.
 	pub send:       bool,
+	/// `interrupt`: its composer takes the `interrupt` action as its Stop.
+	/// A host stops its turn with that instead of Ctrl-C, which a program
+	/// may read as "clear the draft".
+	pub interrupt:  bool,
 	/// `live-audio`: it routes its live voice media through a viewer
 	/// (`docs/src/protocol/live-audio.md`): the `live-*` queries and the
 	/// `audio-endpoints`, `live-levels` and `live-ended` events.
@@ -704,6 +708,7 @@ impl ProgramFeatures {
 				"edit" => features.edit = true,
 				"undo" => features.undo = true,
 				"send" => features.send = true,
+				"interrupt" => features.interrupt = true,
 				"live-audio" => features.live_audio = true,
 				"hibernate" => features.hibernate = true,
 				_ => {},
@@ -718,6 +723,7 @@ impl ProgramFeatures {
 			("edit", self.edit),
 			("undo", self.undo),
 			("send", self.send),
+			("interrupt", self.interrupt),
 			("live-audio", self.live_audio),
 			("hibernate", self.hibernate),
 		]

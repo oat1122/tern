@@ -289,6 +289,7 @@ impl App {
 		}
 		let need = auth_need(&err);
 		let auth = need != AuthNeed::None;
+		let err = RpcError { message: err.reason(), ..err };
 		match request.what {
 			// Another prompt carries the turn on: a steer that failed (or the
 			// prompt it was steered into) leaves it running. Refused for want

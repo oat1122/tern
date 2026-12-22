@@ -100,6 +100,8 @@ pub enum KeyResult {
 struct Snapshot {
 	text:   String,
 	cursor: usize,
+	/// The attachments the step cleared, which undoing it puts back.
+	files:  Vec<(u64, Attachment)>,
 }
 
 /// The prompt editor: text, caret, undo/redo, prompt history, kill ring and
@@ -151,6 +153,20 @@ impl Composer {
 		let end = len16(&self.text);
 		self.place(byte_of(&self.text, cursor.unwrap_or(end)));
 		self.changed();
+	}
+
+	/// Whether the draft holds neither text nor an attachment.
+	pub const fn is_empty(&self) -> bool {
+		self.text.is_empty() && self.attachments.is_empty()
+	}
+
+	/// Clears the text and the attachments; one undo brings both back.
+	pub fn clear(&mut self) {
+		self.set("", None);
+		let files = std::mem::take(&mut self.attachments);
+		if let Some(step) = self.undo.back_mut() {
+			step.files = files;
+		}
 	}
 
 	/// Clears the draft after a submit, remembering it in the prompt history.
@@ -209,7 +225,11 @@ impl Composer {
 		let now = Snapshot {
 			text:   std::mem::replace(&mut self.text, prev.text),
 			cursor: self.byte_cursor,
+			files:  Vec::new(),
 		};
+		let mut files = prev.files;
+		files.append(&mut self.attachments);
+		self.attachments = files;
 		self.redo.push(now);
 		self.place(prev.cursor);
 		self.last_edit = None;
@@ -224,6 +244,7 @@ impl Composer {
 		let now = Snapshot {
 			text:   std::mem::replace(&mut self.text, next.text),
 			cursor: self.byte_cursor,
+			files:  Vec::new(),
 		};
 		self.undo.push_back(now);
 		self.place(next.cursor);
@@ -538,9 +559,11 @@ impl Composer {
 			.last_edit
 			.is_some_and(|last| now.duration_since(last) <= UNDO_MERGE);
 		if !merge || !burst || self.undo.is_empty() {
-			self
-				.undo
-				.push_back(Snapshot { text: self.text.clone(), cursor: self.byte_cursor });
+			self.undo.push_back(Snapshot {
+				text:   self.text.clone(),
+				cursor: self.byte_cursor,
+				files:  Vec::new(),
+			});
 			if self.undo.len() > UNDO_LIMIT {
 				self.undo.pop_front();
 			}

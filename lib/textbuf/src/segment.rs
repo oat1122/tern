@@ -342,7 +342,7 @@ fn run_forward<T: Text + ?Sized>(t: &T, at: usize, mut take: impl FnMut(Class) -
 
 /// Whether `c` is of a script that puts no spaces between words (Thai, Lao,
 /// Burmese, Khmer): only a dictionary tells where one ends.
-const fn is_unspaced(c: char) -> bool {
+pub const fn is_unspaced(c: char) -> bool {
 	matches!(c, '\u{E00}'..='\u{EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}')
 }
 
@@ -351,6 +351,24 @@ const fn is_unspaced(c: char) -> bool {
 fn dictionary_starts(text: &str) -> Vec<usize> {
 	#[cfg(any(target_os = "macos", target_os = "ios"))]
 	return apple::word_starts(text);
+	#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+	{
+		let _ = text;
+		Vec::new()
+	}
+}
+
+/// Byte offsets inside `text`'s runs of [`is_unspaced`] chars where a line may
+/// break, ascending: between the dictionary's words, never before a repeat
+/// mark or closing sign. None where the system has no dictionary.
+#[must_use]
+pub fn unspaced_breaks(text: &str) -> Vec<usize> {
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	{
+		let mut starts = apple::line_starts(text);
+		starts.retain(|&at| text[..at].ends_with(is_unspaced) && text[at..].starts_with(is_unspaced));
+		starts
+	}
 	#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 	{
 		let _ = text;

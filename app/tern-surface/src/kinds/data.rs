@@ -1946,10 +1946,10 @@ fn raw_width(value: &Value) -> usize {
 			.iter()
 			.map(|span| match span {
 				Value::String(s) => text::cells(s),
-				Value::Object(o) => o
-					.get("t")
-					.and_then(Value::as_str)
-					.map_or_default(text::cells),
+				Value::Object(o) => {
+					let part = |key: &str| o.get(key).and_then(Value::as_str).unwrap_or_default();
+					text::drawn_cells(part("t"), part("s"))
+				},
 				_ => 0,
 			})
 			.sum(),
@@ -2512,6 +2512,20 @@ mod tests {
 		let wire = json!([{"t": "한글", "s": "strong"}, " 모델"]);
 		assert_eq!(raw_width(&wire), 9);
 		assert_eq!(raw_width(&wire), text::width(&Span::parse(&wire)));
+	}
+
+	#[test]
+	fn key_ids_are_measured_by_the_keycaps_they_draw() {
+		// As 31 characters the keys took the room of the column beside them,
+		// which was then hidden.
+		let keys = json!([
+			{"t": "alt+left", "s": "key"}, {"t": " ", "s": "dim"},
+			{"t": "alt+right", "s": "key"}, {"t": " ", "s": "dim"},
+			{"t": "alt+b", "s": "key"},
+		]);
+		assert_eq!(raw_width(&keys), "⌥← ⌥→ ⌥B".chars().count());
+		assert_eq!(raw_width(&keys), text::width(&Span::parse(&keys)));
+		assert_eq!(raw_width(&json!([{"t": "alt+left"}])), 8, "plain text stays as written");
 	}
 
 	#[test]

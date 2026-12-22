@@ -142,6 +142,9 @@ const (
 	FeatureUndo = "undo"
 	// FeatureSend says the program submits text from send events.
 	FeatureSend = "send"
+	// FeatureInterrupt says the program stops its turn on its composer's
+	// interrupt action.
+	FeatureInterrupt = "interrupt"
 )
 
 // Terminal features listed in the hello reply.

@@ -272,10 +272,23 @@ impl Span {
 		self.s.split_ascii_whitespace().any(|t| t == token)
 	}
 
-	/// Width in cells ([`cells`]; the surface face is monospace).
+	/// Width in cells as drawn ([`drawn_cells`]).
 	pub fn width(&self) -> usize {
-		cells(&self.t)
+		drawn_cells(&self.t, &self.s)
 	}
+}
+
+/// Cells ([`cells`]) `text` in style `style` takes as drawn: a `key` id's
+/// keycaps ([`keycaps`]), any other text's characters.
+pub fn drawn_cells(text: &str, style: &str) -> usize {
+	keycaps(text, style).map_or_else(|| cells(text), |caps| cells(&caps))
+}
+
+/// The platform keycaps a `key` span draws for key id `text` (`ctrl+r`,
+/// `shift+enter` read `⌃R`, `⇧⏎`); `None` for another style or free text.
+fn keycaps(text: &str, style: &str) -> Option<String> {
+	(style.split_ascii_whitespace().any(|token| token == "key") && is_key_id(text))
+		.then(|| text.split('+').map(stencil_kit::keycap).collect())
 }
 
 /// Cells `s` takes in the monospace face: two for a wide character (CJK,
@@ -564,12 +577,9 @@ fn append_run(ui: &mut Document, parent: NodeId, spans: &[Span], i: usize) -> No
 	if let Some(color) = theme {
 		ui.style(el).text(P::Color, color);
 	}
-	if classes.contains(&"key") && is_key_id(&span.t) {
-		// A key id (`ctrl+r`, `shift+enter`) reads as its platform keycap
-		// (`⌃R`).
-		let cap: String = span.t.split('+').map(stencil_kit::keycap).collect();
+	if let Some(caps) = keycaps(&span.t, &span.s) {
 		ui.set_attr(el, "title", span.t.clone());
-		ui.append_text(el, &cap);
+		ui.append_text(el, &caps);
 	} else if classes.contains(&"path") {
 		// Dim directory, strong file name, quiet position.
 		let (file, position) = split_line_suffix(&span.t);
@@ -848,7 +858,8 @@ fn cut(spans: &[Span], max: usize, mode: Truncate) -> Vec<Span> {
 	let mut placed = false;
 	for span in spans {
 		let mut text = String::new();
-		for c in span.t.chars() {
+		let caps = keycaps(&span.t, &span.s);
+		for c in caps.as_deref().unwrap_or(&span.t).chars() {
 			let w = segment::char_width(c);
 			let in_head = at < head && at + w <= head;
 			if !in_head && !placed {

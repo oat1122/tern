@@ -201,11 +201,11 @@ impl App {
 					.requests
 					.wait(Waiting::Permission(id, Box::new(request)));
 			},
-			Event::Elicitation { id, request } => match request.mode {
+			Event::Elicitation { id, request, order } => match request.mode {
 				acp::ElicitationMode::Form(form) => {
 					self
 						.requests
-						.wait(Waiting::Ask(id, request.message, Box::new(form)));
+						.wait(Waiting::Ask(id, request.message, Box::new(form), order));
 				},
 				acp::ElicitationMode::Url(url) => {
 					self

@@ -366,9 +366,9 @@ pub fn ask(app: &mut Tern, id: u64, prompt: &str, carly: bool) -> Result<(), Str
 /// Interrupts agent `id`'s current turn and leaves its block open.
 ///
 /// omp's composer takes its Stop as the `interrupt` action, whether or not a
-/// view draws it: omp reads Ctrl-C as "clear the draft". Any other agent gets
-/// Ctrl-C, chats in omp's dialect included, whose composers may not know the
-/// action.
+/// view draws it, and so does one of a program with the `interrupt` feature:
+/// they read Ctrl-C as "clear the draft". Any other agent gets Ctrl-C, chats
+/// in omp's dialect included, whose composers may not know the action.
 ///
 /// # Errors
 ///
@@ -381,7 +381,7 @@ pub fn interrupt(app: &mut Tern, id: u64) -> Result<(), String> {
 		.ok_or_else(|| {
 			stencil_i18n::tr!("cli.plugins_cx_agents.agent_runs_no_program").into_owned()
 		})?;
-	let stop = omp_stop(pane);
+	let stop = composer_stop(pane);
 	let term = pane.term.as_mut().expect("a running program");
 	match stop {
 		Some(event) => term.respond(|screen| screen.surface_event(&event)),
@@ -390,9 +390,11 @@ pub fn interrupt(app: &mut Tern, id: u64) -> Result<(), String> {
 	Ok(())
 }
 
-/// The event omp's Stop sends, while `pane` runs omp and shows its composer.
-fn omp_stop(pane: &Pane) -> Option<Json> {
-	if pane.term.as_ref()?.screen().surfaces().app() != Some("omp") {
+/// The event the composer's Stop sends, while `pane` shows the composer of
+/// omp or of a program with the `interrupt` feature.
+fn composer_stop(pane: &Pane) -> Option<Json> {
+	let surfaces = pane.term.as_ref()?.screen().surfaces();
+	if surfaces.app() != Some("omp") && !surfaces.features().interrupt {
 		return None;
 	}
 	let surface = chat(pane).filter(|surface| surface.listens())?;

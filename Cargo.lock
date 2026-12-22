@@ -9135,6 +9135,7 @@ dependencies = [
  "stencil-path",
  "stencil-svg",
  "stencil-svg-gfx",
+ "stencil-textbuf",
  "stencil-thread",
  "stencil-xml",
  "thiserror 2.0.21",

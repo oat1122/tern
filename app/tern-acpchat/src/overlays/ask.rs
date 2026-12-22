@@ -457,6 +457,14 @@ impl Field {
 		self.value().err()
 	}
 
+	/// The problem to show: once the user changed the answer, or tried to
+	/// send the form (`submitted`).
+	fn error(&self, submitted: bool) -> Option<String> {
+		(submitted || self.touched)
+			.then(|| self.problem())
+			.flatten()
+	}
+
 	/// The text the field shows: bullets for a secret (one per UTF-16 unit,
 	/// so Tern's native edit offsets still match the real text).
 	fn shown(&self) -> String {
@@ -651,8 +659,14 @@ pub struct Ask {
 }
 
 impl Ask {
-	/// The sheet for form request `id`.
-	pub fn new(id: Value, message: String, form: &acp::ElicitationFormMode) -> Self {
+	/// The sheet for form request `id`, its fields in `order` (by name; those
+	/// it doesn't name go last).
+	pub fn new(
+		id: Value,
+		message: String,
+		form: &acp::ElicitationFormMode,
+		order: &[String],
+	) -> Self {
 		let schema = &form.requested_schema;
 		let required: BTreeSet<&str> = schema
 			.required
@@ -665,6 +679,12 @@ impl Ask {
 			.iter()
 			.map(|(name, prop)| Field::new(name, prop, required.contains(name.as_str())))
 			.collect();
+		fields.sort_by_key(|field| {
+			order
+				.iter()
+				.position(|name| *name == field.name)
+				.unwrap_or(order.len())
+		});
 		for i in 0..fields.len() {
 			let field = &fields[i];
 			if field.companion.is_none()
@@ -890,9 +910,7 @@ impl Ask {
 			let selected = if i == self.at { self.focus(id) } else { None };
 			col.child(option_list(KEY, &choices, selected))
 		};
-		if (self.submitted || field.touched)
-			&& let Some(problem) = field.problem()
-		{
+		if let Some(problem) = field.error(self.submitted) {
 			col = col.child(
 				ui::text(problem)
 					.key("error")
@@ -936,6 +954,13 @@ impl Overlay for Ask {
 			(field.selected < field.count())
 				.then(|| format!("{id}.body.f{at}.options.{}", field.selected))
 		}
+	}
+
+	fn problem(&self, id: &str) -> Option<String> {
+		let field = self.fields.get(self.at)?;
+		field
+			.error(self.submitted)
+			.map(|_| format!("{id}.body.f{}.error", self.at))
 	}
 
 	fn node(&self, id: &str) -> Node<Msg> {
@@ -1110,12 +1135,15 @@ mod tests {
 
 	/// The sheet for a form request with `schema`.
 	fn form(schema: Value) -> Ask {
+		let order: Vec<String> = schema["properties"]
+			.as_object()
+			.map_or_default(|properties| properties.keys().cloned().collect());
 		let form: acp::ElicitationFormMode = serde_json::from_value(json!({
 			"sessionId": "s1",
 			"requestedSchema": schema,
 		}))
 		.expect("a valid form");
-		Ask::new(json!(7), "Questions".into(), &form)
+		Ask::new(json!(7), "Questions".into(), &form, &order)
 	}
 
 	/// A key that types `c`.
@@ -1238,6 +1266,30 @@ mod tests {
 			},
 			_ => panic!("a valid answer submits"),
 		}
+	}
+
+	#[test]
+	fn fields_keep_the_agents_order_and_notes_follow_their_question() {
+		let text = json!({"type": "string"});
+		let ask = form(json!({"type": "object", "properties": {
+			"name": text, "port": {"type": "integer"}, "db__other": text,
+			"db": {"type": "string", "enum": ["sqlite", "pg"]}, "auth": text,
+		}}));
+		let names: Vec<&str> = ask.fields.iter().map(|f| f.name.as_str()).collect();
+		assert_eq!(names, ["name", "port", "db", "db__other", "auth"]);
+	}
+
+	#[test]
+	fn a_problem_is_named_once_its_error_shows() {
+		let mut ask = form(json!({"type": "object", "properties": {
+			"name": {"type": "string"}, "port": {"type": "integer", "maximum": 9},
+		}}));
+		let shown = |ask: &Ask| format!("{:?}", ask.node("d.ask")).contains("omp.ask.error");
+		assert!(ask.problem("d.ask").is_none() && !shown(&ask));
+		ask.key_press(&Key::named("tab"));
+		type_text(&mut ask, "99");
+		assert_eq!(ask.problem("d.ask").as_deref(), Some("d.ask.body.f1.error"));
+		assert!(shown(&ask));
 	}
 
 	#[test]

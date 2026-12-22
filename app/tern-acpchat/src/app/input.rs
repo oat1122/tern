@@ -38,7 +38,7 @@ use crate::{
 
 /// How long a first Ctrl+C on an empty draft arms the exit, and a first Esc
 /// on a draft its clearing.
-const EXIT_ARM: Duration = Duration::from_millis(1500);
+pub(super) const EXIT_ARM: Duration = Duration::from_millis(1500);
 
 /// The chat's own keys, after Claude Code's prompt, that an open overlay
 /// or completion list did not take.
@@ -72,7 +72,7 @@ pub(super) enum Shortcut {
 	Help,
 }
 
-/// The shortcut `key` is; `empty`: the draft holds no text.
+/// The shortcut `key` is; `empty`: the draft holds nothing.
 pub(super) fn shortcut(key: &Key, empty: bool) -> Option<Shortcut> {
 	const KEYS: &[(&str, Shortcut)] = &[
 		("escape", Shortcut::Escape),
@@ -188,6 +188,7 @@ impl App {
 	/// A key: Ctrl+C, the top overlay, completion, the chat's keys, then
 	/// the composer.
 	fn key(&mut self, ui: &mut Ui, key: &Key) {
+		self.screen.hint = None;
 		if key.is("ctrl+c") && self.screen.child.is_none() {
 			return self.ctrl_c(ui);
 		}
@@ -224,7 +225,7 @@ impl App {
 			.escaped
 			.take()
 			.is_some_and(|at| at.elapsed() < EXIT_ARM);
-		if let Some(shortcut) = shortcut(key, self.draft.composer.text.is_empty()) {
+		if let Some(shortcut) = shortcut(key, self.draft.composer.is_empty()) {
 			return self.shortcut(ui, shortcut, armed);
 		}
 		if key.name == "paste"
@@ -245,7 +246,7 @@ impl App {
 	fn shortcut(&mut self, ui: &mut Ui, shortcut: Shortcut, armed: bool) {
 		match shortcut {
 			Shortcut::Escape => {
-				let draft = !self.draft.composer.text.is_empty();
+				let draft = !self.draft.composer.is_empty();
 				let opening = |p: &Pending| {
 					matches!(
 						p,
@@ -261,14 +262,11 @@ impl App {
 					Escape::Arm => {
 						self.draft.escaped = Some(Instant::now());
 						if draft {
-							self.transcript.notice(
-								Tone::Info,
-								stencil_i18n::tr!("app_input.press_esc_again_to_clear").into_owned(),
-							);
+							self.hint(stencil_i18n::tr!("app_input.press_esc_again_to_clear"));
 						}
 					},
 					// One undo step: Ctrl+Z brings it back.
-					Escape::Clear => self.draft.composer.set("", None),
+					Escape::Clear => self.draft.composer.clear(),
 					Escape::Rewind => self.open_rewind(),
 				}
 			},
@@ -300,19 +298,23 @@ impl App {
 	/// Ctrl+C: clears the draft, else stops the turn, else arms the exit
 	/// (a second press within 1.5 s quits).
 	fn ctrl_c(&mut self, ui: &mut Ui) {
-		if !self.draft.composer.text.is_empty() {
-			self.draft.composer.set("", None);
+		if !self.draft.composer.is_empty() {
+			self.draft.composer.clear();
 		} else if self.prompts.turn.is_some() {
 			self.cancel_turn(ui);
 		} else if self.leave.armed.is_some_and(|at| at.elapsed() < EXIT_ARM) {
 			self.leave.exit = Some(Exit::Quit(0));
 		} else {
 			self.leave.armed = Some(Instant::now());
-			self.transcript.notice(
-				Tone::Info,
-				stencil_i18n::tr!("app_input.press_ctrl_c_again_to_exit").into_owned(),
-			);
+			self.hint(stencil_i18n::tr!("app_input.press_ctrl_c_again_to_exit"));
 		}
+	}
+
+	/// Says `text` in a toast for as long as the press it asks for counts;
+	/// the next key takes it down.
+	fn hint(&mut self, text: impl Into<String>) {
+		self.screen.hints += 1;
+		self.screen.hint = Some(text.into());
 	}
 
 	/// A handler's message.
@@ -417,6 +419,8 @@ impl App {
 			},
 			dock::Action::Back => self.screen.child = None,
 			dock::Action::Move(cwd) => self.move_session(ui, cwd),
+			// Tern's Stop reaches the turn while a subagent's transcript shows.
+			dock::Action::Stop => self.cancel_turn(ui),
 			_ if self.screen.child.is_some() => {},
 			dock::Action::Edit(edit) => self.draft.composer.edit_draft(&edit),
 			dock::Action::Undo => self.draft.composer.undo(),
@@ -430,7 +434,6 @@ impl App {
 				let text = self.draft.composer.take();
 				self.submit(ui, &text, Delivery::Interrupt);
 			},
-			dock::Action::Stop => self.cancel_turn(ui),
 			dock::Action::Model => self.open_model(),
 			dock::Action::Effort => self.cycle_effort(),
 			dock::Action::Mode => self.open_mode(),
@@ -594,7 +597,7 @@ impl App {
 			return;
 		};
 		self.screen.dirty = true;
-		let drafting = self.screen.child.is_none() && !self.draft.composer.text.is_empty();
+		let drafting = self.screen.child.is_none() && !self.draft.composer.is_empty();
 		if !drafting {
 			self.draft.completion.dismiss();
 		}
@@ -614,11 +617,11 @@ impl App {
 				self.overlays.ask(sheet, drafting);
 				(id, permission::KEY.to_owned(), (osc::Kind::Permission, title))
 			},
-			Waiting::Ask(id, message, form) => {
+			Waiting::Ask(id, message, form, order) => {
 				let blocker = question(message.clone());
 				self
 					.overlays
-					.ask(Ask::new(id.clone(), message, &form), drafting);
+					.ask(Ask::new(id.clone(), message, &form, &order), drafting);
 				(id, ask::KEY.to_owned(), blocker)
 			},
 			Waiting::Link(id, message, url) => {

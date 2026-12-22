@@ -204,6 +204,12 @@ pub trait Overlay {
 		None
 	}
 
+	/// The error shown under the field holding the keys, given the overlay's
+	/// node id: it scrolls into view once it shows.
+	fn problem(&self, _id: &str) -> Option<String> {
+		None
+	}
+
 	/// The overlay's node, keyed by [`key`](Self::key); `id` is its node id.
 	fn node(&self, id: &str) -> Node<Msg>;
 
@@ -377,6 +383,13 @@ impl Stack {
 	pub fn dialog(&self, dialog: &str) -> Option<Node<Msg>> {
 		let o = self.list.iter().rev().find(|o| o.docked())?;
 		Some(o.node(&Self::id(o.as_ref(), dialog)))
+	}
+
+	/// The top overlay's [`Overlay::problem`]; `dialog` is the dock's dialog
+	/// id.
+	pub fn problem(&self, dialog: &str) -> Option<String> {
+		let top = self.list.last()?;
+		top.problem(&Self::id(top.as_ref(), dialog))
 	}
 
 	/// Focus follows the top overlay, falling back to the composer outside a

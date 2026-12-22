@@ -98,6 +98,79 @@ fn esc_stops_a_turn_and_clears_a_draft_only_on_a_second_press() {
 	assert_eq!(escape(false, false, true), Escape::Rewind);
 }
 
+/// A pasted picture.
+fn picture() -> crate::composer::Attachment {
+	crate::composer::Attachment::Image {
+		data:    vec![1, 2, 3],
+		mime:    "image/png".into(),
+		preview: None,
+	}
+}
+
+/// The text of the toast the chat shows.
+fn toast(chat: &Chat) -> Option<&str> {
+	chat.app.screen.hint.as_deref()
+}
+
+#[test]
+fn an_image_alone_is_a_draft_to_clear_before_leaving() {
+	for keys in [["ctrl+c", "ctrl+c"], ["escape", "escape"], ["ctrl+d", "ctrl+d"]] {
+		let mut chat = Chat::with(json!({"protocolVersion": 1}));
+		chat.app.draft.composer.attach(picture());
+		chat.press(keys[0]);
+		assert!(chat.app.leave.exit.is_none(), "{} left with an image attached", keys[0]);
+		chat.press(keys[1]);
+		assert!(chat.app.leave.exit.is_none(), "{} twice left at once", keys[0]);
+		if keys[0] == "ctrl+d" {
+			assert_eq!(chat.app.draft.composer.attachments().len(), 1, "nothing to do for it");
+			continue;
+		}
+		assert!(chat.app.draft.composer.is_empty(), "{} twice clears the image", keys[0]);
+		chat.press("ctrl+z");
+		assert_eq!(chat.app.draft.composer.attachments().len(), 1, "an undo brings it back");
+	}
+}
+
+#[test]
+fn a_failed_prompt_says_why() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.reply(
+		|p| matches!(p, Pending::Prompt(_)),
+		Err(RpcError {
+			code:    RpcError::INTERNAL,
+			message: "Internal error".into(),
+			data:    Some(json!({"details": "rate limit hit"})),
+		}),
+	);
+	let shown = format!("{:?}", crate::view::tools::testkit::render(&chat.app.transcript));
+	assert!(shown.contains("Internal error: rate limit hit"), "{shown}");
+}
+
+#[test]
+fn a_press_again_hint_is_a_toast_the_next_key_takes_down() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	let entries = chat.app.transcript.items().len();
+	chat.press("ctrl+c");
+	assert!(toast(&chat).is_some());
+	chat.press("a");
+	assert_eq!(toast(&chat), None);
+	chat.press("escape");
+	assert!(toast(&chat).is_some());
+	assert_eq!(chat.app.transcript.items().len(), entries, "nothing stays in the chat");
+}
+
+#[test]
+fn terns_stop_ends_the_turn_and_keeps_the_draft() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.press("a");
+	chat.act("dock.composer.editor", "interrupt", Value::Null);
+	let wire = chat.wire_until(|wire| wire.iter().any(|m| m["method"] == "session/cancel"));
+	assert!(wire.iter().any(|m| m["method"] == "session/cancel"));
+	assert_eq!(chat.app.draft.composer.text, "a");
+}
+
 #[test]
 fn alt_m_cycles_claudes_modes_through_plan_and_wraps() {
 	let modes: acp::SessionModeState = serde_json::from_value(json!({

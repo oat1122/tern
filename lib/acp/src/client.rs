@@ -53,6 +53,9 @@ pub enum Event {
 		id:      Value,
 		/// What it asks for.
 		request: acp::CreateElicitationRequest,
+		/// A form's property names in the order the agent wrote them, which
+		/// `request` sorts.
+		order:   Vec<String>,
 	},
 	/// A session update: message chunks, tool calls, the plan (and the
 	/// unstable `plan_update` / `plan_removed`), modes, usage, notices,
@@ -251,9 +254,12 @@ impl Client {
 				Ok(request) => return Some(Event::Permission { id, request }),
 				Err(error) => self.conn.respond(id, Err(error)),
 			},
-			Route::Elicitation => match parse(params) {
-				Ok(request) => return Some(Event::Elicitation { id, request }),
-				Err(error) => self.conn.respond(id, Err(error)),
+			Route::Elicitation => {
+				let order = property_order(&params);
+				match parse(params) {
+					Ok(request) => return Some(Event::Elicitation { id, request, order }),
+					Err(error) => self.conn.respond(id, Err(error)),
+				}
 			},
 			Route::Host => match self.host_tools {
 				HostTools::Served => {
@@ -289,6 +295,14 @@ enum Route {
 	Host,
 	/// The app, through [`Event::Request`].
 	App,
+}
+
+/// The names of a form request's properties, as `params` lists them.
+fn property_order(params: &Value) -> Vec<String> {
+	params
+		.pointer("/requestedSchema/properties")
+		.and_then(Value::as_object)
+		.map_or_default(|properties| properties.keys().cloned().collect())
 }
 
 /// Who answers the agent's request `method`.
@@ -566,6 +580,13 @@ mod tests {
 		let answer: Value = serde_json::from_str(&answer.json).unwrap();
 		assert_eq!(answer["error"]["code"], RpcError::METHOD_NOT_FOUND);
 		assert_eq!(answer["error"]["message"], "Tern doesn't serve fs/read_text_file for this agent");
+	}
+
+	#[test]
+	fn a_forms_properties_keep_the_agents_order() {
+		let params = json!({"requestedSchema": {"properties": {"name": {}, "port": {}, "auth": {}}}});
+		assert_eq!(property_order(&params), ["name", "port", "auth"]);
+		assert!(property_order(&json!({"url": "https://example.com"})).is_empty());
 	}
 
 	#[test]

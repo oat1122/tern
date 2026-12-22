@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use stencil_textbuf::segment;
 use unicode_linebreak::BreakOpportunity;
 
 use crate::{fonts::TextTransform, layout::WhiteSpace};
@@ -140,9 +141,14 @@ pub const FORCED: [char; 7] = ['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}
 /// wins: never before a `-` (LB21), nor after a word-initial `-` before a
 /// letter (`LB20a`), nor between `-` and a digit unless the hyphen follows an
 /// alphanumeric (LB25's minus sign, with Blink's `ABCD-1234` tailoring).
+///
+/// UAX #14 leaves Thai, Lao, Burmese and Khmer, which put no spaces between
+/// words, to a dictionary: the system's breaks them
+/// ([`segment::unspaced_breaks`]).
 pub fn opportunities(text: &str, mut mark: impl FnMut(usize, Break)) {
 	let mut uax = unicode_linebreak::linebreaks(text).peekable();
 	let (mut last, mut last_last) = (None::<char>, None::<char>);
+	let mut words = None;
 	for (at, ch) in text.char_indices() {
 		if let Some(prev) = last {
 			// The Latin pair rules usually decide on their own. Advance the
@@ -160,6 +166,21 @@ pub fn opportunities(text: &str, mut mark: impl FnMut(usize, Break)) {
 			});
 			if brk != Break::None {
 				mark(at, brk);
+			} else if segment::is_unspaced(prev) && segment::is_unspaced(ch) {
+				// Looked up once, from the first such pair to the last.
+				let words = words.get_or_insert_with(|| {
+					let from = at - prev.len_utf8();
+					let rest = &text[from..];
+					let end = rest
+						.rfind(segment::is_unspaced)
+						.map_or(0, |last| rest.ceil_char_boundary(last + 1));
+					let breaks = segment::unspaced_breaks(&rest[..end]);
+					breaks.into_iter().map(move |start| from + start).peekable()
+				});
+				while words.next_if(|&start| start < at).is_some() {}
+				if words.next_if_eq(&at).is_some() {
+					mark(at, Break::Allowed);
+				}
 			}
 		}
 		last_last = last;
@@ -271,6 +292,26 @@ mod tests {
 			}
 		});
 		at
+	}
+
+	#[test]
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	fn thai_breaks_between_words() {
+		let lines = |text: &str| {
+			let mut out = Vec::new();
+			let mut from = 0;
+			for at in breaks(text) {
+				out.push(text[from..at].to_owned());
+				from = at;
+			}
+			out.push(text[from..].to_owned());
+			out
+		};
+		assert_eq!(lines("ทุกครั้งที่ใช้"), ["ทุก", "ครั้ง", "ที่", "ใช้"]);
+		// A repeat mark stays with its word, and so does what is beside it in
+		// another script.
+		assert_eq!(lines("ต่างๆ นานา")[0], "ต่างๆ ");
+		assert_eq!(lines("a b ภาษาไทยOK"), ["a ", "b ", "ภาษา", "ไทยOK"]);
 	}
 
 	#[test]

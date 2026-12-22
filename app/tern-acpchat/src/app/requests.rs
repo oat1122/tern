@@ -77,8 +77,9 @@ pub(super) struct Request {
 pub(super) enum Waiting {
 	/// `session/request_permission`.
 	Permission(Value, Box<acp::RequestPermissionRequest>),
-	/// Form-mode `elicitation/create`.
-	Ask(Value, String, Box<acp::ElicitationFormMode>),
+	/// Form-mode `elicitation/create`, with its fields' names in the order
+	/// the agent listed them.
+	Ask(Value, String, Box<acp::ElicitationFormMode>, Vec<String>),
 	/// URL-mode `elicitation/create`.
 	Link(Value, String, Box<acp::ElicitationUrlMode>),
 	/// Cursor's `cursor/ask_question`.
@@ -103,7 +104,7 @@ impl Waiting {
 	pub(super) fn scope(&self) -> Scope {
 		match self {
 			Self::Permission(..) | Self::CursorAsk(..) | Self::CursorPlan(..) => Scope::Turn,
-			Self::Ask(_, _, form) => Scope::of(&form.scope),
+			Self::Ask(_, _, form, _) => Scope::of(&form.scope),
 			Self::Link(_, _, url) => Scope::of(&url.scope),
 		}
 	}

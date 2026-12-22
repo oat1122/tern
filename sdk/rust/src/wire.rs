@@ -285,6 +285,8 @@ pub mod feature {
 	pub const UNDO: &str = "undo";
 	/// Program: submits text from `send` events.
 	pub const SEND: &str = "send";
+	/// Program: stops its turn on its composer's `interrupt` action.
+	pub const INTERRUPT: &str = "interrupt";
 
 	/// Terminal: the `b` verb and the `blobs` query.
 	pub const BLOBS: &str = "blobs";

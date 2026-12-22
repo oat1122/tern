@@ -36,6 +36,7 @@ Program features:
 | `edit` | You apply `edit` events, so Tern may keep a native selection in your editors ([Native editing](input.md#native-editing)). |
 | `undo` | You apply `undo` events, so Tern may take the undo key in them. |
 | `send` | You submit text supplied in a `send` event through a composer's normal submission path. This is a capability, not readiness: the target field must also report `sendable:true`. |
+| `interrupt` | Your composer stops the running turn on an `interrupt` action, whatever its draft holds. Without it, Tern stops an agent other than omp with Ctrl-C. |
 | `live-audio` | You can have a Tern on another machine host your voice call's microphone, speaker and WebRTC peer ([Live Audio](live-audio.md)). |
 
 A snapshot replays the hello first, so the `app` name and features survive a

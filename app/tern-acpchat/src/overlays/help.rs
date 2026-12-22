@@ -77,7 +77,7 @@ fn table(head: &str, rows: Vec<serde_json::Value>) -> Node<Msg> {
 		.role("omp.hotkeys.table")
 		.prop(
 			"cols",
-			json!([{"head": head, "id": "keys"}, {"grow": 1, "head": stencil_i18n::tr!("overlays_help.action").into_owned(), "id": "action"}]),
+			json!([{"grow": 1, "head": head, "id": "keys"}, {"grow": 1, "head": stencil_i18n::tr!("overlays_help.action").into_owned(), "id": "action"}]),
 		)
 		.prop("rows", rows)
 }
