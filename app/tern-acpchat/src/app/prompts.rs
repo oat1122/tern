@@ -18,7 +18,7 @@ use super::{
 use crate::{
 	composer::Attachment,
 	model::{self, Entry, Tone, User},
-	osc, prompt,
+	osc, peers, prompt,
 	transcript::{End, drawable, now_ms},
 	view::dock::{Delivery, Queued},
 };
@@ -419,6 +419,14 @@ impl App {
 			}
 			if self.prompts.colab == Some(true) {
 				built.blocks.push(prompt::colab_mode());
+			}
+			if let Some(block_of) = self.launch.block_of
+				&& self.launch.agent.id == "claude"
+			{
+				let peers = peers::in_blocks(text, block_of);
+				if !peers.is_empty() {
+					built.blocks.push(prompt::blocks(&peers));
+				}
 			}
 		}
 		preview_images(&mut built, &mut |bytes, mime| {

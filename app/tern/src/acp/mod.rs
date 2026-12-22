@@ -335,6 +335,10 @@ fn run_chat(
 		dirs,
 		path,
 		fork,
+		#[cfg(any(target_os = "macos", target_os = "linux"))]
+		block_of: in_pane.then_some(block_of),
+		#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+		block_of: None,
 		tern_version: crate::VERSION.to_owned(),
 		exe: crate::exe().map(str::to_owned),
 		mcp_servers,
@@ -344,6 +348,14 @@ fn run_chat(
 		state_dir,
 		forward: chat.forward,
 	})
+}
+
+/// The number of the block process `pid` runs in, off its environment.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn block_of(pid: u32) -> Option<u64> {
+	crate::daemon::process::environ(pid)
+		.iter()
+		.find_map(|var| var.strip_prefix(PANE_ENV)?.strip_prefix('=')?.parse().ok())
 }
 
 /// Whether Tern serves agent `id`'s file and terminal tools: unless

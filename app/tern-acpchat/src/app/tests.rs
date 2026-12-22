@@ -827,6 +827,7 @@ impl Chat {
 			dirs: stencil_acp::Dirs { agents: dir.join("agents"), cache: dir.join("cache") },
 			path: std::ffi::OsString::new(),
 			fork: None,
+			block_of: None,
 			tern_version: "1.0.0".to_owned(),
 			exe: None,
 			mcp_servers: Vec::new(),

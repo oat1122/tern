@@ -57190,6 +57190,54 @@ th = "พร้อมใช้"
 en = "Running code"
 th = "กำลังรันโค้ด"
 
+[stage.colab.opening]
+en = "Starting · {time}"
+th = "กำลังเปิดเครื่อง · {time}"
+
+[stage.colab.working]
+en = "Working · {time}"
+th = "กำลังทำงาน · {time}"
+
+[stage.colab.done]
+en = "Done · took {took}"
+th = "เสร็จแล้ว · ใช้ {took}"
+
+[stage.colab.broke]
+en = "Failed · after {took}"
+th = "พัง · ใช้ {took}"
+
+[stage.colab.took.seconds]
+en = "{n} sec"
+th = "{n} วินาที"
+
+[stage.colab.took.minutes]
+en = "{n} min"
+th = "{n} นาที"
+
+[stage.colab.took.hours]
+en = "{h} h {m} min"
+th = "{h} ชม. {m} นาที"
+
+[stage.colab.told.done]
+en = "Colab: {job} is done"
+th = "Colab: {job} เสร็จแล้ว"
+
+[stage.colab.told.failed]
+en = "Colab: {job} failed"
+th = "Colab: {job} พัง"
+
+[stage.colab.told.took]
+en = "Took {took} on {machine}"
+th = "ใช้ {took} บนเครื่อง {machine}"
+
+[stage.colab.told.gone]
+en = "Colab: {machine} is gone"
+th = "Colab: ไม่มีเครื่อง {machine} แล้ว"
+
+[stage.colab.told.unended]
+en = "{job} had not ended when Tern last looked."
+th = "ครั้งล่าสุดที่ Tern ดู งาน {job} ยังไม่จบ"
+
 [stage.colab.output]
 en = "Output"
 th = "ดูผลงาน"

@@ -327,7 +327,7 @@ pub(super) fn argv(pid: u32) -> Option<Vec<String>> {
 /// Its environment, `NAME=value` each (`/proc/PID/environ`; empty when
 /// unreadable: another user's process).
 #[cfg(target_os = "linux")]
-pub(super) fn environ(pid: u32) -> Vec<String> {
+pub fn environ(pid: u32) -> Vec<String> {
 	let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
 		return Vec::new();
 	};

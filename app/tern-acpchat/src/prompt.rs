@@ -3,6 +3,7 @@
 
 use std::{
 	collections::HashSet,
+	fmt::Write as _,
 	fs,
 	io::Read,
 	path::{Path, PathBuf},
@@ -19,6 +20,7 @@ use stencil_image::Format;
 use crate::{
 	composer::{Attachment, media_kind},
 	model,
+	peers::Peer,
 };
 
 /// The largest `@file` embedded as a text resource; bigger ones are linked.
@@ -29,6 +31,8 @@ const AUDIO_MAX: u64 = 8 * 1024 * 1024;
 /// replayed chat can leave it out ([`without_modes`]).
 const TEAM: (&str, &str) = ("<tern-team-mode>", "</tern-team-mode>");
 const COLAB: (&str, &str) = ("<tern-colab-mode>", "</tern-colab-mode>");
+/// The same for [`blocks`].
+const BLOCKS: (&str, &str) = ("<tern-blocks>", "</tern-blocks>");
 
 /// What the agent reads with a prompt sent while the composer's Team is
 /// ticked: that it may start and lead a team, and how.
@@ -53,7 +57,8 @@ pub fn team_mode() -> ContentBlock {
 
 /// What the agent reads with a prompt sent while the composer's Colab is
 /// ticked: that it may run heavy work on Google Colab, and how. Tern's Colab
-/// panel shows the machines and follows `/content/*.log`.
+/// panel shows the machines, follows `/content/*.log` and reads the jobs noted
+/// in `/content/tern.jobs`.
 pub fn colab_mode() -> ContentBlock {
 	told(
 		COLAB,
@@ -65,19 +70,37 @@ pub fn colab_mode() -> ContentBlock {
 		 'COMMAND' </dev/null   run a command on it\n  colab download -s NAME /content/FILE FILE   \
 		 fetch a file\n  colab stop -s NAME   shut it down\n\nTake the cheapest machine that does \
 		 the job, under a new name that says what it is for. Then:\n- A machine takes one ssh at a \
-		 time. Start anything long in the background (nohup, setsid) with its output in \
-		 /content/NAME.log and let the ssh end. Watch it with `colab download`, which needs no ssh; \
-		 the user follows the same log from Tern's Colab panel. On HTTP 429 someone else is in: \
-		 wait and ask again, never `--force`.\n- Don't run long work with `colab exec`: its \
-		 connection drops.\n- HTTP 503 or 502 from `colab new` means that kind is full: take \
-		 another kind or tell the user. \"Precondition failed\" means a GPU already runs on the \
-		 account: it is not yours to stop, so tell the user.\n- If `colab new` times out the \
-		 machine may start all the same: compare `colab sessions` with before and stop a new `[?]` \
-		 of that kind by its id (`colab stop -s ID`).\n- Never upload secrets (.env files, keys, \
-		 tokens), and leave machines you did not start alone.\n- A machine costs units until it is \
-		 shut down. Fetch the results, then always shut yours down, also when the work failed, and \
-		 tell the user you did.",
+		 time. Put anything long in a script that logs to /content/JOB.log and notes its start and \
+		 end in /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  \
+		 COMMAND > /content/JOB.log 2>&1\n  echo \"JOB exit $? $(date +%s)\" >> \
+		 /content/tern.jobs\n\nJOB is one word that says what it does. Upload the script, start it \
+		 with `nohup setsid sh /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. \
+		 From those files Tern's Colab panel shows the user that it works and for how long, tells \
+		 them when it ended or failed, and follows the log. Watch it yourself with `colab \
+		 download`, which needs no ssh. On HTTP 429 someone else is in: wait and ask again, never \
+		 `--force`.\n- Don't run long work with `colab exec`: its connection drops.\n- HTTP 503 or \
+		 502 from `colab new` means that kind is full: take another kind or tell the user. \
+		 \"Precondition failed\" means a GPU already runs on the account: it is not yours to stop, \
+		 so tell the user.\n- If `colab new` times out the machine may start all the same: compare \
+		 `colab sessions` with before and stop a new `[?]` of that kind by its id (`colab stop -s \
+		 ID`).\n- Never upload secrets (.env files, keys, tokens), and leave machines you did not \
+		 start alone.\n- A machine costs units until it is shut down. Fetch the results, then \
+		 always shut yours down, also when the work failed, and tell the user you did.",
 	)
+}
+
+/// What Claude reads with a prompt that names other chats by their block's
+/// number, which `SendMessage` knows nothing of: who `peers` are.
+pub fn blocks(peers: &[(u64, Peer)]) -> ContentBlock {
+	let mut text = "The user names Claude Code sessions by the number of the Tern block they run \
+	                in. SendMessage doesn't take these numbers; send to the address instead:"
+		.to_owned();
+	for (block, peer) in peers {
+		// A chat names itself after its prompts: keep it from closing the tag.
+		let name = peer.name().replace(['<', '>', '\n'], " ");
+		let _ = write!(text, "\n- {block}: \"{name}\", send to {}", peer.address());
+	}
+	told(BLOCKS, &text)
 }
 
 /// `text` for the agent alone, between a mode's `tags`.
@@ -91,7 +114,7 @@ fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 /// `text` of a replayed prompt without what the ticked modes told the agent,
 /// which some agents replay as the user's own words.
 pub fn without_modes(mut text: String) -> String {
-	for (open, close) in [TEAM, COLAB] {
+	for (open, close) in [TEAM, COLAB, BLOCKS] {
 		while let Some(from) = text.find(open)
 			&& let Some(len) = text[from..].find(close)
 		{

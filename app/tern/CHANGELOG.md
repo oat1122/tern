@@ -25,8 +25,10 @@ versions (`src/changelog.rs`).
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
 - **Agent team**: agents plan, build and review one goal together, writing to each other; you approve the plan first (the Agent team button in the tab bar, or tick Team in an ACP chat's composer and its agent starts and leads one)
-- **Google Colab**: start, watch and shut down your Colab machines from the tab bar, or tick Colab in an ACP chat to let its agent run heavy work there
+- **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
+- Tick Colab in an ACP chat to let its agent run heavy work on Google Colab
 - **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; Ctrl+T folds them, and Tern gives a list to agents that have none
+- **Block numbers in prompts**: tell a Claude chat to write to another by the number Copy pane ID gives, and it finds the chat
 - **Letters between agents**: when an Agent team member or a Claude chat writes to another, an envelope flies from its block to the other's, or to its tab
 - **Focus follows mouse**: point at a pane to focus it, no click needed (Settings › General › Focus follows mouse)
 - **Rendered Markdown diffs**: the eye button in a Markdown file's diff shows it rendered, with the changes marked or both versions side by side
