@@ -19,7 +19,7 @@ use crate::{
 	model::{CardAction, ToolStatus},
 	osc,
 	overlay::Feed,
-	overlays::{auth, roster::Roster},
+	overlays::{auth, picker, roster::Roster},
 	peers, todo,
 	transcript::{self, End, now_ms},
 };
@@ -27,18 +27,38 @@ use crate::{
 /// The stderr lines an exit card shows.
 const STDERR_LINES: usize = 20;
 
-/// The answer that allows a call of Tern's own to-do tool without asking the
-/// user: it only shows them the list. `None` for any other call. A request may
-/// name one the `transcript` knows by its id alone.
-fn todo_allowed(
+/// The answer that allows a call of Tern's own tools ([`todo`]) without asking
+/// the user: they only show them a list or keep a note for them. `None` for any
+/// other call. A request may name one the `transcript` knows by its id alone.
+pub(super) fn own_tool_allowed(
 	transcript: &transcript::Transcript,
 	request: &acp::RequestPermissionRequest,
 ) -> Option<acp::RequestPermissionOutcome> {
 	let call = &request.tool_call;
 	let fields = &call.fields;
+	let known = transcript.tool(&call.tool_call_id.0);
+	let given = fields
+		.name
+		.as_deref()
+		.or_else(|| known.and_then(|tool| tool.given.as_deref()));
+	let title = fields
+		.title
+		.as_deref()
+		.or_else(|| known.map(|tool| tool.title.as_str()));
+	let input = fields
+		.raw_input
+		.as_ref()
+		.or_else(|| known.and_then(|tool| tool.raw_input.as_ref()));
+	// A shell call's title is its command, whatever that says.
+	let shell = fields
+		.kind
+		.as_ref()
+		.or_else(|| known.map(|tool| &tool.kind))
+		== Some(&acp::ToolKind::Execute);
 	let ours = transcript.is_todo_call(&call.tool_call_id.0)
 		|| (todo::is_ours(fields.name.as_deref(), fields.title.as_deref())
-			&& todo::of_call(fields.raw_input.as_ref()).is_some());
+			&& todo::of_call(fields.raw_input.as_ref()).is_some())
+		|| (!shell && todo::keeps_problems(given, title, input));
 	let once = request
 		.options
 		.iter()
@@ -108,6 +128,12 @@ impl App {
 			self
 				.overlays
 				.feed(Roster::KEY, Feed::Agents(self.transcript.subagents()));
+		}
+		if changed
+			&& self.overlays.contains(picker::MENU)
+			&& let Some(mode) = self.mode_name().map(str::to_owned)
+		{
+			self.overlays.feed(picker::MENU, Feed::Mode(mode));
 		}
 		self.refresh_log();
 		self.show_waiting();
@@ -190,7 +216,7 @@ impl App {
 				}
 			},
 			Event::Permission { id, request }
-				if let Some(outcome) = todo_allowed(&self.transcript, &request) =>
+				if let Some(outcome) = own_tool_allowed(&self.transcript, &request) =>
 			{
 				if let Some(client) = &self.agent.client {
 					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));

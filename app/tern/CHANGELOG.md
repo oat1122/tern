@@ -24,11 +24,15 @@ versions (`src/changelog.rs`).
 ### Added
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
-- **Agent team**: agents plan, build and review one goal together, writing to each other; you approve the plan first (the Agent team button in the tab bar, or tick Team in an ACP chat's composer and its agent starts and leads one)
+- **Agent team**: agents plan, build and review one goal together; watch them at their desks, read their chat and write to them (the Agent team button in the tab bar)
+- **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
+- Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan first
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
-- Tick Colab in an ACP chat to let its agent run heavy work on Google Colab
-- **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; Ctrl+T folds them, and Tern gives a list to agents that have none
-- **Block numbers in prompts**: tell a Claude chat to write to another by the number Copy pane ID gives, and it finds the chat
+- Turn on Colab in an ACP chat's + menu to let its agent run heavy work on Google Colab
+- **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; its arrow or Ctrl+T folds them to the current step, and Tern gives a list to agents that have none
+- **Block numbers in prompts**: tell a Claude chat to write to another by the number Copy pane ID gives, and it finds the chat (macOS and Linux)
+- **Problems agents found**: agents keep the errors they come across on a list per project; read it from the tab bar and start an agent on one or all
+- `tern problem` lists the project's problems, adds one or marks one fixed from a shell
 - **Letters between agents**: when an Agent team member or a Claude chat writes to another, an envelope flies from its block to the other's, or to its tab
 - **Focus follows mouse**: point at a pane to focus it, no click needed (Settings › General › Focus follows mouse)
 - **Rendered Markdown diffs**: the eye button in a Markdown file's diff shows it rendered, with the changes marked or both versions side by side

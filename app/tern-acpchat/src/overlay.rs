@@ -65,6 +65,8 @@ pub enum Effect {
 	},
 	/// Switch the session mode.
 	SetMode(acp::SessionModeId),
+	/// Do what a control of the composer does.
+	Dock(crate::view::dock::Action),
 	/// Open a stored session in place of this one.
 	Load {
 		/// The session.
@@ -173,6 +175,8 @@ pub enum Feed {
 	Failed(String),
 	/// The agent deleted this session.
 	Deleted(acp::SessionId),
+	/// The session mode's name, which the agent may have changed.
+	Mode(String),
 	/// The subagent roster changed.
 	Agents(Vec<crate::transcript::SubagentRow>),
 	/// ACP traffic recorded since the last feed, oldest first.

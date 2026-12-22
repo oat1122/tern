@@ -1,6 +1,7 @@
 /* The Agent team panel (view/team.rs); its tab bar button's dot is in
-   layouts.css. One surface: rows are parted by
-   hairlines, a row's state is its glyph and its word. */
+   layouts.css. The start form is a column of rows. The room is one surface
+   parted by hairlines: the members at their desks, their chat beside the
+   tasks, and the field that writes to them. */
 @layer defaults;
 
 :host(.tn-team) {
@@ -20,6 +21,13 @@
 	color: var(--t1);
 	font: 13px/18px var(--sans);
 	zoom: var(--tn-zoom, 1);
+}
+:host(.tn-team-room) {
+	gap: 0;
+	width: 880px;
+	height: min(720px, calc(100vh - 80px));
+	max-height: none;
+	padding: 0;
 }
 
 :host {
@@ -68,37 +76,63 @@
 		opacity: 0.45;
 		pointer-events: none;
 	}
-	/* the path the work takes: lead, builders, reviewer */
-	.tn-team-p {
-		display: flex;
-		padding: 4px 0;
-	}
-	.tn-team-g {
-		display: flex;
-		& + .tn-team-g {
-			flex: 1;
-			min-width: 0;
-		}
-	}
-	.tn-team-l {
+	/* the room */
+	.tn-team-view {
 		flex: 1;
-		min-width: 8px;
-		height: 2px;
-		/* level with the middle of the 52px icons */
-		margin-top: 29px;
-		border-radius: 1px;
-		background: var(--l2);
-		&.past {
-			background: var(--ok);
+		min-height: 0;
+		display: flex;
+	}
+	.tn-team-all {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.tn-team-all .tn-team-h {
+		align-items: center;
+		gap: 8px;
+		padding: 12px 16px;
+		.btn {
+			flex: none;
+		}
+		.tn-team-t {
+			-webkit-line-clamp: 1;
+		}
+		.tn-team-c {
+			margin-right: 8px;
 		}
 	}
-	.tn-team-m {
+	/* the arrow that folds a part, as a lid: down while it is open */
+	.tn-team-lid {
 		flex: none;
-		width: 112px;
+		svg {
+			transform: rotate(90deg);
+			transition: transform 0.24s var(--ease);
+		}
+	}
+	.folded > .tn-team-lid svg,
+	.folded > .tn-team-side .tn-team-lid svg {
+		transform: rotate(0deg);
+	}
+	.tn-team-desks {
+		position: relative;
+		flex: none;
+		display: flex;
+		justify-content: space-evenly;
+		/* the arrow's column stays free on both sides, or the desks would not be in the middle */
+		padding: 0 40px 8px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.tn-team-seat {
+		position: relative;
+		flex: 1 1 0;
+		min-width: 0;
+		max-width: 200px;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding: 4px 0;
+		/* the room over a head for what it says */
+		padding: 40px 4px 8px;
 		border: 0;
 		border-radius: var(--r-card);
 		background: none;
@@ -107,50 +141,474 @@
 		text-align: center;
 		cursor: default;
 		&:hover {
-			background: var(--fill-2);
+			background: var(--fill-1);
 		}
 	}
-	/* the ring of the one at work leaves air around its tile */
-	.tn-team-i {
-		display: grid;
-		place-items: center;
-		box-sizing: border-box;
-		width: 52px;
-		height: 52px;
-		border: 2px solid transparent;
-		border-radius: 14px;
-		svg {
-			width: 40px;
-			height: 40px;
+	.tn-team-desks > .tn-team-lid {
+		position: absolute;
+		right: 8px;
+		bottom: 8px;
+	}
+	/* folded: a row of heads, names and what they do */
+	.tn-team-desks.folded {
+		align-items: center;
+		padding: 4px 48px 8px 8px;
+		.tn-team-seat {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr);
+			align-items: center;
+			column-gap: 8px;
+			padding: 6px 8px;
+			text-align: start;
+		}
+		.tn-team-bot {
+			grid-row: 1 / span 2;
+			width: 4.4em;
+			height: 4.2em;
+			font-size: 7px;
+		}
+		.tn-team-n {
+			margin-top: 0;
+		}
+		.tn-team-say,
+		.tn-team-arm,
+		.tn-team-screen,
+		.tn-team-desk {
+			display: none;
 		}
 	}
 	.tn-team-n {
-		margin-top: 4px;
+		margin-top: 8px;
 		font-weight: 600;
 	}
 	.tn-team-w {
 		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		color: var(--t2);
 		font-size: 12px;
+	}
+	/* what it last said, over its head for a while */
+	.tn-team-say {
+		position: absolute;
+		top: 6px;
+		left: 50%;
+		max-width: 100%;
+		box-sizing: border-box;
+		padding: 5px 10px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		border-radius: 12px;
+		background: var(--fill-3);
+		font-size: 12px;
+		transform: translateX(-50%);
+		animation: tnTeamSay 7s ease 600ms both;
+	}
+
+	/* a robot; 1em is a tenth of its desk's height, so the chat's are the same
+	   drawing, smaller and without the desk */
+	.tn-team-bot {
+		position: relative;
+		flex: none;
+		width: 10.8em;
+		height: 9.2em;
+		color: var(--t2);
+		font-size: 10px;
+		&.on {
+			color: var(--t1);
+		}
+		&.idle {
+			color: var(--t3);
+		}
+	}
+	.tn-team-line .tn-team-bot {
+		width: 4.4em;
+		height: 4.2em;
+		font-size: 7px;
+	}
+	.tn-team-ant {
+		position: absolute;
+		top: 0;
+		left: calc(50% - 0.25em);
+		width: 0.5em;
+		height: 0.5em;
+		border-radius: 50%;
+		background: currentColor;
+		&::after {
+			content: '';
+			position: absolute;
+			top: 0.5em;
+			left: calc(50% - 0.75px);
+			width: 1.5px;
+			height: 0.6em;
+			background: currentColor;
+		}
+	}
+	.tn-team-head {
+		position: absolute;
+		top: 1em;
+		left: calc(50% - 2.1em);
+		width: 4.2em;
+		height: 3.1em;
+		box-sizing: border-box;
+		border: 1.5px solid currentColor;
+		border-radius: 0.9em;
+		background: var(--fill-2);
+	}
+	.lead .tn-team-head {
+		border-radius: 1.5em;
+	}
+	.reviewer .tn-team-head {
+		border-radius: 1.2em;
+	}
+	.tn-team-eye {
+		position: absolute;
+		top: 0.8em;
+		left: calc(50% - 0.95em);
+		width: 0.4em;
+		height: 0.7em;
+		border-radius: 0.2em;
+		background: currentColor;
+		& + .tn-team-eye {
+			left: calc(50% + 0.55em);
+		}
+	}
+	.tn-team-mouth {
+		position: absolute;
+		left: calc(50% - 0.6em);
+		bottom: 0.5em;
+		width: 1.2em;
+		height: 1.5px;
+		border-radius: 1px;
+		background: currentColor;
+	}
+	/* the reviewer looks through a glass */
+	.tn-team-lens {
+		display: none;
+	}
+	.reviewer .tn-team-lens {
+		display: block;
+		position: absolute;
+		top: 1.4em;
+		left: calc(50% - 0.05em);
+		width: 1.6em;
+		height: 1.6em;
+		box-sizing: border-box;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		&::after {
+			content: '';
+			position: absolute;
+			top: 1.35em;
+			left: 1.05em;
+			width: 0.9em;
+			height: 1.5px;
+			border-radius: 1px;
+			background: currentColor;
+			transform: rotate(45deg);
+		}
+	}
+	.tn-team-screen {
+		position: absolute;
+		top: 4.8em;
+		left: calc(50% - 1.9em);
+		width: 3.8em;
+		height: 2.6em;
+		box-sizing: border-box;
+		display: grid;
+		place-items: center;
+		border: 1.5px solid currentColor;
+		border-radius: 0.4em;
+		background: var(--bg-3);
+		svg {
+			width: 16px;
+			height: 16px;
+		}
+	}
+	.tn-team-arm {
+		position: absolute;
+		top: 4.6em;
+		left: calc(50% - 3.1em);
+		width: 0.9em;
+		height: 2.4em;
+		box-sizing: border-box;
+		border-left: 1.5px solid currentColor;
+		border-radius: 1em 0 0 1em;
+		&.right {
+			left: calc(50% + 2.2em);
+			border-left: 0;
+			border-right: 1.5px solid currentColor;
+			border-radius: 0 1em 1em 0;
+		}
+	}
+	.tn-team-desk {
+		position: absolute;
+		top: 7.4em;
+		left: 0;
+		right: 0;
+		height: 1.5px;
+		border-radius: 1px;
+		background: currentColor;
+		&::before,
+		&::after {
+			content: '';
+			position: absolute;
+			top: 0;
+			left: 1em;
+			width: 1.5px;
+			height: 1.8em;
+			background: currentColor;
+		}
+		&::after {
+			left: auto;
+			right: 1em;
+		}
+	}
+	/* at its desk: who works types and nods, and everyone blinks now and then;
+	   beside the lines of the chat they keep still */
+	.tn-team-seat .on .tn-team-arm {
+		animation: tnTeamType 0.28s ease-in-out infinite alternate;
+		&.right {
+			animation-delay: -0.14s;
+		}
+	}
+	.tn-team-seat .on .tn-team-head {
+		animation: tnTeamNod 1.4s ease-in-out infinite alternate;
+	}
+	.tn-team-seat .on .tn-team-ant {
+		animation: tnTeamPulse 0.9s ease-in-out infinite alternate;
+	}
+	.tn-team-seat .on .tn-team-eye,
+	.tn-team-seat .past .tn-team-eye {
+		animation: tnTeamBlink 4s steps(1) infinite;
+	}
+
+	.tn-team-both {
+		flex: 1;
+		min-height: 0;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 272px;
+	}
+	.tn-team-log {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 16px;
+		overflow: auto;
+		scrollbar-width: thin;
+		outline: none;
+	}
+	/* few lines stand at the field, as in any chat */
+	.tn-team-log > :first-child {
+		margin-top: auto;
+	}
+	.tn-team-line {
+		flex: none;
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		max-width: 90%;
+		&.mine {
+			align-self: flex-end;
+			.tn-team-tx {
+				align-items: flex-end;
+			}
+			.tn-team-bb {
+				background: var(--fill-4);
+			}
+		}
+	}
+	.tn-team-tx {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+	}
+	.tn-team-who {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 0 12px;
+		color: var(--t2);
+		font-size: 12px;
+		svg {
+			flex: none;
+			width: 13px;
+			height: 13px;
+		}
+		&.good svg {
+			color: var(--ok-ink);
+		}
+		&.odd svg {
+			color: var(--warn-ink);
+		}
+	}
+	.tn-team-bb {
+		max-width: 100%;
+		box-sizing: border-box;
+		padding: 8px 12px;
+		border-radius: 14px;
+		background: var(--fill-2);
+		font-size: 14px;
+		line-height: 20px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: text;
+		&:empty {
+			display: none;
+		}
+		&.cut {
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 8;
+			overflow: hidden;
+		}
+	}
+	.tn-team-more {
+		padding: 0 12px;
+		border: 0;
+		background: none;
+		color: var(--t2);
+		font: 500 12px/18px var(--sans);
+		cursor: default;
+		&:hover {
+			color: var(--t1);
+		}
+	}
+	.tn-team-event {
+		flex: none;
+		align-self: center;
+		color: var(--t2);
+		font-size: 12px;
+	}
+	.tn-team-dots {
+		display: flex;
+		gap: 4px;
+		padding: 14px 12px;
+	}
+	.tn-team-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--t3);
+		animation: tnTeamDot 1.1s ease-in-out infinite;
+		&:nth-child(2) {
+			animation-delay: -0.95s;
+		}
+		&:nth-child(3) {
+			animation-delay: -0.8s;
+		}
+	}
+	.tn-team-side {
+		min-width: 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		padding: 12px 0 0 16px;
+		border-left: 1px solid var(--l1);
+		.tn-team-note {
+			padding-right: 16px;
+		}
+	}
+	.tn-team-sh {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 4px;
+		padding-right: 12px;
+	}
+	.tn-team-st {
+		flex: 1;
+		margin: 0;
+		font: 600 13px/18px var(--sans);
+	}
+	/* folded: the tasks' rings alone */
+	.tn-team-both.folded {
+		grid-template-columns: minmax(0, 1fr) 56px;
+		.tn-team-side {
+			padding: 12px 0 0;
+			align-items: center;
+		}
+		.tn-team-sh {
+			padding: 0;
+		}
+		.tn-team-list {
+			padding: 0;
+		}
+		.tn-team-r {
+			padding: 8px 0;
+			border: 0;
+		}
+		.tn-team-st,
+		.tn-team-note,
+		.tn-team-bar,
+		.tn-team-x,
+		.tn-team-r > .icon-btn {
+			display: none;
+		}
+	}
+	.tn-team-bar {
+		flex: none;
+		height: 4px;
+		margin: 0 16px 4px 0;
+		overflow: hidden;
+		border-radius: 2px;
+		background: var(--fill-3);
+	}
+	.tn-team-fill {
+		display: block;
+		width: calc(var(--v) * 1%);
+		height: 100%;
+		border-radius: 2px;
+		background: var(--ok);
+		transition: width 0.4s var(--ease);
+	}
+	.tn-team-ask {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--l1);
+		.tn-team-s {
+			flex: 1;
+			text-align: start;
+		}
+	}
+	.tn-team-foot {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--l1);
+		> :first-child {
+			flex: 1;
+			min-width: 0;
+		}
+		&.off {
+			display: none;
+		}
 	}
 	.tn-team-list {
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
+		padding-right: 16px;
 		overflow: auto;
 		scrollbar-width: thin;
-		border-top: 1px solid var(--l1);
-		&:empty {
-			display: none;
-		}
 	}
 	.tn-team-r {
 		flex: none;
 		display: flex;
-		align-items: center;
-		gap: 12px;
-		min-height: 52px;
-		padding: 10px 0;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 12px 0;
 		box-sizing: border-box;
 		& + .tn-team-r {
 			border-top: 1px solid var(--l1);
@@ -192,6 +650,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
+		.btn {
+			align-self: flex-start;
+			margin-top: 6px;
+		}
 	}
 	.tn-team-d {
 		display: -webkit-box;
@@ -208,26 +670,9 @@
 		color: var(--t2);
 		font-size: 12px;
 	}
-	.tn-team-v {
-		flex: none;
-		color: var(--t2);
-	}
-	/* whose turn it is */
-	.tn-team-m.on {
-		.tn-team-i {
-			border-color: var(--accent);
-		}
-		.tn-team-w {
-			color: var(--accent-ink);
-		}
-	}
-	.tn-team-m.idle svg {
-		opacity: 0.5;
-	}
 	/* where a task is */
 	.tn-team-r.run {
-		.tn-team-k,
-		.tn-team-v {
+		.tn-team-k {
 			color: var(--accent-ink);
 		}
 		.tn-team-k::before {
@@ -240,8 +685,7 @@
 		}
 	}
 	.tn-team-r.done {
-		.tn-team-k,
-		.tn-team-v {
+		.tn-team-k {
 			color: var(--ok-ink);
 		}
 		.tn-team-k::before {
@@ -252,8 +696,7 @@
 		}
 	}
 	.tn-team-r.ask {
-		.tn-team-k,
-		.tn-team-v {
+		.tn-team-k {
 			color: var(--warn-ink);
 		}
 		.tn-team-k::before {
@@ -268,14 +711,107 @@
 			display: none;
 		}
 	}
-	/* ending the team stands apart from the rest */
-	.tn-team-end {
-		margin-right: auto;
-	}
 }
 
 @keyframes tnTeamSpin {
 	to {
 		transform: rotate(360deg);
+	}
+}
+@keyframes tnTeamType {
+	to {
+		transform: translateY(-3px);
+	}
+}
+@keyframes tnTeamNod {
+	to {
+		transform: translateY(1.5px);
+	}
+}
+@keyframes tnTeamPulse {
+	to {
+		transform: scale(1.4);
+	}
+}
+@keyframes tnTeamBlink {
+	0%,
+	94% {
+		transform: scaleY(1);
+	}
+	95%,
+	98% {
+		transform: scaleY(0.12);
+	}
+	99% {
+		transform: scaleY(1);
+	}
+}
+@keyframes tnTeamDot {
+	0%,
+	60%,
+	100% {
+		opacity: 0.5;
+		transform: translateY(0);
+	}
+	30% {
+		opacity: 1;
+		transform: translateY(-4px);
+	}
+}
+@keyframes tnTeamSay {
+	0% {
+		opacity: 0;
+		transform: translate(-50%, 6px);
+	}
+	4%,
+	92% {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+	100% {
+		opacity: 0;
+		transform: translate(-50%, 0);
+	}
+}
+
+@media (max-width: 760px) {
+	:host {
+		.tn-team-both {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(0, 1fr) fit-content(50%);
+		}
+		.tn-team-both.folded {
+			grid-template-columns: minmax(0, 1fr);
+			.tn-team-list {
+				flex-direction: row;
+				gap: 8px;
+			}
+		}
+		.tn-team-side {
+			max-height: 168px;
+			border-left: 0;
+			border-top: 1px solid var(--l1);
+		}
+		.tn-team-desks .tn-team-bot {
+			font-size: 7px;
+		}
+	}
+}
+
+/* Still: who works is told by the words and the darker drawing. */
+@media (prefers-reduced-motion: reduce) {
+	:host {
+		.tn-team-say,
+		.tn-team-seat .tn-team-bot .tn-team-arm,
+		.tn-team-seat .tn-team-bot .tn-team-head,
+		.tn-team-seat .tn-team-bot .tn-team-ant,
+		.tn-team-seat .tn-team-bot .tn-team-eye,
+		.tn-team-dot {
+			animation: none;
+		}
+		.tn-team-fill,
+		.tn-team-lid svg {
+			transition: none;
+		}
 	}
 }

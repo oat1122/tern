@@ -1,0 +1,118 @@
+/* The panel of the problems agents found (view/problems.rs). One surface: rows
+   are parted by hairlines. */
+@layer defaults;
+
+:host(.tn-problems) {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	box-sizing: border-box;
+	width: 520px;
+	max-width: calc(100vw - 24px);
+	max-height: min(560px, calc(100vh - 80px));
+	padding: 16px;
+	overflow: hidden;
+	border-radius: var(--r-card);
+	background: var(--pop-fill);
+	backdrop-filter: var(--pop-filter);
+	box-shadow: var(--pop-shadow);
+	color: var(--t1);
+	font: 13px/18px var(--sans);
+	zoom: var(--tn-zoom, 1);
+}
+
+:host {
+	.tn-problems-h {
+		display: flex;
+		align-items: baseline;
+		gap: 16px;
+	}
+	.tn-problems-t {
+		flex: 1;
+		margin: 0;
+		font: 600 17px/24px var(--sans);
+	}
+	.tn-problems-c {
+		flex: none;
+		color: var(--t2);
+		font-variant-numeric: tabular-nums;
+	}
+	.tn-problems-s {
+		margin: 0;
+		color: var(--t2);
+		overflow-wrap: anywhere;
+	}
+	.tn-problems-list {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow: auto;
+		scrollbar-width: thin;
+		border-top: 1px solid var(--l1);
+		&:empty {
+			display: none;
+		}
+	}
+	/* the glyph and the buttons keep to the title when the row opens */
+	.tn-problems-r {
+		flex: none;
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		padding: 10px 0;
+		& + .tn-problems-r {
+			border-top: 1px solid var(--l1);
+		}
+		> .btn {
+			flex: none;
+		}
+	}
+	.tn-problems-g {
+		flex: none;
+		display: flex;
+		align-items: center;
+		height: 20px;
+		margin-right: 4px;
+		color: var(--warn-ink);
+		.ico {
+			width: 18px;
+			height: 18px;
+		}
+		&.error {
+			color: var(--bad-ink);
+		}
+		&.fixed {
+			color: var(--ok-ink);
+		}
+	}
+	.tn-problems-x {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		overflow-wrap: anywhere;
+	}
+	.tn-problems-n {
+		font: 600 14px/20px var(--sans);
+	}
+	.tn-problems-w {
+		color: var(--t2);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+	.tn-problems-d {
+		padding-top: 8px;
+		white-space: pre-wrap;
+		user-select: text;
+	}
+	.tn-problems-a {
+		display: flex;
+		gap: 8px;
+		padding-top: 8px;
+	}
+	.tn-problems-f {
+		display: flex;
+		justify-content: flex-end;
+	}
+}

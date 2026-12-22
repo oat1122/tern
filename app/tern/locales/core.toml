@@ -2434,6 +2434,10 @@ zh-Hant = "開啟筆記本…"
 en = "Colab"
 th = "Colab"
 
+[core.commands.agent_problems]
+en = "Problems agents found"
+th = "ปัญหาที่ AI เจอ"
+
 [core.commands.agent_team]
 en = "Agent team"
 th = "ทีม agent"

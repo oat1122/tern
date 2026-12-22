@@ -115,6 +115,8 @@ mod pb;
 #[cfg(desktop)]
 pub mod plain;
 pub mod plugins;
+#[cfg(native)]
+pub mod problems;
 pub mod profile;
 pub mod profiling;
 pub mod program;

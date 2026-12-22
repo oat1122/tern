@@ -1907,6 +1907,18 @@
 		width: 13px;
 		height: 13px;
 	}
+	/* so are an ACP chat's menu and what is ticked in it */
+	:scope .sf-row[data-role='omp.composer.bar'] > [data-role='omp.composer.mode'][data-tone] {
+		align-self: stretch;
+		width: 32px;
+		height: auto;
+		border-radius: 0;
+		background: none;
+		box-shadow: inset -1px 0 0 var(--l1);
+		&:hover {
+			background: var(--fill-2);
+		}
+	}
 	:scope .sf-row:is([data-role='omp.composer.model'], [data-role='omp.composer.effort']) {
 		height: auto;
 		gap: 6px;

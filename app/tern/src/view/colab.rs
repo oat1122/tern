@@ -21,6 +21,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use stencil_i18n::tr;
 use stencil_kit::{
 	Popover, PopoverAnchor, PopoverDismiss, PopoverFocus, PopoverHandle, ToastLevel,
@@ -41,8 +42,16 @@ const QUIET: Duration = Duration::from_secs(60);
 /// How long `colab` may take to answer; one that waits for a sign-in never
 /// does.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// How long a machine may take to hand over what its jobs noted.
+const NOTES: Duration = Duration::from_secs(8);
 /// How long starting or shutting down a machine may take.
 const SLOW: Duration = Duration::from_secs(180);
+/// A machine still listed so many seconds after its shutdown was asked for
+/// runs on: longer than [`SLOW`].
+const LINGERS: i64 = 240;
+/// How long the row of a machine that was shut down takes to fold, in
+/// milliseconds (`tnColabFold`).
+const FOLDS: f64 = 700.;
 
 /// The panel's state.
 #[derive(Default)]
@@ -62,18 +71,60 @@ pub struct Panel {
 	looked:  u32,
 	/// Why the last start or shutdown failed.
 	error:   Option<String>,
-	/// The names given to machines so far. `colab` would start a second one
-	/// under a name it knows and forget the first, which goes on costing.
-	given:   Vec<String>,
 	/// The endpoint of the machine Shut down was clicked on, until that is
 	/// confirmed.
 	ending:  Option<String>,
 	/// The machine being started.
 	opening: Option<Opening>,
-	/// The ids of the machines shut down from here.
-	stopped: Vec<String>,
+	/// The machine that was shut down, whose row folds where it was.
+	leaving: Option<Leaving>,
 	/// A repaint for the running times is due.
 	ticking: bool,
+}
+
+/// What every window has to know of the others: each looks for itself.
+#[derive(Default)]
+struct Shared {
+	/// The news told, each once whichever window saw it first.
+	told:    Vec<String>,
+	/// The endpoints of the machines shut down from here, and since when, in
+	/// Unix seconds.
+	stopped: Vec<(String, i64)>,
+	/// The names given to machines so far. `colab` would start a second one
+	/// under a name it knows and forget the first, which goes on costing.
+	given:   Vec<String>,
+}
+
+impl Shared {
+	/// Since when the machine at `endpoint` is being shut down, if it is at
+	/// `now`.
+	fn closing(&self, endpoint: &str, now: i64) -> Option<i64> {
+		self
+			.stopped
+			.iter()
+			.find(|(at, since)| at == endpoint && now - since < LINGERS)
+			.map(|&(_, since)| since)
+	}
+
+	fn stopped(&self, endpoint: &str) -> bool {
+		self.stopped.iter().any(|(at, _)| at == endpoint)
+	}
+}
+
+static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// Changes or asks what the windows share.
+fn shared<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
+	f(SHARED.lock().get_or_insert_default())
+}
+
+/// A machine that is gone, as its row shows it to the end.
+struct Leaving {
+	machine: Machine,
+	/// Its row's place.
+	at:      usize,
+	/// When its shutdown began, in Unix seconds.
+	since:   i64,
 }
 
 /// A machine being started.
@@ -107,8 +158,9 @@ struct Told {
 enum News {
 	/// It ended.
 	Ended { machine: String, job: Job },
-	/// Its machine is gone, and it had not ended by the last look.
-	Gone { machine: String, job: Job },
+	/// Its machine, which was at `endpoint`, is gone, and it had not ended by
+	/// the last look.
+	Gone { machine: String, endpoint: String, job: Job },
 }
 
 impl Panel {
@@ -156,6 +208,8 @@ struct Machine {
 	running:  bool,
 	/// What its jobs noted.
 	jobs:     Vec<Job>,
+	/// They were read: before that nobody knows whether it works.
+	read:     bool,
 }
 
 /// A job on a machine, as it noted itself in `/content/tern.jobs`.
@@ -173,6 +227,10 @@ struct Job {
 enum State {
 	/// It is being started, since then.
 	Opening(i64),
+	/// It is being shut down, since then.
+	Closing(i64),
+	/// Nobody knows yet whether it works.
+	Asking,
 	Idle,
 	/// It works, since then if a job said so.
 	Working(Option<i64>),
@@ -187,7 +245,8 @@ impl State {
 	const fn class(self) -> &'static str {
 		match self {
 			Self::Opening(_) => "tn-colab-rack opening",
-			Self::Idle => "tn-colab-rack",
+			Self::Closing(_) => "tn-colab-rack ending",
+			Self::Asking | Self::Idle => "tn-colab-rack",
 			Self::Working(_) => "tn-colab-rack working",
 			Self::Done(_) => "tn-colab-rack done",
 			Self::Failed(_) => "tn-colab-rack failed",
@@ -196,13 +255,15 @@ impl State {
 
 	/// Its words change with the clock.
 	const fn runs(self) -> bool {
-		matches!(self, Self::Opening(_) | Self::Working(Some(_)))
+		matches!(self, Self::Opening(_) | Self::Closing(_) | Self::Working(Some(_)))
 	}
 
 	/// Its words at `now`.
 	fn words(self, now: i64) -> String {
 		match self {
 			Self::Opening(since) => tr!("stage.colab.opening", time = clock(now - since)),
+			Self::Closing(since) => tr!("stage.colab.closing", time = clock(now - since)),
+			Self::Asking => tr!("stage.colab.looking").into_owned(),
 			Self::Idle => tr!("stage.colab.ready").into_owned(),
 			Self::Working(None) => tr!("stage.colab.running").into_owned(),
 			Self::Working(Some(since)) => tr!("stage.colab.working", time = clock(now - since)),
@@ -243,6 +304,8 @@ impl Machine {
 		match ended.max_by_key(|((end, _), _)| *end) {
 			Some(((end, 0), start)) => State::Done(end - start),
 			Some(((end, _), start)) => State::Failed(end - start),
+			// Only one with a plain name can be read.
+			None if !self.read && self.plain_name().is_some() => State::Asking,
 			None => State::Idle,
 		}
 	}
@@ -265,7 +328,7 @@ enum Action {
 	/// Asks whether to shut the machine at this endpoint down, or takes that
 	/// back.
 	End(Option<String>),
-	/// Shuts down what [`Machine::id`] names.
+	/// Shuts down the machine at this endpoint.
 	Stop(String),
 	/// Opens a tab running this command line.
 	Tab(String),
@@ -344,13 +407,8 @@ pub(super) fn watch(app: &mut Tern) {
 	let owner = app.ui.body();
 	let wake = app.ui.receive(owner, rx, |doc, told| {
 		super::defer(doc, move |app| {
-			let panel = &mut app.desktop.colab;
 			if let Some(seen) = told.seen {
-				panel.seen = seen;
-				panel.looked = told.round;
-				if !panel.busy() {
-					panel.opening = None;
-				}
+				found(app, seen, told.round);
 			}
 			for news in told.news {
 				announce(app, news);
@@ -370,6 +428,56 @@ pub(super) fn watch(app: &mut Tern) {
 	match spawned {
 		Ok(_) => app.desktop.colab.looks = Some(looks),
 		Err(error) => tracing::warn!(%error, "cannot ask colab"),
+	}
+}
+
+/// Takes what the worker `seen` in a look for `round`.
+fn found(app: &mut Tern, seen: Seen, round: u32) {
+	let panel = &mut app.desktop.colab;
+	panel.looked = round;
+	if panel.busy() && matches!((&seen, &panel.seen), (Seen::Failed(_), Seen::Account(_))) {
+		// One look that failed: the machines are still there.
+		return;
+	}
+	if let (Seen::Account(old), Seen::Account(new)) = (&panel.seen, &seen) {
+		let left = shared(|all| Leaving::between(&old.machines, &new.machines, all));
+		if let (Some(left), Some(popover)) = (left, &panel.popover)
+			&& !app.ui.reduced_motion
+		{
+			let endpoint = left.machine.endpoint.clone();
+			panel.leaving = Some(left);
+			app.ui.after_for(popover.root, FOLDS, move |doc| {
+				super::defer(doc, move |app| {
+					let leaving = &mut app.desktop.colab.leaving;
+					if leaving
+						.as_ref()
+						.is_some_and(|left| left.machine.endpoint == endpoint)
+					{
+						*leaving = None;
+						sync(app);
+					}
+				});
+			});
+		}
+	}
+	panel.seen = seen;
+	if !panel.busy() {
+		panel.opening = None;
+	}
+}
+
+impl Leaving {
+	/// The machine shut down from here that was among the `old` ones and is not
+	/// among the `new`.
+	fn between(old: &[Machine], new: &[Machine], shared: &Shared) -> Option<Self> {
+		old.iter().enumerate().find_map(|(at, machine)| {
+			let (_, since) = shared
+				.stopped
+				.iter()
+				.find(|(endpoint, _)| *endpoint == machine.endpoint)?;
+			let gone = new.iter().all(|m| m.endpoint != machine.endpoint);
+			gone.then(|| Self { machine: machine.clone(), at, since: *since })
+		})
 	}
 }
 
@@ -396,21 +504,32 @@ fn announce(app: &mut Tern, news: News) {
 			}
 		},
 		// It ended because the user ended it.
-		News::Gone { machine, .. } if app.desktop.colab.stopped.contains(&machine) => return,
-		News::Gone { machine, job } => {
+		News::Gone { endpoint, .. } if shared(|all| all.stopped(&endpoint)) => return,
+		News::Gone { machine, job, .. } => {
 			let text = tr!("stage.colab.told.gone", machine = machine.as_str());
 			let sub = tr!("stage.colab.told.unended", job = job.name.as_str());
 			(ToastLevel::Warning, machine, job, text, sub)
 		},
 	};
-	tell(app, &format!("{machine}:{}", job.name), level, text, sub);
+	let id = format!("{machine}:{}", job.name);
+	// Once a run: a window that looks later may only see that its machine went.
+	let news = format!("{id}:{}", job.start);
+	let first = shared(|all| {
+		let first = !all.told.contains(&news);
+		if first {
+			all.told.push(news);
+		}
+		first
+	});
+	if first {
+		tell(app, &id, level, text, sub);
+	}
 }
 
-/// Tells the user something about Colab: in the window they look at, else as
-/// a notification of the system's, one for each `id`.
+/// Tells the user something about Colab: here if they look at this window,
+/// else as a notification of the system's, one for each `id`.
 fn tell(app: &mut Tern, id: &str, level: ToastLevel, text: String, sub: String) {
-	// Every window looks; the one in front tells.
-	if !super::notices::post_for_colab(app, id, &text, &sub) && app.ui.window_focused() {
+	if !super::notices::post_for_colab(app, id, &text, &sub) {
 		app.session
 			.out
 			.toast(crate::session::Toast { level, text, sub, pane: None });
@@ -418,15 +537,18 @@ fn tell(app: &mut Tern, id: &str, level: ToastLevel, text: String, sub: String) 
 	}
 }
 
-/// Runs `colab` with `args`, a start or a shutdown, to its end even if the
-/// panel closes meanwhile: it is about money.
-fn ask(app: &mut Tern, args: Vec<String>) {
+/// Runs `colab` with `args`, a start or, given the endpoint it `stops`, a
+/// shutdown, to its end even if the panel closes meanwhile: it is about money.
+fn ask(app: &mut Tern, args: Vec<String>, stops: Option<String>) {
 	if app.desktop.colab.busy() {
 		return;
 	}
+	let why = if stops.is_some() { unstopped } else { trouble };
+	let undo = stops.clone();
 	let (tx, rx) = flume::bounded::<Result<(), String>>(1);
 	let owner = app.ui.body();
-	let wake = app.ui.receive(owner, rx, |doc, done| {
+	let wake = app.ui.receive(owner, rx, move |doc, done| {
+		let stops = stops.clone();
 		super::defer(doc, move |app| {
 			let panel = &mut app.desktop.colab;
 			panel.doing = false;
@@ -436,6 +558,11 @@ fn ask(app: &mut Tern, args: Vec<String>) {
 			// Closed, nothing looks at what the panel shows until it opens.
 			if panel.error.is_some() || !open {
 				panel.opening = None;
+			}
+			if panel.error.is_some()
+				&& let Some(endpoint) = stops
+			{
+				shared(|all| all.stopped.retain(|(at, _)| *at != endpoint));
 			}
 			look_as(panel, open);
 			if !open && let Some(error) = panel.error.clone() {
@@ -452,7 +579,7 @@ fn ask(app: &mut Tern, args: Vec<String>) {
 					let args: Vec<&str> = args.iter().map(String::as_str).collect();
 					run(&colab, &path, &args, SLOW)
 						.map(drop)
-						.map_err(|said| trouble(&said))
+						.map_err(|said| why(&said))
 				},
 				None => Err(tr!("stage.colab.missing").into_owned()),
 			};
@@ -464,14 +591,18 @@ fn ask(app: &mut Tern, args: Vec<String>) {
 	panel.error = spawned.err().map(|error| error.to_string());
 	if !panel.doing {
 		panel.opening = None;
+		if let Some(endpoint) = undo {
+			shared(|all| all.stopped.retain(|(at, _)| *at != endpoint));
+		}
 	}
 }
 
 fn closed(app: &mut Tern) {
 	let panel = &mut app.desktop.colab;
 	panel.ending = None;
-	// The timer went with the panel.
+	// The timers went with the panel.
 	panel.ticking = false;
+	panel.leaving = None;
 	look_as(panel, false);
 	if let Some(button) = panel.button {
 		app.ui.set_attr(button, "aria-expanded", "false");
@@ -483,20 +614,38 @@ fn act(app: &mut Tern, action: Action) {
 	match action {
 		Action::End(endpoint) => panel.ending = endpoint,
 		Action::Start(kind) if !panel.busy() => {
-			let name = free_name(&panel.seen, &panel.given);
+			let name = shared(|all| {
+				let name = free_name(&panel.seen, &all.given);
+				all.given.push(name.clone());
+				name
+			});
 			let mut args = vec!["new".to_owned(), format!("--session={name}")];
 			args.extend(KINDS[kind].1.iter().map(|&flag| flag.to_owned()));
-			panel.given.push(name.clone());
 			panel.opening = Some(Opening { name, kind, since: fmt::now() });
-			ask(app, args);
+			ask(app, args, None);
 		},
-		Action::Start(_) => {},
-		Action::Stop(id) => {
+		Action::Stop(endpoint) if !panel.busy() => {
 			panel.ending = None;
-			let args = vec!["stop".to_owned(), format!("--session={id}")];
-			panel.stopped.push(id);
-			ask(app, args);
+			let machine = match &panel.seen {
+				Seen::Account(account) => account.machines.iter().find(|m| m.endpoint == endpoint),
+				_ => None,
+			};
+			let now = fmt::now();
+			// Another window may have asked for it already.
+			if let Some(machine) = machine
+				&& shared(|all| {
+					let first = all.closing(&endpoint, now).is_none();
+					if first {
+						all.stopped.retain(|(at, _)| *at != endpoint);
+						all.stopped.push((endpoint.clone(), now));
+					}
+					first
+				}) {
+				let args = vec!["stop".to_owned(), format!("--session={}", machine.id())];
+				ask(app, args, Some(endpoint));
+			}
 		},
+		Action::Start(_) | Action::Stop(_) => {},
 		Action::Tab(command) => {
 			toggle(app);
 			// Its session may have moved to another host since.
@@ -530,12 +679,14 @@ fn free_name(seen: &Seen, given: &[String]) -> String {
 /// the window is gone.
 fn work(asked: &flume::Receiver<Look>, tell: impl Fn(Told) -> bool) {
 	let mut look = Look { round: 0, open: false };
-	let mut known = Vec::new();
+	let mut known: Vec<Machine> = Vec::new();
 	loop {
-		if (look.open || has_machines())
-			&& let Some(told) = look_at(look, &mut known)
-			&& !tell(told)
-		{
+		// A machine shut down right after its job leaves none, but that job is
+		// still to be told of.
+		let pending = known
+			.iter()
+			.any(|machine| machine.jobs.iter().any(|job| job.end.is_none()));
+		if (look.open || pending || has_machines()) && !look_at(look, &mut known, &tell) {
 			return;
 		}
 		match asked.recv_timeout(if look.open { EVERY } else { QUIET }) {
@@ -555,14 +706,11 @@ fn has_machines() -> bool {
 		.is_some_and(|sessions| !sessions.is_empty())
 }
 
-/// Looks once, against the machines `known` from the look before. `None`: a
-/// look nobody waits for that found nothing out.
-fn look_at(look: Look, known: &mut Vec<Machine>) -> Option<Told> {
-	let failed = |seen| {
-		look
-			.open
-			.then(|| Told { round: look.round, seen: Some(seen), news: Vec::new() })
-	};
+/// Looks once, against the machines `known` from the look before, and tells
+/// what it found; false once nobody listens.
+fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -> bool {
+	let show = |seen, news| tell(Told { round: look.round, seen, news });
+	let failed = |seen| !look.open || show(Some(seen), Vec::new());
 	let path = crate::agents::login_path();
 	let Some(colab) = stencil_os::path::which("colab", &path, None) else {
 		return failed(Seen::Missing);
@@ -581,35 +729,48 @@ fn look_at(look: Look, known: &mut Vec<Machine>) -> Option<Told> {
 	}
 	let mut machines = machines(&sessions, &status);
 	for machine in &mut machines {
-		let Some(name) = machine.plain_name() else {
-			continue;
-		};
-		// It has none before its first job, and it may not answer: what it
-		// noted before still holds.
-		machine.jobs = match notes(&colab, &path, name) {
-			Some(text) => jobs(&text),
-			None => known
-				.iter()
-				.find(|old| old.endpoint == machine.endpoint)
-				.map_or_default(|old| old.jobs.clone()),
-		};
+		let old = known.iter().find(|old| old.endpoint == machine.endpoint);
+		if let Some(old) = old {
+			(machine.jobs, machine.read) = (old.jobs.clone(), old.read);
+		}
+	}
+	let account = |machines: &[Machine]| {
+		Seen::Account(Account { machines: machines.to_vec(), units: left.clone() })
+	};
+	// The jobs take a download each: the machines show before.
+	if look.open && !show(Some(account(&machines)), Vec::new()) {
+		return false;
+	}
+	for machine in &mut machines {
+		// It may not answer: what it noted before still holds.
+		if let Some(name) = machine.plain_name()
+			&& let Some(text) = notes(&colab, &path, name)
+		{
+			(machine.jobs, machine.read) = (jobs(&text), true);
+		}
 	}
 	let news = news(known, &machines);
-	known.clone_from(&machines);
-	let seen = look
-		.open
-		.then(|| Seen::Account(Account { machines, units: left }));
-	(seen.is_some() || !news.is_empty()).then(|| Told { round: look.round, seen, news })
+	let seen = look.open.then(|| account(&machines));
+	// One never read is not known yet, or what it noted long ago would be news
+	// once it is.
+	machines.retain(|machine| machine.read);
+	*known = machines;
+	(seen.is_none() && news.is_empty()) || show(seen, news)
 }
 
-/// What the jobs on machine `name` noted.
+/// What the jobs on machine `name` noted, nothing before the first one;
+/// `None` when it doesn't answer.
 fn notes(colab: &Path, path: &OsString, name: &str) -> Option<String> {
 	let dir = tempfile::tempdir().ok()?;
 	let file = dir.path().join("jobs");
 	let session = format!("--session={name}");
 	let args = ["download", &session, "/content/tern.jobs", file.to_str()?];
-	run(colab, path, &args, PATIENCE).ok()?;
-	std::fs::read_to_string(file).ok()
+	match run(colab, path, &args, NOTES) {
+		Ok(_) => std::fs::read_to_string(file).ok(),
+		Err(said) => said
+			.contains("not found: /content/tern.jobs")
+			.then(String::new),
+	}
 }
 
 /// The jobs in `/content/tern.jobs`: `NAME start TIME` when one begins and
@@ -653,12 +814,18 @@ fn news(before: &[Machine], now: &[Machine]) -> Vec<News> {
 					.filter(|job| job.end.is_some() && !old.jobs.contains(job))
 					.map(|job| News::Ended { machine: machine(), job: job.clone() }),
 			),
-			None => news.extend(
-				old.jobs
-					.iter()
-					.filter(|job| job.end.is_none())
-					.map(|job| News::Gone { machine: machine(), job: job.clone() }),
-			),
+			None => {
+				news.extend(
+					old.jobs
+						.iter()
+						.filter(|job| job.end.is_none())
+						.map(|job| News::Gone {
+							machine:  machine(),
+							endpoint: old.endpoint.clone(),
+							job:      job.clone(),
+						}),
+				)
+			},
 		}
 	}
 	news
@@ -712,7 +879,18 @@ fn run(colab: &Path, path: &OsString, args: &[&str], patience: Duration) -> Resu
 	}
 }
 
-/// Why a start or a shutdown failed, from what `colab` said.
+/// Why a shutdown failed, from what `colab` said: the machine may go on
+/// costing.
+fn unstopped(said: &str) -> String {
+	let words = last_words(said);
+	if words.is_empty() {
+		tr!("stage.colab.unsure").into_owned()
+	} else {
+		words
+	}
+}
+
+/// Why a start failed, from what `colab` said.
 fn trouble(said: &str) -> String {
 	if said.contains("precondition failed") {
 		// One GPU an account, whatever its type.
@@ -758,6 +936,7 @@ fn machines(sessions: &str, status: &str) -> Vec<Machine> {
 				high_ram: field(rest, "Shape") == Some("High-RAM"),
 				running:  running(endpoint),
 				jobs:     Vec::new(),
+				read:     false,
 			})
 		})
 		.collect()
@@ -824,7 +1003,12 @@ fn sync(app: &mut Tern) {
 		Seen::Nothing => Some(tr!("stage.colab.looking")),
 		Seen::Missing => Some(tr!("stage.colab.missing")),
 		Seen::Failed(_) => Some(tr!("stage.colab.failed")),
-		Seen::Account(a) if a.machines.is_empty() && !busy && panel.opening.is_none() => {
+		Seen::Account(a)
+			if a.machines.is_empty()
+				&& !busy
+				&& panel.opening.is_none()
+				&& panel.leaving.is_none() =>
+		{
 			Some(tr!("stage.colab.none"))
 		},
 		Seen::Account(_) => None,
@@ -851,7 +1035,7 @@ fn sync(app: &mut Tern) {
 	let opening = panel.opening.as_ref();
 	let state = |m: &Machine| match opening {
 		Some(new) if m.name.as_ref() == Some(&new.name) => State::Opening(new.since),
-		_ => m.state(),
+		_ => shared(|all| all.closing(&m.endpoint, now)).map_or_else(|| m.state(), State::Closing),
 	};
 	let mut rows: Vec<(Machine, State)> = machines.iter().map(|m| (m.clone(), state(m))).collect();
 	if let Some(new) = opening
@@ -867,9 +1051,20 @@ fn sync(app: &mut Tern) {
 			high_ram: false,
 			running:  false,
 			jobs:     Vec::new(),
+			read:     false,
 		};
 		rows.push((machine, State::Opening(new.since)));
 	}
+	let leaving = panel.leaving.as_ref().filter(|left| {
+		rows
+			.iter()
+			.all(|(m, _)| m.endpoint != left.machine.endpoint)
+	});
+	if let Some(left) = leaving {
+		let row = (left.machine.clone(), State::Closing(left.since));
+		rows.insert(left.at.min(rows.len()), row);
+	}
+	let leaves = leaving.map(|left| left.machine.endpoint.as_str());
 	let ticks = rows.iter().any(|(_, state)| state.runs());
 	let ui = &mut app.ui;
 	ui!(patch ui, root =>
@@ -893,7 +1088,7 @@ fn sync(app: &mut Tern) {
 			}
 			<div class="tn-colab-list" role="list">
 				for (m, state) in &rows, key = m.endpoint.clone() {
-					<div class="tn-colab-r" role="listitem">
+					<div class="tn-colab-r" class:gone={leaves == Some(m.endpoint.as_str())} role="listitem">
 						<span class={state.class()} aria-hidden="true">
 							<span class="tn-colab-u"><span class="tn-colab-d a"/><span class="tn-colab-d b"/></span>
 							<span class="tn-colab-u"><span class="tn-colab-d c"/><span class="tn-colab-d a"/></span>
@@ -909,14 +1104,14 @@ fn sync(app: &mut Tern) {
 							</span>
 							if ending == Some(m.endpoint.as_str()) {
 								<span class="tn-colab-w">{tr!("stage.colab.ends")}</span>
-							} else if m.name.is_some() {
+							} else if m.name.is_some() || state.runs() {
 								<span class="tn-colab-w">{state.words(now)}</span>
 							}
 						</span>
 						if ending == Some(m.endpoint.as_str()) {
 							<button class="btn sm quiet" on:click={Action::End(None)}>{tr!("stage.colab.keep")}</button>
-							<button class="btn sm bad" class:dis={busy} disabled={busy} on:click={Action::Stop(m.id().to_owned())}>{tr!("stage.colab.shut_down")}</button>
-						} else if !matches!(state, State::Opening(_)) {
+							<button class="btn sm bad" class:dis={busy} disabled={busy} on:click={Action::Stop(m.endpoint.clone())}>{tr!("stage.colab.shut_down")}</button>
+						} else if !matches!(state, State::Opening(_) | State::Closing(_)) {
 							if let Some(name) = m.plain_name() {
 								<button class="btn sm" on:click={Action::Tab(output_of(name))}>{tr!("stage.colab.output")}</button>
 								<button class="btn sm" on:click={Action::Tab(terminal_on(name))}>{tr!("stage.colab.terminal")}</button>
@@ -1063,6 +1258,7 @@ mod tests {
 			high_ram: false,
 			running:  false,
 			jobs:     jobs(notes),
+			read:     true,
 		}
 	}
 
@@ -1089,6 +1285,29 @@ mod tests {
 			"cut off and begun again"
 		);
 		assert_eq!(state("build exit 0 160\nhalf a li"), State::Idle);
+	}
+
+	#[test]
+	fn a_machine_nobody_read_yet_is_not_called_ready() {
+		let mut machine = machine("m", "");
+		machine.read = false;
+		assert_eq!(machine.state(), State::Asking);
+		machine.name = None;
+		assert_eq!(machine.state(), State::Idle, "it can't be read");
+	}
+
+	#[test]
+	fn a_machine_shut_down_from_here_closes_then_leaves_from_its_place() {
+		let shared = Shared { stopped: vec![("b".into(), 100)], ..Shared::default() };
+		assert_eq!(shared.closing("b", 130), Some(100));
+		assert_eq!(shared.closing("a", 130), None);
+		assert_eq!(shared.closing("b", 100 + LINGERS), None, "it runs on: offered again");
+		let [a, b, c] = ["a", "b", "c"].map(|at| machine(at, ""));
+		let old = [a.clone(), b, c.clone()];
+		let left = Leaving::between(&old, &[a, c], &shared).expect("b left");
+		assert_eq!((left.at, left.since, left.machine.id()), (1, 100, "b"));
+		assert!(Leaving::between(&old, &old, &shared).is_none(), "still there");
+		assert!(Leaving::between(&old, &old[..2], &shared).is_none(), "c went by itself");
 	}
 
 	#[test]
@@ -1123,8 +1342,9 @@ mod tests {
 	fn a_machine_that_goes_with_a_job_on_it_is_told() {
 		let open = [machine("m", "build start 100")];
 		assert_eq!(news(&open, &[]), [News::Gone {
-			machine: "m".into(),
-			job:     open[0].jobs[0].clone(),
+			machine:  "m".into(),
+			endpoint: "m".into(),
+			job:      open[0].jobs[0].clone(),
 		}]);
 		assert_eq!(news(&[machine("m", "build start 100\nbuild exit 0 160")], &[]), []);
 	}

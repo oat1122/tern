@@ -99,8 +99,10 @@
 	}
 
 	/* A machine as a rack of three units: their lights blink and the fan
-	   turns while it works, they light up in turn while it starts, and a
-	   badge says how its last job ended. */
+	   turns while it works, they light up in turn while it starts and go
+	   out in turn while it is shut down, and a badge says how its last job
+	   ended. Once it is off, the rack goes out like an old screen and its row
+	   folds away. */
 	.tn-colab-rack {
 		flex: none;
 		position: relative;
@@ -153,10 +155,28 @@
 	.opening .tn-colab-u {
 		animation: tnColabBoot 1.8s var(--ease) infinite;
 		&:nth-child(2) {
-			animation-delay: 0.25s;
+			animation-delay: -1.55s;
 		}
 		&:nth-child(3) {
-			animation-delay: 0.5s;
+			animation-delay: -1.3s;
+		}
+	}
+	.ending .tn-colab-d {
+		background: var(--warn);
+		animation: tnColabHalt 1.8s var(--ease) infinite;
+	}
+	/* from the bottom up */
+	.ending .tn-colab-u:nth-child(2) .tn-colab-d {
+		animation-delay: -1.5s;
+	}
+	.ending .tn-colab-u:nth-child(1) .tn-colab-d {
+		animation-delay: -1.2s;
+	}
+	.tn-colab-r.gone {
+		overflow: hidden;
+		animation: tnColabFold 640ms var(--ease) both;
+		.tn-colab-rack {
+			animation: tnColabCut 320ms var(--ease) both;
 		}
 	}
 	.tn-colab-fan {
@@ -198,7 +218,11 @@
 		border-radius: 50%;
 		background: var(--ok-fill);
 		color: #fff;
-		font-size: 11px;
+		.ico {
+			width: 11px;
+			height: 11px;
+			stroke-width: 2;
+		}
 	}
 	.failed .tn-colab-b {
 		background: var(--bad-fill);
@@ -245,18 +269,58 @@
 		opacity: 1;
 	}
 }
+@keyframes tnColabHalt {
+	0%,
+	15% {
+		opacity: 1;
+	}
+	35%,
+	85% {
+		opacity: 0.12;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes tnColabCut {
+	55% {
+		opacity: 1;
+		transform: scale(1.15, 0.06);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(0, 0.06);
+	}
+}
+@keyframes tnColabFold {
+	0%,
+	50% {
+		max-height: 64px;
+		min-height: 56px;
+		padding: 10px 0;
+		opacity: 1;
+	}
+	100% {
+		max-height: 0;
+		min-height: 0;
+		padding: 0;
+		opacity: 0;
+	}
+}
 @keyframes tnColabFan {
 	to {
 		transform: rotate(360deg);
 	}
 }
 
-/* Still: lit while it works, half lit while it starts; the words and the
+/* Still: lit while it works, half lit while it starts, dim while it is
+   shut down; the words and the
    clock say the rest. */
 @media (prefers-reduced-motion: reduce) {
 	:host {
 		.working .tn-colab-d,
 		.opening .tn-colab-u,
+		.ending .tn-colab-d,
 		.tn-colab-fan {
 			animation: none;
 		}

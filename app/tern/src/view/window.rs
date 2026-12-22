@@ -1561,7 +1561,10 @@ impl Doc for Tern {
 			}
 			super::managed::start(self, &bus.waker(Capability::Managed));
 			super::cloud::attach(self, bus.waker(Capability::Cloud));
-			super::colab::watch(self);
+			if !self.session.ephemeral() {
+				super::colab::watch(self);
+				super::problems::watch(self);
+			}
 		}
 		super::carly::set_wake(self, bus.waker(Capability::Carly));
 		let windows = bus.clone();

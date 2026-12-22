@@ -179,11 +179,11 @@ pub fn post_for_plugin(app: &mut Tern, plugin: &str, notice: PluginNotice) -> bo
 	true
 }
 
-/// Posts what became of Colab job `id` unless Tern is the active app; true
-/// when it posted.
+/// Posts what became of Colab job `id` unless the user looks at this window;
+/// true when it posted.
 #[cfg(desktop)]
 pub fn post_for_colab(app: &mut Tern, id: &str, title: &str, body: &str) -> bool {
-	if active(app.notices.phase, super::windows::any_focused(app)) {
+	if app.ui.window_focused() {
 		return false;
 	}
 	app.system.notify(Notification {

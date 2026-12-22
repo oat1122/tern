@@ -72,20 +72,21 @@ pub fn colab_mode() -> ContentBlock {
 		 the job, under a new name that says what it is for. Then:\n- A machine takes one ssh at a \
 		 time. Put anything long in a script that logs to /content/JOB.log and notes its start and \
 		 end in /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  \
-		 COMMAND > /content/JOB.log 2>&1\n  echo \"JOB exit $? $(date +%s)\" >> \
-		 /content/tern.jobs\n\nJOB is one word that says what it does. Upload the script, start it \
-		 with `nohup setsid sh /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. \
-		 From those files Tern's Colab panel shows the user that it works and for how long, tells \
-		 them when it ended or failed, and follows the log. Watch it yourself with `colab \
-		 download`, which needs no ssh. On HTTP 429 someone else is in: wait and ask again, never \
-		 `--force`.\n- Don't run long work with `colab exec`: its connection drops.\n- HTTP 503 or \
-		 502 from `colab new` means that kind is full: take another kind or tell the user. \
-		 \"Precondition failed\" means a GPU already runs on the account: it is not yours to stop, \
-		 so tell the user.\n- If `colab new` times out the machine may start all the same: compare \
-		 `colab sessions` with before and stop a new `[?]` of that kind by its id (`colab stop -s \
-		 ID`).\n- Never upload secrets (.env files, keys, tokens), and leave machines you did not \
-		 start alone.\n- A machine costs units until it is shut down. Fetch the results, then \
-		 always shut yours down, also when the work failed, and tell the user you did.",
+		 trap 'echo \"JOB exit $? $(date +%s)\" >> /content/tern.jobs' EXIT\n  trap 'exit 143' TERM \
+		 INT HUP\n  COMMAND > /content/JOB.log 2>&1\n\nJOB is one word that says what it does; \
+		 COMMAND comes last, or under `set -e`. Upload the script, start it with `nohup setsid bash \
+		 /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. From those files Tern's \
+		 Colab panel shows the user that it works and for how long, tells them when it ended or \
+		 failed, and follows the log. Watch it yourself with `colab download`, which needs no ssh. \
+		 On HTTP 429 someone else is in: wait and ask again, never `--force`.\n- Don't run long \
+		 work with `colab exec`: its connection drops.\n- HTTP 503 or 502 from `colab new` means \
+		 that kind is full: take another kind or tell the user. \"Precondition failed\" means a GPU \
+		 already runs on the account: it is not yours to stop, so tell the user.\n- If `colab new` \
+		 times out the machine may start all the same: compare `colab sessions` with before and \
+		 stop a new `[?]` of that kind by its id (`colab stop -s ID`).\n- Never upload secrets \
+		 (.env files, keys, tokens), and leave machines you did not start alone.\n- A machine costs \
+		 units until it is shut down. Fetch the results, then always shut yours down, also when the \
+		 work failed, and tell the user you did.",
 	)
 }
 

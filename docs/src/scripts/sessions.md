@@ -143,9 +143,10 @@ goal, each in a block of its own. The agents work through one task list with
 `tern team`, run from their own shells; you read it from any block with a bare
 `tern team`.
 
-An agent can start a team too, and leads it: tick **Team** in an ACP chat's
-composer and it knows it may. Tern opens the builders and the reviewer beside
-it; without `--with` and `--reviewer` it picks them from the installed agents.
+An agent can start a team too, and leads it: turn on **Team** in the **+** menu
+of an ACP chat's composer and it knows it may. Tern opens the builders and the
+reviewer beside it; without `--with` and `--reviewer` it picks them from the
+installed agents.
 
 ```text
 tern team start --with claude,codex "GOAL"             start a team and lead it
@@ -156,7 +157,15 @@ tern team done 1 "TEXT"                                finished, review it (buil
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
 tern team send Builder "TEXT"                          a message to a member
+tern team send User "TEXT"                             a message to you
 ```
+
+The button's panel is the team's room. The members sit at their desks along the
+top, each with what it does now; the one at work types, letters fly from one to
+the other, and a click opens its block. Below are what they told each other, as
+a chat, and the tasks. What you write there goes to the lead, which answers in
+the same chat. While the room is closed, a toast and a dot on the button tell
+you that someone wrote to you.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
 the plan, tasks the lead adds later included. Tasks that name the same file
@@ -165,6 +174,24 @@ sender's name and a note that it is not from you. A task sent back three
 times, one whose builder ends its turn twice without reporting, and one whose
 agent quit wait for you; so does the whole team after 120 messages. A team
 lives in its window: it ends when the window closes, while its blocks stay.
+
+## Problems agents found
+
+An agent that comes across an error outside its task can keep it on the
+project's list instead of dropping it. While the project of the focused block
+has open problems, a button in the tab bar shows their number; its panel tells
+what is wrong and where, and starts an agent on one or on all of them. The
+palette opens it too. `tern problem` works on the same list, the one of the
+project the current folder is in:
+
+```text
+tern problem                                           the open problems (--all: the fixed ones too)
+tern problem add --at src/a.rs:12 --note "TEXT" "TITLE"   keep one (--warning: it works, but not as it should)
+tern problem fixed 3 "TEXT"                            mark one fixed, and say how
+```
+
+The same title at the same place counts as one problem seen again. The list is
+kept in Tern, not in the project.
 
 ## Parking blocks from a shell
 

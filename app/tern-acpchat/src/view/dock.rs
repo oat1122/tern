@@ -71,6 +71,8 @@ pub enum Action {
 	Colab,
 	/// Open the agent's session settings.
 	Config,
+	/// Open the menu of the mode, the ticks and the settings.
+	More,
 	/// Pull the last queued prompt back into the composer.
 	Unqueue,
 	/// Remove attachment `.0`.
@@ -132,7 +134,8 @@ pub struct Dock<'a> {
 	pub model:       &'a str,
 	/// The thought level, when the agent has one.
 	pub effort:      Option<&'a str>,
-	/// The mode's name, when there are two or more.
+	/// The session mode's name while it is not the agent's first: what the
+	/// agent may do unasked is not what it was at the start.
 	pub mode:        Option<&'a str>,
 	/// Team is ticked: the agent may start and lead a team.
 	pub team:        bool,
@@ -605,23 +608,16 @@ fn model(cx: &Dock<'_>) -> Node<Msg> {
 		.into()
 }
 
-/// A tick in the bar: what each prompt lets the agent do. `key` is its icon's
-/// name too.
-fn tick(key: &'static str, on: bool, name: String, title: String, action: Action) -> Node<Msg> {
-	let chip = ui::row()
+/// An icon in the bar: the menu's button, and what is ticked in it.
+fn mark(key: &'static str, icon: &'static str, title: String, action: Action) -> ui::Row<Msg> {
+	ui::row()
 		.align("center")
-		.gap("xs")
+		.justify("center")
 		.key(key)
 		.role("omp.composer.mode")
 		.title(title)
 		.on_click(msg(action))
-		.child(ui::icon(if on { "done" } else { key }).key("icon"))
-		.child(ui::text(name).key("name").wrap("none"));
-	if on {
-		chip.tone("accent").into()
-	} else {
-		chip.into()
-	}
+		.child(ui::icon(icon).key("icon"))
 }
 
 /// The composer's bottom bar.
@@ -633,12 +629,15 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 		.role("omp.composer.bar")
 		.prop("composerPart", "bar")
 		.prop("responsive", true)
+		.child(
+			mark("more", "plus", stencil_i18n::tr!("view_dock.more").into_owned(), Action::More)
+				.tone("neutral"),
+		)
 		.child(model(cx));
 	if let Some(mode) = cx.mode {
 		bar = bar.child(
 			ui::row()
 				.align("center")
-				.gap("xs")
 				.key("mode")
 				.role("omp.composer.mode")
 				.title(stencil_i18n::tr!("view_dock.mode_title", mode = mode))
@@ -646,40 +645,14 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 				.child(ui::text(mode).key("name").wrap("none")),
 		);
 	}
-	if crate::config::has_extra(&cx.transcript.session.config) {
-		bar = bar.child(
-			ui::row()
-				.key("config")
-				.role("omp.composer.mode")
-				.align("center")
-				.title(stencil_i18n::tr!("overlays_picker.title_config").into_owned())
-				.on_click(msg(Action::Config))
-				.child(ui::icon("gear").key("icon")),
-		);
+	// What each prompt lets the agent do shows while it is on.
+	if cx.team {
+		let title = stencil_i18n::tr!("view_dock.team_on_title").into_owned();
+		bar = bar.child(mark("team", "team", title, Action::Team).tone("accent"));
 	}
-	bar = bar.child(tick(
-		"team",
-		cx.team,
-		stencil_i18n::tr!("view_dock.team").into_owned(),
-		if cx.team {
-			stencil_i18n::tr!("view_dock.team_on_title").into_owned()
-		} else {
-			stencil_i18n::tr!("view_dock.team_off_title").into_owned()
-		},
-		Action::Team,
-	));
-	if let Some(on) = cx.colab {
-		bar = bar.child(tick(
-			"colab",
-			on,
-			"Colab".to_owned(),
-			if on {
-				stencil_i18n::tr!("view_dock.colab_on_title").into_owned()
-			} else {
-				stencil_i18n::tr!("view_dock.colab_off_title").into_owned()
-			},
-			Action::Colab,
-		));
+	if cx.colab == Some(true) {
+		let title = stencil_i18n::tr!("view_dock.colab_on_title").into_owned();
+		bar = bar.child(mark("colab", "colab", title, Action::Colab).tone("accent"));
 	}
 	let mut extras = ui::status()
 		.grow(1.0)
@@ -713,19 +686,15 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 		);
 	}
 	let limits = cx.limits;
-	if limits.five_hour.is_some() || limits.seven_day.is_some() {
-		for (key, window) in [("5h", &limits.five_hour), ("7d", &limits.seven_day)] {
-			let active = window.as_ref().filter(|l| current_limit(l, cx.now));
-			let (text, style) = plan_fact(key, active);
-			let mut seg = ui::seg(ui::span(text).style(style))
-				.key(key)
+	if let Some((text, style, title)) = plan_facts(limits, cx.now) {
+		extras = extras.child(
+			ui::seg(ui::span(text).style(style))
+				.icon("gauge")
+				.key("plan")
 				.prop("priority", 5)
-				.role("omp.composer.fact");
-			if let Some(at) = active.and_then(|l| l.resets_at).and_then(reset_time) {
-				seg = seg.title(stencil_i18n::tr!("view_dock.resets_at", time = at));
-			}
-			extras = extras.child(seg);
-		}
+				.role("omp.composer.fact")
+				.title(title),
+		);
 	}
 	if let Some(limit) = limits.other.as_ref().filter(|l| current_limit(l, cx.now))
 		&& let Some((text, style)) = limit_fact(limit)
@@ -775,6 +744,35 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 fn current_limit(limit: &RateLimit, now: u64) -> bool {
 	let now = i64::try_from(now / 1_000).unwrap_or(i64::MAX);
 	limit.resets_at.is_none_or(|at| at > now)
+}
+
+/// The plan's window nearest its limit: its text, its style and, for the
+/// tooltip, every window with when it resets. What the agent says of a window
+/// goes before how much of it is used. `None` while no window tells either.
+fn plan_facts(limits: &Limits, now: u64) -> Option<(String, &'static str, String)> {
+	let windows = [("5h", &limits.five_hour), ("7d", &limits.seven_day)]
+		.map(|(name, limit)| (name, limit.as_ref().filter(|limit| current_limit(limit, now))));
+	let near = |limit: &RateLimit| match limit.status {
+		LimitStatus::Rejected => Some((2, 0.0)),
+		_ if crate::transcript::near_limit(limit) => Some((1, limit.utilization.unwrap_or(0.0))),
+		_ => Some((0, limit.utilization?)),
+	};
+	let (name, limit, _) = windows
+		.iter()
+		.filter_map(|&(name, limit)| Some((name, limit?, near(limit?)?)))
+		.max_by(|(.., a), (.., b)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
+	let (text, style) = plan_fact(name, Some(limit));
+	let title: Vec<String> = windows
+		.iter()
+		.map(|&(name, limit)| {
+			let text = plan_fact(name, limit).0;
+			match limit.and_then(|l| l.resets_at).and_then(reset_time) {
+				Some(at) => format!("{text} · {}", stencil_i18n::tr!("view_dock.resets_at", time = at)),
+				None => text,
+			}
+		})
+		.collect();
+	Some((text, style, title.join("\n")))
 }
 
 /// Only a reported utilization is a percentage. A context window, plan
@@ -867,6 +865,20 @@ mod tests {
 			limit_fact(&limit(LimitStatus::Rejected, Some(1.0))),
 			Some(("5h limit reached".to_owned(), "error"))
 		);
+	}
+
+	#[test]
+	fn the_window_the_agent_warns_of_goes_before_a_fuller_one() {
+		let shown = |five_hour, seven_day| {
+			let limits = Limits { five_hour, seven_day, ..Limits::default() };
+			plan_facts(&limits, 0).map(|(text, style, _)| (text, style))
+		};
+		let (warned, fuller) =
+			(limit(LimitStatus::Warning, Some(0.5)), limit(LimitStatus::Allowed, Some(0.6)));
+		assert_eq!(shown(Some(warned), Some(fuller)), Some(("5h 50%".to_owned(), "warning")));
+		let untold = limit(LimitStatus::Warning, None);
+		assert_eq!(shown(Some(untold), None), Some(("5h N/A".to_owned(), "warning")));
+		assert_eq!(shown(Some(limit(LimitStatus::Allowed, None)), None), None);
 	}
 
 	/// The nodes under `node` (itself included) with role `role`.

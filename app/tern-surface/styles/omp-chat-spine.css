@@ -1132,6 +1132,16 @@
 	:scope .sf-attach:hover {
 		background: var(--fill-2);
 	}
+	/* so are an ACP chat's menu and what is ticked in it */
+	:scope .sf-row[data-role='omp.composer.bar'] > [data-role='omp.composer.mode'][data-tone] {
+		width: 26px;
+		height: 26px;
+		border-radius: var(--ctl-r);
+		background: none;
+		&:hover {
+			background: var(--fill-2);
+		}
+	}
 	:scope [data-role='omp.composer.rate'] {
 		margin: 0 6px;
 	}
