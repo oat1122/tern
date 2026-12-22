@@ -26,6 +26,8 @@ pub(super) struct Offer {
 	pub name:    String,
 	/// Its tile icon.
 	pub icon:    Icon,
+	/// Its installed version, when known.
+	pub version: String,
 	/// What its block runs.
 	pub command: String,
 }
@@ -36,23 +38,28 @@ pub(super) fn icon_of(command: &str) -> Icon {
 	Program::named(id).icon()
 }
 
-/// Every agent that can start now, in the palette's order.
+/// Every agent that can start now, omp first, as the palette lists them.
 pub(super) fn offers(agents: &Agents) -> Vec<Offer> {
-	let offer = |id: &str, name: &str, command: String| Offer {
+	let offer = |id: &str, name: &str, version: String, command: String| Offer {
 		id: id.to_owned(),
 		name: name.to_owned(),
 		icon: Program::named(id).icon(),
+		version,
 		command,
 	};
 	let omp = agents
 		.omp()
-		.then(|| offer("omp", "omp", String::from(crate::settings::DEFAULT_AGENT)));
-	let acp = agents
-		.list()
-		.iter()
-		.filter(|a| a.available)
-		.map(|a| offer(&a.id, &a.name, crate::agents::acp_command(&a.id)));
+		.then(|| offer("omp", "omp", String::new(), crate::settings::DEFAULT_AGENT.into()));
+	let acp = agents.list().iter().filter(|a| a.available).map(|a| {
+		let version = a.version.clone().unwrap_or_default();
+		offer(&a.id, &a.name, version, crate::agents::acp_command(&a.id))
+	});
 	omp.into_iter().chain(acp).collect()
+}
+
+/// How many [`offers`] there are.
+fn count(agents: &Agents) -> usize {
+	usize::from(agents.omp()) + agents.list().iter().filter(|a| a.available).count()
 }
 
 /// A tile with the gap after it (`.tn-agent`, `.tn-agents`' gap).
@@ -91,19 +98,18 @@ impl AgentTiles {
 		if !show && self.shown.is_none() {
 			return;
 		}
-		let mut offers = if show { offers(agents) } else { Vec::new() };
+		let count = if show { count(agents) } else { 0 };
 		let zoom = ui
 			.context::<super::zoom::UiZoom>(ui.root())
 			.map_or(1.0, |z| z.0);
 		let body = ui.box_size(self.body);
-		if !fits(offers.len(), Size::new(body.w / zoom, body.h / zoom)) {
-			offers.clear();
-		}
-		let want = (!offers.is_empty()).then(|| agents.rev());
+		let room = Size::new(body.w / zoom, body.h / zoom);
+		let want = (count > 0 && fits(count, room)).then(|| agents.rev());
 		if self.shown == want {
 			return;
 		}
 		self.shown = want;
+		let offers = want.map_or_else(Vec::new, |_| offers(agents));
 		ui!(patch ui, self.root =>
 			<div class="tn-agents" role="group" aria-label={tr!("stage.agent_tiles.open_an_agent")}>
 				for offer in offers, key = offer.id.clone() {

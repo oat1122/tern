@@ -348,28 +348,26 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			.parse::<u32>()
 			.map_err(|_| wrong())
 	};
+	let list = |flag: &str| -> Vec<String> {
+		args
+			.value(flag)
+			.unwrap_or_default()
+			.split(',')
+			.map(str::trim)
+			.filter(|item| !item.is_empty())
+			.map(str::to_owned)
+			.collect()
+	};
 	let act = match words {
 		[] => None,
 		["start", rest @ ..] => Some(Act::Start {
 			goal:     text(rest)?,
-			with:     args
-				.value("--with")
-				.unwrap_or_default()
-				.split(',')
-				.map(str::trim)
-				.filter(|name| !name.is_empty())
-				.map(str::to_owned)
-				.collect(),
+			with:     list("--with"),
 			reviewer: args.value("--reviewer").map(str::to_owned),
 		}),
 		["add", rest @ ..] => Some(Act::Add {
 			to:    args.value("--to").ok_or_else(wrong)?.to_owned(),
-			files: args
-				.value("--files")
-				.unwrap_or_default()
-				.split(',')
-				.map(|file| file.trim().to_owned())
-				.collect(),
+			files: list("--files"),
 			text:  text(rest)?,
 		}),
 		["ready"] => Some(Act::Ready),

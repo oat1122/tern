@@ -27,7 +27,7 @@ use super::{
 };
 use crate::{
 	session::Session,
-	team::{Phase as TeamPhase, Role, Task, TaskState, Team},
+	team::{Need, Phase as TeamPhase, Role, Task, TaskState, Team},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
@@ -62,7 +62,7 @@ enum Action {
 	Approve,
 	Pause(bool),
 	Stop,
-	/// Takes a proposed task out of the plan.
+	/// Takes a task out of the plan.
 	Drop(u32),
 	/// Lets a blocked task go on.
 	Go(u32),
@@ -87,16 +87,6 @@ pub(super) fn install(app: &mut Tern, button: NodeId) {
 	app.desktop.team.button = Some(button);
 	reactive::install::<View>(&mut app.ui, button, ());
 	app.ui.attach_component_sheets(button, HOST, &[SHEET]);
-}
-
-/// Whether the team needs the user: a plan to approve, a task that cannot go
-/// on, or a team that paused itself or went quiet.
-fn waits(team: &Team) -> bool {
-	team.live()
-		&& (team.awaits_approval()
-			|| team.stalled
-			|| team.phase == TeamPhase::Paused
-			|| team.tasks.iter().any(|t| t.state == TaskState::Blocked))
 }
 
 /// Opens the panel, or closes it.
@@ -356,9 +346,8 @@ fn start(app: &mut Tern) {
 		.filter(|(_, command)| !command.is_empty())
 		.collect();
 	let members = named(chosen);
-	let dir = app.session.start_dir();
 	close(app);
-	if let Err(error) = app.session.start_team(goal, dir, members) {
+	if let Err(error) = app.session.start_team(goal, members) {
 		stencil_kit::toast_level(
 			&mut app.ui,
 			ToastLevel::Error,
@@ -367,6 +356,12 @@ fn start(app: &mut Tern) {
 		);
 	}
 	app.render();
+}
+
+fn with_team(session: &mut Session, change: impl FnOnce(&mut Team)) {
+	if let Some(team) = &mut session.team {
+		change(team);
+	}
 }
 
 fn act(app: &mut Tern, action: Action) {
@@ -385,18 +380,10 @@ fn act(app: &mut Tern, action: Action) {
 			session.focus(pane);
 			close(app);
 		},
-		Action::Approve | Action::Pause(_) | Action::Drop(_) | Action::Go(_) => {
-			let Some(team) = &mut session.team else {
-				return;
-			};
-			match action {
-				Action::Approve => team.approve_plan(),
-				Action::Pause(paused) => team.set_paused(paused),
-				Action::Drop(task) => team.drop_task(task),
-				Action::Go(task) => team.unblock(task, ""),
-				_ => {},
-			}
-		},
+		Action::Approve => with_team(session, Team::approve_plan),
+		Action::Pause(paused) => with_team(session, |team| team.set_paused(paused)),
+		Action::Drop(task) => with_team(session, |team| team.drop_task(task)),
+		Action::Go(task) => with_team(session, |team| team.unblock(task, "")),
 	}
 	app.render();
 	// Nothing else wakes a quiet window to hand out what this freed.
@@ -415,16 +402,24 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
+/// What the team waits on the user for, in words.
+fn need(need: Need) -> Cow<'static, str> {
+	match need {
+		Need::Approval => tr!("stage.team.plan_ready"),
+		Need::Paused => tr!("stage.team.paused"),
+		Need::Stalled => tr!("stage.team.stalled"),
+		Need::Blocked => tr!("stage.team.a_task_waits"),
+	}
+}
+
 /// What the user should know of the team as a whole; `None` when its members
 /// and tasks say it all.
 fn status(team: &Team) -> Option<Cow<'static, str>> {
 	match team.phase {
-		_ if team.awaits_approval() => Some(tr!("stage.team.plan_ready")),
-		TeamPhase::Planning => None,
-		TeamPhase::Paused => Some(tr!("stage.team.paused")),
 		TeamPhase::Finished => Some(tr!("stage.team.finished")),
 		TeamPhase::Stopped => Some(tr!("stage.team.stopped")),
-		TeamPhase::Running => team.stalled.then(|| tr!("stage.team.stalled")),
+		// A blocked task's own row says so.
+		_ => team.needs_user().filter(|&n| n != Need::Blocked).map(need),
 	}
 }
 
@@ -504,7 +499,8 @@ fn files(task: &Task) -> String {
 
 /// Puts the team on the button and, while open, in the panel.
 fn sync(app: &mut Tern) {
-	let waiting = app.session.team.as_ref().is_some_and(waits);
+	let needs = app.session.team.as_ref().and_then(Team::needs_user);
+	let waiting = needs.is_some();
 	let was = std::mem::replace(&mut app.desktop.team.waiting, waiting);
 	if waiting != was
 		&& let Some(button) = app.desktop.team.button
@@ -512,15 +508,12 @@ fn sync(app: &mut Tern) {
 		app.ui.toggle_class(button, "tn-team-waits", waiting);
 	}
 	let open = app.desktop.team.popover.as_ref().map(|p| p.root);
-	if waiting
+	if let Some(needs) = needs
 		&& !was
 		&& open.is_none()
-		&& let Some(team) = &app.session.team
 	{
-		let text = status(team)
-			.filter(|_| !team.tasks.iter().any(|t| t.state == TaskState::Blocked))
-			.unwrap_or_else(|| tr!("stage.team.a_task_waits"));
-		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &tr!("stage.team.agent_team"), &text);
+		let title = tr!("stage.team.agent_team");
+		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
 	}
 	let (Some(root), Some(team), None) = (open, &app.session.team, &app.desktop.team.form) else {
 		return;
@@ -601,10 +594,10 @@ fn sync(app: &mut Tern) {
 						if task.state != TaskState::Proposed {
 							<span class="tn-team-v">{state(task).1}</span>
 						}
-						if task.state == TaskState::Blocked && team.live() {
+						if team.can_go_on(task) {
 							<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
 						}
-						if task.state == TaskState::Proposed && team.live() {
+						if team.can_drop(task) {
 							<button class="icon-btn" title={tr!("stage.team.drop")} aria-label={tr!("stage.team.drop")}
 								on:click={Action::Drop(task.id)}><i:x/></button>
 						}
@@ -639,6 +632,7 @@ mod tests {
 			id:      id.into(),
 			name:    name.into(),
 			icon:    Icon::Users,
+			version: String::new(),
 			command: format!("tern acp {id}"),
 		};
 		let offers = [offer("claude", "Claude Code"), offer("codex", "Codex")];
@@ -668,7 +662,7 @@ mod tests {
 
 	#[test]
 	fn the_path_marks_whose_turn_it_is() {
-		let mut team = Team::new("ship it".into(), "/tmp".into(), vec![
+		let mut team = Team::new("ship it".into(), vec![
 			(1, "Lead".into(), Role::Lead),
 			(2, "Builder".into(), Role::Builder),
 			(3, "Reviewer".into(), Role::Reviewer),

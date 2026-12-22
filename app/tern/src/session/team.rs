@@ -1,8 +1,6 @@
 //! The window's agent team ([`crate::team`]) over its blocks: starting it,
 //! and handing each agent what it is to hear between its turns.
 
-use std::path::PathBuf;
-
 use super::{Pane, Session};
 use crate::{
 	plugins::{cx::agents::state, ops::agents::exited},
@@ -10,48 +8,38 @@ use crate::{
 	team::{Act, Role, Team},
 };
 
+/// `members`, `(name, role, command)`, before their blocks open.
+fn unseated(members: &[(String, Role, String)]) -> impl Iterator<Item = (u64, String, Role)> {
+	members
+		.iter()
+		.map(|(name, role, _)| (0, name.clone(), *role))
+}
+
 impl Session {
-	/// Starts a team on `goal` in `dir`: a block per member, `(name, role,
-	/// command)`, the lead's in a tab of its own and the others beside it.
-	/// The keyboard goes to the lead.
+	/// Starts a team on `goal` in the folder a new block would open in: a
+	/// block per member, `(name, role, command)`, the lead's in a tab of its
+	/// own and the others beside it. The keyboard goes to the lead.
 	///
 	/// # Errors
-	/// A team still at work, or one [`Team::new`] refuses.
+	/// A team still at work, or one [`Team::new`] refuses; no block opens.
 	pub fn start_team(
 		&mut self,
 		goal: String,
-		dir: PathBuf,
 		members: Vec<(String, Role, String)>,
 	) -> Result<(), &'static str> {
-		if self.team.as_ref().is_some_and(Team::live) {
-			return Err("a team is still at work");
+		self.no_live_team()?;
+		let mut team = Team::new(goal, unseated(&members).collect())?;
+		let dir = self.start_dir();
+		for (i, (_, _, command)) in members.into_iter().enumerate() {
+			let how = if i == 0 {
+				AgentPlacement::NewTab
+			} else {
+				AgentPlacement::Split
+			};
+			team.members[i].pane = self.new_agent(dir.clone(), command, Some(how));
 		}
-		// Refused before any block opens.
-		let named = |panes: &[u64]| {
-			members
-				.iter()
-				.zip(panes)
-				.map(|((name, role, _), &pane)| (pane, name.clone(), *role))
-				.collect::<Vec<_>>()
-		};
-		let blanks = vec![0; members.len()];
-		Team::new(goal.clone(), dir.clone(), named(&blanks))?;
-		let panes: Vec<u64> = members
-			.iter()
-			.enumerate()
-			.map(|(i, (_, _, command))| {
-				let how = if i == 0 {
-					AgentPlacement::NewTab
-				} else {
-					AgentPlacement::Split
-				};
-				self.new_agent(dir.clone(), command.clone(), Some(how))
-			})
-			.collect();
-		self.team = Some(Team::new(goal, dir, named(&panes))?);
-		if let Some(&lead) = panes.first() {
-			self.focus(lead);
-		}
+		self.focus(team.members[0].pane);
+		self.team = Some(team);
 		Ok(())
 	}
 
@@ -61,7 +49,7 @@ impl Session {
 	///
 	/// # Errors
 	/// A block without an agent, a team still at work, or one [`Team::new`]
-	/// refuses.
+	/// refuses; no block opens.
 	pub fn lead_team(
 		&mut self,
 		lead: u64,
@@ -71,37 +59,30 @@ impl Session {
 		if !self.pane(lead).is_some_and(Pane::is_agent) {
 			return Err("only an agent running in a block can lead a team");
 		}
-		if self.team.as_ref().is_some_and(Team::live) {
-			return Err("a team is still at work; `tern team` shows it");
-		}
-		let whole = |panes: &[u64]| {
-			std::iter::once((lead, String::from("Lead"), Role::Lead))
-				.chain(
-					others
-						.iter()
-						.zip(panes)
-						.map(|((name, role, _), &pane)| (pane, name.clone(), *role)),
-				)
-				.collect::<Vec<_>>()
-		};
-		// Refused before any block opens.
-		Team::new(goal.clone(), PathBuf::new(), whole(&vec![0; others.len()]))?;
+		self.no_live_team()?;
+		let leader = (lead, String::from("Lead"), Role::Lead);
+		let members = std::iter::once(leader).chain(unseated(&others));
+		let mut team = Team::new(goal, members.collect())?;
 		let before = self.focus_id();
 		self.focus(lead);
 		let dir = self.start_dir();
-		let panes: Vec<u64> = others
-			.iter()
-			.map(|(_, _, command)| {
-				self.new_agent(dir.clone(), command.clone(), Some(AgentPlacement::Split))
-			})
-			.collect();
-		let mut team = Team::new(goal, dir, whole(&panes))?;
+		for (member, (_, _, command)) in team.members[1..].iter_mut().zip(others) {
+			member.pane = self.new_agent(dir.clone(), command, Some(AgentPlacement::Split));
+		}
 		team.brief_lead();
 		self.team = Some(team);
 		if let Some(before) = before {
 			self.focus(before);
 		}
 		Ok(())
+	}
+
+	fn no_live_team(&self) -> Result<(), &'static str> {
+		if self.team.as_ref().is_some_and(Team::live) {
+			Err("a team is still at work")
+		} else {
+			Ok(())
+		}
 	}
 
 	/// The agent in block `pane` acts on its team.

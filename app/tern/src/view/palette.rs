@@ -2097,32 +2097,24 @@ fn block_items(app: &Tern) -> Vec<Item> {
 /// the choice.
 #[cfg(desktop)]
 fn agent_items(app: &Tern) -> Vec<Item> {
-	let agents = &app.session.agents;
-	let omp = agents
-		.omp()
-		.then(|| ("omp", "omp", String::new(), String::from(crate::settings::DEFAULT_AGENT)));
-	let acp = agents.list().iter().filter(|a| a.available).map(|agent| {
-		let version = agent.version.clone().unwrap_or_default();
-		(&*agent.id, &*agent.name, version, crate::agents::acp_command(&agent.id))
-	});
 	let default = app.session.settings.agent_command.trim();
 	let mut commands = Vec::new();
 	let mut out = Vec::new();
-	for (id, name, version, command) in omp.into_iter().chain(acp) {
+	for offer in super::agent_tiles::offers(&app.session.agents) {
 		out.push(Item {
 			action: Action::AgentBlock(commands.len()),
 			group:  "Agents".into(),
-			icon:   crate::program::Program::named(id).icon().any(),
-			label:  stencil_i18n::tr!("core.palette.new_name_block", name = name),
-			sub:    version,
-			keys:   if command == default {
+			icon:   offer.icon.any(),
+			label:  stencil_i18n::tr!("core.palette.new_name_block", name = offer.name),
+			sub:    offer.version,
+			keys:   if offer.command == default {
 				Command::NewAgentBlock.keys()
 			} else {
 				Vec::new()
 			},
 			danger: false,
 		});
-		commands.push(command);
+		commands.push(offer.command);
 	}
 	app.palette.agent_blocks.replace(commands);
 	out

@@ -11,7 +11,7 @@
 //! the document's order (a card's `acted` is not read), its closer look
 //! into the panel.
 //!
-//! DOM: `div.sf-col.sf-tray[data-role=omp.tray][.over][.more-t][.more-b]
+//! DOM: `div.sf-col.sf-tray[data-role=omp.tray][.more-t][.more-b]
 //! [.tight][.peek][.closed][.under] > [div.sf-tray-peek (the
 //! `omp.tray.peek` child), div.sf-tray-cards > [button.sf-tray-main,
 //! div.sf-tray-strip[role=listbox] (the cards, each
@@ -36,7 +36,7 @@
 //! first of the actions the program sent. The model, the tool count and the
 //! other actions are in the closer look and the menu. At most [`MAX_ROWS`]
 //! rows show, fewer when the pane has no room for them; the rest scroll
-//! (`.over`), a fade on each end that has more. Under [`TIGHT`] the time
+//! under a fade on each end that has more. Under [`TIGHT`] the time
 //! goes and the header's counts show glyphs for words.
 //!
 //! The header over the list: Main while it is the way back (below), how many
@@ -219,7 +219,7 @@ use std::{collections::HashSet, fmt::NumBuffer, ops::Range};
 
 use serde_json::{Value, json};
 use stencil_i18n::tr;
-use stencil_term::{Document, Kind, Node};
+use stencil_term::{Document, Kind, Node, RevealAt};
 use stencil_ui::{
 	Document as UiDocument, Event, EventKind, InlineStyle, Key, Modifiers, NodeId, PointerType,
 	ScrollBehavior, ScrollBlock, Tag,
@@ -230,7 +230,7 @@ use tern_icons::Icon;
 use crate::{
 	clock::Format,
 	fleet::{self, Status},
-	kinds::{chips, motion::reformat, text},
+	kinds::{chips, list::reveal_offset, motion::reformat, text},
 	props::Props,
 	view::{Cx, FitWhen, MenuItem, Mounted, Output, Pass, State, keyed_rows, place},
 };
@@ -2230,15 +2230,12 @@ fn select(ui: &mut UiDocument, t: &mut Tray, i: usize, reveal: Reveal) {
 	#[expect(clippy::cast_precision_loss, reason = "card counts")]
 	let to = match reveal {
 		Reveal::Nearest | Reveal::Step => {
-			let h = t.per as f32 * t.rh;
-			let (top, bottom) = (i as f32 * t.rh, (i + 1) as f32 * t.rh);
-			if top < s {
-				top
-			} else if bottom > s + h {
-				bottom - h
-			} else {
+			let view = t.per as f32 * t.rh;
+			let to = reveal_offset(i as f32 * t.rh, t.rh, s, view, RevealAt::Nearest);
+			if to == s {
 				return;
 			}
+			to
 		},
 		Reveal::Center => centred(t, i) as f32 * t.rh,
 	};
@@ -2356,7 +2353,6 @@ fn draw(ui: &mut UiDocument, t: &Tray) {
 		None => ui.remove_attr(d.strip, "aria-activedescendant"),
 	}
 	ui.toggle_class(d.root, "peek", t.open.is_some());
-	ui.toggle_class(d.root, "over", t.over);
 	ui.toggle_class(d.root, "empty", t.cards.is_empty());
 	seat(ui, t, sel);
 	window(ui, t);

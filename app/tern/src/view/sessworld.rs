@@ -169,8 +169,7 @@ impl Sess {
 				let members =
 					[("Lead", Role::Lead), ("Builder", Role::Builder), ("Reviewer", Role::Reviewer)]
 						.map(|(name, role)| (name.to_owned(), role, command.as_ref().to_owned()));
-				let dir = s.start_dir();
-				s.start_team(goal.clone(), dir, members.into())
+				s.start_team(goal.clone(), members.into())
 					.map_err(|error| CommandError::Failed(error.to_owned()))?;
 				app.render();
 				return Ok(Settle::After(SETTLED_MS));

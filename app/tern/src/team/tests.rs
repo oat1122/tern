@@ -6,7 +6,7 @@ const BOB: u64 = 3;
 const REVIEWER: u64 = 4;
 
 fn team() -> Team {
-	Team::new("ship it".into(), "/tmp".into(), vec![
+	Team::new("ship it".into(), vec![
 		(LEAD, "Lead".into(), Role::Lead),
 		(ANN, "Ann".into(), Role::Builder),
 		(BOB, "Bob".into(), Role::Builder),
@@ -220,4 +220,94 @@ fn a_task_taken_out_of_the_plan_never_starts_and_keeps_its_number() {
 	team.approve_plan();
 	assert_eq!(team.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 3]);
 	assert!(done(&mut team, BOB, 2).is_err());
+}
+
+/// Plays every member's turns to the end: each hears what is queued for it and
+/// ends its turn.
+fn settle(team: &mut Team) {
+	for _ in 0..20 {
+		for at in 0..team.members.len() {
+			team.next_prompt(at);
+			team.observe(at, false);
+		}
+		team.watch();
+	}
+}
+
+#[test]
+fn a_team_ends_once_the_user_takes_out_the_last_open_task() {
+	let mut team = running(&[("Ann", "a")]);
+	add(&mut team, "Bob", "b");
+	team.act(LEAD, Act::Ready).expect("a plan");
+	done(&mut team, ANN, 1).expect("Ann's");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert!(team.awaits_approval(), "the second task waits for the user");
+	team.drop_task(2);
+	settle(&mut team);
+	assert_eq!(team.phase, Phase::Finished);
+}
+
+#[test]
+fn a_message_still_on_its_way_does_not_keep_a_team_from_ending() {
+	let mut team = running(&[("Ann", "a")]);
+	done(&mut team, ANN, 1).expect("Ann's");
+	team
+		.act(REVIEWER, Act::Send { to: "Bob".into(), text: "fyi".into() })
+		.expect("a message");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert!(team.next_prompt(0).is_some());
+	assert_eq!(team.phase, Phase::Finished);
+}
+
+#[test]
+fn a_lead_whose_whole_plan_was_taken_out_plans_again() {
+	let mut team = team();
+	team.next_prompt(0).expect("the goal");
+	add(&mut team, "Ann", "a");
+	team.act(LEAD, Act::Ready).expect("a plan");
+	team.observe(0, false);
+	team.drop_task(1);
+	assert!(team.next_prompt(0).is_some(), "it hears of it");
+	add(&mut team, "Ann", "b");
+	assert!(!team.awaits_approval(), "the new plan is not complete yet");
+	team.act(LEAD, Act::Ready).expect("a plan");
+	assert!(team.awaits_approval());
+}
+
+#[test]
+fn a_team_without_its_lead_ends_with_its_tasks() {
+	let mut team = running(&[("Ann", "a")]);
+	team.left(0);
+	done(&mut team, ANN, 1).expect("Ann's");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert_eq!(team.phase, Phase::Finished, "nobody is left to sum it up");
+}
+
+#[test]
+fn a_team_whose_lead_left_before_the_plan_waits_for_the_user() {
+	let mut team = team();
+	team.left(0);
+	settle(&mut team);
+	assert!(team.stalled, "nobody is left to plan");
+}
+
+#[test]
+fn work_nobody_is_left_to_check_waits_for_the_user() {
+	let mut team = running(&[("Ann", "a")]);
+	team.left(3);
+	done(&mut team, ANN, 1).expect("Ann's");
+	assert_eq!(states(&team), [TaskState::Blocked]);
+	team.unblock(1, "");
+	assert_eq!(states(&team), [TaskState::Blocked], "it would only come back");
+}
+
+#[test]
+fn a_task_nobody_can_go_on_with_can_be_taken_out() {
+	let mut team = running(&[("Ann", "a"), ("Bob", "b")]);
+	done(&mut team, BOB, 2).expect("Bob's");
+	pass(&mut team, REVIEWER, 2).expect("in review");
+	team.left(1);
+	team.drop_task(1);
+	settle(&mut team);
+	assert_eq!(team.phase, Phase::Finished);
 }

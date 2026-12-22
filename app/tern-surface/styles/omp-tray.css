@@ -544,7 +544,7 @@
 				flex: 1 1 0;
 				order: 1;
 			}
-			:is([data-role='omp.tray.id'], .sf-badge[data-role='omp.tray.unread']) {
+			.sf-badge[data-role='omp.tray.unread'] {
 				order: 2;
 			}
 			[data-role='omp.tray.time'] {
@@ -567,7 +567,6 @@
 			> .sf-row[data-role='omp.tray.meta'] {
 				display: none;
 			}
-			/* a job's glance on one line: its figure, then its spark and stage */
 			/* a job's output on one line: what failed first, else the latest */
 			[data-role='omp.tray.out'] {
 				height: 16px;
@@ -575,6 +574,7 @@
 					align-content: end;
 				}
 			}
+			/* a job's glance on one line: its figure, then its spark and stage */
 			.sf-row[data-role='omp.tray.glance'] {
 				flex-wrap: nowrap;
 				height: auto;
@@ -729,20 +729,12 @@
 			color: var(--accent-ink);
 			background: var(--accent-tint);
 		}
-		[data-role='omp.tray.time'],
-		[data-role='omp.tray.id'] {
+		[data-role='omp.tray.time'] {
 			flex: none;
 			margin-left: auto;
 			font: 12px/16px var(--sans);
 			font-variant-numeric: tabular-nums;
 			color: var(--t3);
-		}
-		[data-role='omp.tray.id'] {
-			padding-left: 4px;
-			color: var(--t4);
-			& + [data-role='omp.tray.time'] {
-				margin-left: 0;
-			}
 		}
 		/* an agent's tool count right after its elapsed, no gap (`32.8s/9` and a gear): the time's
 		   face and figures, the slash and the gear a step dimmer than the count; it never gives way,
@@ -767,11 +759,6 @@
 				height: 10px;
 				color: var(--t4);
 			}
-		}
-		.sf-row[data-role='omp.tray.head']
-			> [data-role='omp.tray.time']
-			+ [data-role='omp.tray.tools'] {
-			margin-left: calc(-1 * var(--sf-tray-head-gap));
 		}
 
 		/* what it does */
