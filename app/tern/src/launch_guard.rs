@@ -187,12 +187,32 @@ impl Launch {
 		};
 		serde_json::to_writer(&mut tmp, &record)?;
 		tmp.flush()?;
-		tmp.as_file().sync_all()?;
+		sync(tmp.as_file())?;
 		tmp.persist(&self.path)?;
 		#[cfg(unix)]
-		File::open(dir)?.sync_all()?;
+		sync(&File::open(dir)?)?;
 		Ok(())
 	}
+}
+
+/// Has `file` survive this process and the system going down.
+///
+/// macOS's `sync_all` (`F_FULLFSYNC`) also empties the drive's own cache,
+/// which holds the launch up for tens of ms, hundreds on a busy disk. A
+/// barrier hands the drive the data in order: only a power cut within
+/// moments loses it, which is no crash loop.
+fn sync(file: &File) -> io::Result<()> {
+	#[cfg(target_os = "macos")]
+	{
+		use std::os::fd::AsRawFd as _;
+		// SAFETY: `F_BARRIERFSYNC` takes no argument, and `file` keeps its
+		// descriptor open for the call.
+		if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } != -1 {
+			return Ok(());
+		}
+		// A file system without barriers (a network home) syncs in full.
+	}
+	file.sync_all()
 }
 
 #[cfg(test)]

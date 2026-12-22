@@ -83,6 +83,10 @@ pub(crate) use thumb::{thumb, thumb_release};
 /// The longest image side decoded, in px.
 pub const MAX_SIDE: u32 = 4096;
 
+/// The shorter side a thumbnail's raster decodes to, in px: enough for the
+/// largest one's cell (326 by 186 CSS px) at 2x, a fraction of a screenshot.
+const THUMB_SIDE: u32 = 640;
+
 /// Most decoded bytes of one animation's frames; a larger animation (or one
 /// with more than [`MAX_FRAMES`]) shows its first frame, still.
 const ANIMATION_BYTES: u64 = 64 * 1024 * 1024;
@@ -300,7 +304,9 @@ fn show_click(ui: &mut Document, el: NodeId, s: &mut ImageState, click: Click) {
 }
 
 /// Most decoded bytes retained after their last mounted image leaves.
-const IDLE_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+///
+/// Every mounted view keeps this much on the GPU, those of hidden tabs too.
+const IDLE_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 /// Bound the bookkeeping for very small images too.
 const IDLE_IMAGES: usize = 256;
 
@@ -323,6 +329,33 @@ struct Decoded {
 	frames:  Vec<(Vec<u8>, u32)>,
 	/// How many times the animation plays: 0 forever.
 	plays:   u32,
+}
+
+/// How large a raster decodes; never larger than its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fit {
+	/// Its longer side is at most this.
+	Within(u32),
+	/// Its shorter side is at most `short` (it covers a cell that size),
+	/// its longer one at most `long`.
+	Cover { short: u32, long: u32 },
+}
+
+impl Fit {
+	/// The longest side a `width` by `height` raster decodes to.
+	fn side(self, width: u32, height: u32) -> u32 {
+		match self {
+			Self::Within(side) => side,
+			Self::Cover { short, long } => {
+				let (least, most) = (width.min(height).max(1), width.max(height));
+				if least <= short {
+					return most.min(long);
+				}
+				let side = (u64::from(most) * u64::from(short)).div_ceil(u64::from(least));
+				u32::try_from(side).map_or(long, |side| side.min(long))
+			},
+		}
+	}
 }
 
 /// All views in a window share the cost of generating mipmaps and uploading
@@ -452,6 +485,11 @@ impl ImageCache {
 	/// Acquires a mounted reference. A miss only queues shared bytes; no
 	/// raster decoding or upload happens on the native UI thread.
 	fn acquire(&mut self, id: &str, node: &str, bytes: Arc<[u8]>) -> Acquired {
+		let fit = if thumb::is_thumb(id) {
+			Fit::Cover { short: THUMB_SIDE, long: self.side }
+		} else {
+			Fit::Within(self.side)
+		};
 		if self.entries.get(id).is_some_and(|image| {
 			image.users.is_empty() && matches!(image.data, CachedData::Missing(Missing::Absent))
 		}) {
@@ -465,7 +503,7 @@ impl ImageCache {
 			if matches!(image.data, CachedData::Missing(Missing::Absent)) {
 				// The source returned before the old poll installed its absent
 				// card. Reuse that pending generation and all its subscribers.
-				image.data = CachedData::Loading(Job::start(bytes, self.side));
+				image.data = CachedData::Loading(Job::start(bytes, fit));
 				self.decoding += 1;
 			}
 			image.users.insert(node.to_owned());
@@ -478,7 +516,7 @@ impl ImageCache {
 		let epoch = IMAGE_GENERATION.fetch_add(1, Ordering::Relaxed);
 		self.decoding += 1;
 		self.entries.insert(id.to_owned(), CachedImage {
-			data: CachedData::Loading(Job::start(bytes, self.side)),
+			data: CachedData::Loading(Job::start(bytes, fit)),
 			users: HashSet::<_>::from_iter([node.to_owned()]),
 			epoch,
 		});
@@ -592,7 +630,7 @@ impl ImageCache {
 	/// retain its idle upload; mounted images keep their current pixels.
 	pub(crate) fn prune(&mut self, ui: &mut Document, surfaces: &Surfaces) {
 		self.idle.retain(|id, ()| {
-			if surfaces.blob(id).is_some() {
+			if surfaces.blob(thumb::source(id)).is_some() {
 				return true;
 			}
 			if let Some(image) = self.entries.remove(id)
@@ -604,7 +642,9 @@ impl ImageCache {
 		});
 		if self.decoding != 0 {
 			for (id, image) in &mut self.entries {
-				if matches!(image.data, CachedData::Loading(_)) && surfaces.blob(id).is_none() {
+				if matches!(image.data, CachedData::Loading(_))
+					&& surfaces.blob(thumb::source(id)).is_none()
+				{
 					// The existing poll installs an absent card, not pixels whose
 					// source vanished before decoding completed.
 					image.data = CachedData::Missing(Missing::Absent);
@@ -638,11 +678,11 @@ enum Missing {
 	Undecodable,
 }
 
-/// Decodes `bytes` to premultiplied RGBA8 frames, each fitted to at most
-/// `side` px a side (its natural size kept): every frame of an animation
+/// Decodes `bytes` to premultiplied RGBA8 frames, each sized by `fit`
+/// (its natural size kept): every frame of an animation
 /// within [`ANIMATION_BYTES`] and [`MAX_FRAMES`], else the first. A frame
 /// that fails to decode ends the animation where it is.
-fn decode(bytes: &[u8], side: u32) -> Option<Decoded> {
+fn decode(bytes: &[u8], fit: Fit) -> Option<Decoded> {
 	let format = Format::sniff(bytes)?;
 	let limits = Limits { side: MAX_SIDE, pixels: u64::from(MAX_SIDE) * u64::from(MAX_SIDE) };
 	let mut source = stencil_image::decode_frames(format, bytes, limits).ok()?;
@@ -656,6 +696,7 @@ fn decode(bytes: &[u8], side: u32) -> Option<Decoded> {
 	for frame in source.by_ref() {
 		let Ok(frame) = frame else { break };
 		natural = (frame.bitmap.width, frame.bitmap.height);
+		let side = fit.side(natural.0, natural.1);
 		let bitmap = stencil_image::fit(frame.bitmap, side);
 		(width, height) = (bitmap.width, bitmap.height);
 		frames.push((bytemuck::allocation::cast_vec(bitmap.pixels), frame.delay_ms));
@@ -1376,12 +1417,17 @@ mod tests {
 
 	#[test]
 	fn animated_gifs_decode_every_frame_with_delays_and_plays() {
-		let decoded = decode(&gif(true), MAX_SIDE).expect("GIF");
+		let decoded = decode(&gif(true), Fit::Within(MAX_SIDE)).expect("GIF");
 		assert_eq!((decoded.width, decoded.height, decoded.plays), (1, 1, 0));
 		assert_eq!(decoded.frames, [(vec![255, 0, 0, 255], 100), (vec![0, 0, 255, 255], 200)]);
-		assert_eq!(decode(&gif(false), MAX_SIDE).expect("GIF").plays, 1);
+		assert_eq!(
+			decode(&gif(false), Fit::Within(MAX_SIDE))
+				.expect("GIF")
+				.plays,
+			1
+		);
 		// A still decodes to one frame with no delay.
-		let still = decode(&png(2, 1), MAX_SIDE).expect("PNG");
+		let still = decode(&png(2, 1), Fit::Within(MAX_SIDE)).expect("PNG");
 		assert_eq!((still.width, still.frames.len(), still.frames[0].1), (2, 1, 0));
 	}
 
@@ -1389,17 +1435,43 @@ mod tests {
 	/// side, laid out at its own size all the same, and never upscaled.
 	#[test]
 	fn pictures_decode_fitted_to_the_screen_and_keep_their_natural_size() {
-		let wide = decode(&png(64, 32), 16).expect("PNG");
+		let wide = decode(&png(64, 32), Fit::Within(16)).expect("PNG");
 		assert_eq!((wide.width, wide.height), (16, 8), "fitted to the side");
 		assert_eq!(wide.frames[0].0.len(), 16 * 8 * 4, "only the fitted pixels");
 		assert_eq!(wide.natural, (64, 32), "laid out at its own size");
-		let small = decode(&png(8, 4), 16).expect("PNG");
+		let small = decode(&png(8, 4), Fit::Within(16)).expect("PNG");
 		assert_eq!((small.width, small.height, small.natural), (8, 4, (8, 4)), "never upscaled");
 
 		let mut ui = Document::new();
 		ui.set_viewport(390.0, 844.0, 3.0);
 		assert_eq!(decode_side(&ui, true), 2532, "the screen's long side in device px");
 		assert_eq!(decode_side(&ui, false), MAX_SIDE, "a window decodes as large as it may");
+	}
+
+	/// A thumbnail of a large screenshot holds the pixels its cell covers,
+	/// not the screenshot's; an `image` of the same blob keeps them all.
+	#[test]
+	fn thumbnails_decode_to_cover_their_cell_apart_from_the_full_image() {
+		let (mut ui, main, mut cache) = cache_view();
+		let bytes = png(2560, 1280);
+		let thumb = thumb::upload_id("shot");
+		let small = queued(&mut cache, &thumb, "a#thumb", Arc::clone(&bytes));
+		let full = queued(&mut cache, "shot", "b", bytes);
+		let small = complete(&mut cache, &mut ui, main, &thumb, small)
+			.0
+			.expect("thumbnail");
+		ui.set_refresh_time(ui.now + 1.0);
+		let full = complete(&mut cache, &mut ui, main, "shot", full)
+			.0
+			.expect("image");
+		let size = |upload: &Upload| ui.images[&upload.frames.keys[0]].size;
+		assert_eq!(size(&small), [1280, 640]);
+		assert_eq!(size(&full), [2560, 1280]);
+		assert_eq!(small.pixels, full.pixels, "both laid out at the source's size");
+
+		let cover = Fit::Cover { short: 640, long: 4096 };
+		assert_eq!(cover.side(1434, 3292), 1470, "a tall page still covers its cell's width");
+		assert_eq!(cover.side(40, 9000), 4096, "a sliver stays within the longest side");
 	}
 
 	/// Real straight-alpha pixels shared by the cache/job regressions.

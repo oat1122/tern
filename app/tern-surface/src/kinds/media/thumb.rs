@@ -1,7 +1,8 @@
 //! Thumbnails: blob pictures a kind draws into an element of its own (an
 //! attachment's tile, an avatar, a carousel's strip), sharing the view's
-//! [`ImageCache`] with `image` nodes: one decode and upload per blob, decoded
-//! off the UI thread, landing when ready and drawn again when a blob that was
+//! [`ImageCache`] with `image` nodes: one small decode and upload per blob
+//! ([`upload_id`], apart from the full picture an `image` shows), decoded off
+//! the UI thread, landing when ready and drawn again when a blob that was
 //! absent arrives ([`super::arrived`]).
 //!
 //! [`thumb`] mounts `.sf-thumb` (a painted raster frame or the same scoped
@@ -15,6 +16,24 @@
 //! ([`super::plate`]).
 
 use super::*;
+
+/// What a thumbnail's cache id starts with; blob ids are hex.
+const PREFIX: &str = "thumb:";
+
+/// The cache id of blob `blob`'s thumbnail-sized upload.
+pub(super) fn upload_id(blob: &str) -> String {
+	format!("{PREFIX}{blob}")
+}
+
+/// Whether cache id `id` names a thumbnail-sized upload.
+pub(super) fn is_thumb(id: &str) -> bool {
+	id.starts_with(PREFIX)
+}
+
+/// The blob cache id `id` decodes.
+pub(super) fn source(id: &str) -> &str {
+	id.strip_prefix(PREFIX).unwrap_or(id)
+}
 
 /// One mounted thumbnail.
 pub struct Host {
@@ -71,12 +90,13 @@ pub fn thumb(cx: &mut Cx<'_>, key: &str, host: NodeId, blob: Option<&str>, radiu
 			h.source = Source::Raster(None);
 			let images = &mut cx.st.resources.images;
 			images.fit_to(super::decode_side(cx.ui, cx.env.phone));
-			match images.acquire(blob, key, bytes.shared()) {
+			let id = upload_id(blob);
+			match images.acquire(&id, key, bytes.shared()) {
 				Acquired::Ready(upload) => show(cx.ui, &mut h, &upload),
 				Acquired::Loading { epoch, start } => {
 					h.source = Source::Raster(Some(epoch));
 					if start {
-						poll_image(cx.ui, cx.st.regions[0], Rc::downgrade(cx.rc), blob.to_owned(), epoch);
+						poll_image(cx.ui, cx.st.regions[0], Rc::downgrade(cx.rc), id, epoch);
 					}
 				},
 				Acquired::Missing(_) => {},
@@ -107,7 +127,7 @@ fn release(ui: &mut Document, cache: &mut ImageCache, key: &str) {
 		ui.remove_class(h.el, "sf-thumb-ready");
 	}
 	if matches!(h.source, Source::Raster(_)) {
-		cache.release(ui, &h.blob, key);
+		cache.release(ui, &upload_id(&h.blob), key);
 	}
 }
 
@@ -138,8 +158,9 @@ pub(super) fn land(
 	let Some(h) = cache.thumbs.get_mut(key) else {
 		return false;
 	};
-	if h.blob != id || h.source != Source::Raster(Some(epoch)) || !ui.contains(h.el) {
-		if h.blob != id {
+	let same = is_thumb(id) && h.blob == source(id);
+	if !same || h.source != Source::Raster(Some(epoch)) || !ui.contains(h.el) {
+		if !same {
 			cache.release(ui, id, key);
 		}
 		return true;

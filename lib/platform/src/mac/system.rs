@@ -1,4 +1,4 @@
-//! System state: power and session changes, the accent color and the
+//! System state: power, session and memory changes, the accent color and the
 //! displays (observed app-wide, delivered to every window), idle time, the
 //! cursor position, and sleep prevention through `IOKit` power assertions
 //! (one per window, released when it closes). App activation reaches
@@ -12,6 +12,10 @@ use std::{
 	time::Duration,
 };
 
+use dispatch2::{
+	_dispatch_source_type_memorypressure, DispatchObject as _, DispatchQueue, DispatchRetained,
+	DispatchSource, dispatch_source_memorypressure_flags_t as Pressure,
+};
 use objc2::{MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject, sel};
 use objc2_app_kit::{
 	NSApplication, NSApplicationDidBecomeActiveNotification,
@@ -34,7 +38,7 @@ use objc2_io_kit::{
 use stencil_color::Rgba;
 
 use super::{secure_input, view::StencilView, window};
-use crate::{DVec2, Display, Event, KeepAwake, PowerEvent};
+use crate::{DVec2, Display, Event, KeepAwake, PowerEvent, dispatch::contain};
 
 /// `IOPMAssertionID`.
 type AssertionId = u32;
@@ -72,6 +76,11 @@ thread_local! {
 	/// The notification observer, installed once. Never dropped: it
 	/// observes until the process exits.
 	static OBSERVER: ManuallyDrop<OnceCell<Retained<SystemObserver>>> =
+		const { ManuallyDrop::new(OnceCell::new()) };
+
+	/// The memory pressure source, installed once and never dropped, as the
+	/// observer.
+	static PRESSURE: ManuallyDrop<OnceCell<DispatchRetained<DispatchSource>>> =
 		const { ManuallyDrop::new(OnceCell::new()) };
 
 	/// Power assertions held for windows.
@@ -164,8 +173,12 @@ impl SystemObserver {
 /// Starts observing sleep and wake (`NSWorkspace`), screen lock and unlock
 /// (the `com.apple.screenIsLocked`/`screenIsUnlocked` distributed
 /// notifications, delivered even while the app is inactive), system color
-/// changes, screen configuration changes and app activation. Idempotent.
+/// changes, screen configuration changes, app activation and memory
+/// pressure. Idempotent.
 pub fn install(mtm: MainThreadMarker) {
+	PRESSURE.with(|cell| {
+		cell.get_or_init(watch_memory);
+	});
 	OBSERVER.with(|cell| {
 		cell.get_or_init(|| {
 			ACCENT.set(accent_color());
@@ -240,6 +253,31 @@ pub fn install(mtm: MainThreadMarker) {
 			observer
 		});
 	});
+}
+
+/// Tells the windows when the system's memory pressure turns to warning or
+/// critical, on the main queue.
+fn watch_memory() -> DispatchRetained<DispatchSource> {
+	extern "C" fn pressed(_: *mut c_void) {
+		contain(|| {
+			tracing::info!("the system is short of memory");
+			broadcast(&Event::Power(PowerEvent::LowMemory));
+		});
+	}
+	let mask = Pressure::DISPATCH_MEMORYPRESSURE_WARN.0 | Pressure::DISPATCH_MEMORYPRESSURE_CRITICAL.0;
+	// SAFETY: the type is libdispatch's own constant, which takes no handle
+	// and a mask of these flags.
+	let source = unsafe {
+		DispatchSource::new(
+			(&raw const _dispatch_source_type_memorypressure).cast_mut(),
+			0,
+			mask as usize,
+			Some(DispatchQueue::main()),
+		)
+	};
+	source.set_event_handler_f(pressed);
+	source.activate();
+	source
 }
 
 /// Delivers `event` to every open window.

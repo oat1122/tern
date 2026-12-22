@@ -528,7 +528,8 @@ pub enum PowerEvent {
 	Unlock,
 	/// The system is short of memory and ends apps that keep holding on
 	/// (iOS's memory warning, Android's `onLowMemory` and `onTrimMemory`
-	/// while running low or in the background): what can be made again
+	/// while running low or in the background) or swaps them out (macOS's
+	/// memory pressure turning to warning or critical): what can be made again
 	/// should go.
 	LowMemory,
 }
