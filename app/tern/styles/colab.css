@@ -1,0 +1,108 @@
+/* The Colab panel (view/colab.rs). One surface: rows are parted by hairlines. */
+@layer defaults;
+
+:host(.tn-colab) {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	box-sizing: border-box;
+	width: 460px;
+	max-width: calc(100vw - 24px);
+	max-height: min(560px, calc(100vh - 80px));
+	padding: 16px;
+	overflow: hidden;
+	border-radius: var(--r-card);
+	background: var(--pop-fill);
+	backdrop-filter: var(--pop-filter);
+	box-shadow: var(--pop-shadow);
+	color: var(--t1);
+	font: 13px/18px var(--sans);
+	zoom: var(--tn-zoom, 1);
+}
+
+:host {
+	.tn-colab-h {
+		display: flex;
+		align-items: baseline;
+		gap: 16px;
+	}
+	.tn-colab-t {
+		flex: 1;
+		margin: 0;
+		font: 600 17px/24px var(--sans);
+	}
+	.tn-colab-c {
+		flex: none;
+		color: var(--t2);
+		font-variant-numeric: tabular-nums;
+	}
+	.tn-colab-s {
+		margin: 0;
+		color: var(--t2);
+		overflow-wrap: anywhere;
+	}
+	.tn-colab-list {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow: auto;
+		scrollbar-width: thin;
+		border-top: 1px solid var(--l1);
+		&:empty {
+			display: none;
+		}
+	}
+	.tn-colab-r {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 56px;
+		padding: 10px 0;
+		box-sizing: border-box;
+		& + .tn-colab-r {
+			border-top: 1px solid var(--l1);
+		}
+		> .btn,
+		> .icon-btn {
+			flex: none;
+		}
+	}
+	.tn-colab-x {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.tn-colab-n {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font: 600 14px/20px var(--sans);
+	}
+	.tn-colab-w {
+		color: var(--t2);
+		font-size: 12px;
+	}
+	.tn-colab-a {
+		display: flex;
+		justify-content: flex-end;
+	}
+	.tn-colab-new {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		padding-top: 12px;
+		border-top: 1px solid var(--l1);
+	}
+	.tn-colab-q {
+		flex: 1 0 100%;
+		color: var(--t2);
+	}
+	.btn.dis {
+		opacity: 0.45;
+		pointer-events: none;
+	}
+}

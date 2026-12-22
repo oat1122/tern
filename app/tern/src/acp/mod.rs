@@ -17,11 +17,14 @@
 //! - `tern acp --typed=<cli> ARGS…` is what Tern's shell wrappers run for a
 //!   typed agent CLI: the chat when it can take the arguments over, else the
 //!   CLI itself with them ([`typed`]).
+//! - `tern acp --todo-tool` is the to-do list tool a chat gives its agent
+//!   ([`todo`]).
 //!
 //! Errors in the arguments exit 2.
 
 mod args;
 mod fork;
+mod todo;
 mod typed;
 
 use std::{
@@ -111,6 +114,9 @@ pub fn main() -> ExitCode {
 		stencil_trace::errln!("{}", stencil_i18n::tr!("cli.acp_mod.arguments_must_be_utf8"));
 		return ExitCode::from(2);
 	};
+	if args == [todo::ARG] {
+		return todo::serve();
+	}
 	match args::parse(args) {
 		Ok(Invocation::Typed { cli, args }) => typed::run(&cli, &args),
 		Ok(Invocation::Direct { agent, chat }) => direct(&agent, chat),
@@ -303,7 +309,8 @@ fn run_chat(
 		let cache = dirs.cache.clone();
 		Box::new(move |request: &ForkRequest<'_>| fork::fork_pane(&cache, request)) as _
 	});
-	let mcp_servers = mcp_servers(settings, &agent.id);
+	let mut mcp_servers = mcp_servers(settings, &agent.id);
+	mcp_servers.extend(todo::server(&agent.id, &mcp_servers));
 	let host_tools = host_tools(settings, &agent.id);
 	// The chat creates it when it first writes there.
 	let state_dir =

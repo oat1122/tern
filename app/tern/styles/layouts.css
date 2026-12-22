@@ -146,9 +146,9 @@
 		align-items: center;
 		gap: 2px;
 	}
-	/* a narrow window keeps the room for its tabs; the palette still opens the team */
+	/* a narrow window keeps the room for its tabs; the palette still opens these */
 	@media (max-width: 760px) {
-		.tb-tools > .tb-team {
+		.tb-tools > :is(.tb-team, .tb-colab) {
 			display: none;
 		}
 	}

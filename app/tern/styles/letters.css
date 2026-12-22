@@ -1,0 +1,113 @@
+/* A letter between two agents (view/letters.rs): the envelope, then at the
+   other end a note with who wrote. The root rides the arc (720ms), its origin
+   the envelope's middle; everything here is timed by that flight. */
+@layer defaults;
+
+:host(.tn-letter) {
+	position: fixed;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
+
+:host {
+	.tn-letter-e {
+		position: absolute;
+		left: -14px;
+		top: -10px;
+		width: 28px;
+		height: 20px;
+		box-sizing: border-box;
+		overflow: hidden;
+		border: 1.5px solid var(--t1);
+		border-radius: 5px;
+		background: var(--bg-3);
+		box-shadow: 0 6px 16px -4px rgb(0 0 0/35%);
+		zoom: var(--tn-zoom, 1);
+		animation: tn-letter-e 960ms ease both;
+	}
+	/* its flap */
+	.tn-letter-e::before {
+		content: '';
+		position: absolute;
+		left: 4px;
+		top: -11px;
+		width: 17px;
+		height: 17px;
+		box-sizing: border-box;
+		border: 1.5px solid var(--t1);
+		border-radius: 3px;
+		transform: rotate(45deg);
+	}
+	.tn-letter-n {
+		position: absolute;
+		left: 0;
+		top: 0;
+		max-width: 280px;
+		padding: 7px 12px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		border-radius: var(--r-card);
+		background: var(--pop-fill);
+		backdrop-filter: var(--pop-filter);
+		box-shadow: var(--pop-shadow);
+		color: var(--t1);
+		font: 500 13px/18px var(--sans);
+		transform: translate(-50%, -50%);
+		zoom: var(--tn-zoom, 1);
+		animation: tn-letter-n 2400ms ease 780ms both;
+	}
+}
+
+/* near a side of the window the note reaches inwards */
+:host(.start) .tn-letter-n {
+	transform: translate(0, -50%);
+}
+:host(.end) .tn-letter-n {
+	left: auto;
+	right: 0;
+	transform: translate(0, -50%);
+}
+/* no flight: only the note, where it lands */
+@media (prefers-reduced-motion: reduce) {
+	:host .tn-letter-e {
+		display: none;
+	}
+	:host .tn-letter-n {
+		animation: none;
+	}
+}
+
+/* at a tab the note hangs under it, clear of its name */
+:host(.below) .tn-letter-n {
+	top: 34px;
+}
+
+@keyframes tn-letter-e {
+	0% {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+	14%,
+	76% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(1.35);
+	}
+}
+@keyframes tn-letter-n {
+	0%,
+	100% {
+		opacity: 0;
+	}
+	8%,
+	88% {
+		opacity: 1;
+	}
+}

@@ -66,8 +66,8 @@
 //!   thumbnails), its resource links and embedded resources become chips; a
 //!   blob resource anywhere is an attachment chip; content whose
 //!   `annotations.audience` is only `assistant` is dropped;
-//! - a replayed prompt leaves out what Team mode told the agent
-//!   ([`crate::prompt::team_mode`]);
+//! - a replayed prompt leaves out what the ticked Team and Colab told the agent
+//!   ([`crate::prompt::without_modes`]);
 //! - a live read of a local image file shows the file, not the re-encoded copy
 //!   the agent sent the model (when Tern draws it); a replay shows the copy, as
 //!   the file may have changed since;
@@ -103,10 +103,13 @@ use stencil_acp::{
 use stencil_filetype::FileType;
 use stencil_image::Format;
 
-use crate::model::{
-	Attachment, Block, CardAction, Compaction, CompactionStatus, Entry, Failure, Notice, PlanBody,
-	PlanDoc, Thinking, Tokens, Tone, Tool, ToolStatus, Turn, TurnStatus, User, assistant_only,
-	meta_name, meta_parent,
+use crate::{
+	model::{
+		Attachment, Block, CardAction, Compaction, CompactionStatus, Entry, Failure, Notice,
+		PlanBody, PlanDoc, Thinking, Tokens, Tone, Tool, ToolStatus, Turn, TurnStatus, User,
+		assistant_only, meta_name, meta_parent,
+	},
+	todo,
 };
 
 mod plans;
@@ -124,6 +127,23 @@ struct Loc {
 	entry: usize,
 	/// Where in the turn.
 	slot:  Slot,
+}
+
+/// The agent's to-do list, for the one over the composer.
+#[derive(Clone, Debug)]
+struct Todos {
+	at:      TodosAt,
+	/// The user wrote since it last changed.
+	written: bool,
+}
+
+/// Where a to-do list is.
+#[derive(Clone, Debug)]
+enum TodosAt {
+	/// The [`Block::Plan`] of the turn with this entry id.
+	Turn(u64),
+	/// The [`Block::PlanDoc`] with this `planId`.
+	Doc(String),
 }
 
 /// A call's place in its turn.
@@ -504,6 +524,10 @@ pub struct Transcript {
 	compactions:   HashMap<String, Loc>,
 	/// Where each plan document is, by `planId`.
 	plans:         HashMap<String, Loc>,
+	/// The calls of Tern's own to-do tool ([`todo`]), which draw no card.
+	todo_calls:    HashSet<String>,
+	/// The to-do list that changed last, until it is over.
+	todos:         Option<Todos>,
 	/// Inter-session messages, by (the session they were seen on, empty for
 	/// the open one; `messageId`).
 	relays:        HashMap<(String, String), Relay>,
@@ -647,6 +671,7 @@ impl Transcript {
 		self.threads.clear();
 		self.compactions.retain(|_, loc| loc.entry < keep);
 		self.plans.retain(|_, loc| loc.entry < keep);
+		self.todos = None;
 		self.relays.clear();
 		self.unplaced.clear();
 		self.agents.clear();
@@ -724,6 +749,7 @@ impl Transcript {
 		if self.live.is_some() {
 			self.end_turn(End::Interrupted, now);
 		}
+		self.user_wrote();
 		self.submission = Some(self.push(Entry::User(user)));
 		self.cost_at_start = self.session_cost();
 		let index = self.push(Entry::Turn(Box::new(Turn::new(TurnStatus::Live, now))));
@@ -776,6 +802,7 @@ impl Transcript {
 	/// card.
 	pub fn steer_user(&mut self, user: User) {
 		let now = user.at;
+		self.user_wrote();
 		let user = Entry::User(user);
 		let Some(index) = self.live else {
 			self.push(user);
@@ -856,6 +883,9 @@ impl Transcript {
 		self.tools.retain(|_, loc| kept(loc.entry));
 		self.compactions.retain(|_, loc| kept(loc.entry));
 		self.plans.retain(|_, loc| kept(loc.entry));
+		if let Some(todos) = &mut self.todos {
+			todos.written = false;
+		}
 		let tools = &self.tools;
 		self.threads.retain(|_, parent| tools.contains_key(parent));
 		self.agents.retain(|agent| tools.contains_key(&agent.call));
@@ -1159,6 +1189,7 @@ impl Transcript {
 			return;
 		};
 		self.agent_live = false;
+		self.todos_after_turn();
 		let segments = std::mem::take(&mut self.segments);
 		self.submission = None;
 		let Some(Item { entry: Entry::Turn(turn), .. }) = self.items.get_mut(index) else {
@@ -1360,19 +1391,44 @@ impl Transcript {
 		self.folds.expand_all()
 	}
 
-	/// Ctrl+T: folds or unfolds the newest turn's to-do list; `false`
-	/// without one.
+	/// The agent's to-do list while it still matters, for the list over the
+	/// composer, and whether the user wrote since it last changed: it has
+	/// steps left or its turn runs, and once the user wrote, only until that
+	/// turn ends.
+	pub fn pinned_plan(&self) -> Option<(&[acp::PlanEntry], bool)> {
+		let todos = self.todos.as_ref()?;
+		let entries = self.todos_at(&todos.at)?;
+		let (live, left) = (self.live.is_some(), plans::steps_left(entries));
+		let shown = if todos.written {
+			live && left
+		} else {
+			live || left
+		};
+		(shown && !entries.is_empty()).then_some((entries, todos.written))
+	}
+
+	/// Ctrl+T: folds or unfolds the to-do list over the composer, else the
+	/// newest turn's; `false` without one.
 	pub fn toggle_todos(&mut self) -> bool {
-		let Some(id) = self.items.iter().rev().find_map(|item| match &item.entry {
-			Entry::Turn(turn) if turn.blocks.iter().any(|b| matches!(b, Block::Plan(_))) => {
-				Some(item.id)
-			},
-			_ => None,
-		}) else {
+		if self.pinned_plan().is_some() {
+			let collapsed = self.fold(PINNED_PLAN).unwrap_or(false);
+			self.toggle(PINNED_PLAN, !collapsed);
+			return true;
+		}
+		let key = self.items.iter().rev().find_map(|item| {
+			let Entry::Turn(turn) = &item.entry else {
+				return None;
+			};
+			turn.blocks.iter().find_map(|b| match b {
+				Block::Plan(_) => Some(format!("plan-{}", item.id)),
+				Block::PlanDoc(doc) if doc.is_todos() => Some(format!("{}/plan", doc.id)),
+				_ => None,
+			})
+		});
+		let Some(key) = key else {
 			return false;
 		};
-		let key = format!("plan-{id}");
-		let collapsed = self.fold(&key).unwrap_or(false);
+		let collapsed = self.fold(&key).unwrap_or(true);
 		self.toggle(&key, !collapsed);
 		true
 	}
@@ -1483,7 +1539,7 @@ impl Transcript {
 		let mut thumb = None;
 		let mut attachment = None;
 		match content {
-			acp::ContentBlock::Text(t) => text = crate::prompt::without_team_mode(t.text),
+			acp::ContentBlock::Text(t) => text = crate::prompt::without_modes(t.text),
 			acp::ContentBlock::Image(image) => {
 				images = 1;
 				if let Ok(bytes) = stencil_encoding::base64::decode_forgiving(image.data.as_bytes()) {
@@ -1517,6 +1573,7 @@ impl Transcript {
 		user.blobs.extend(thumb);
 		user.attachments.extend(attachment);
 		user.message = message;
+		self.user_wrote();
 		self.push(Entry::User(user));
 	}
 
@@ -1878,6 +1935,9 @@ fn message_group(id: &str) -> &str {
 		_ => id,
 	}
 }
+
+/// The fold key of the plan over the composer ([`Transcript::pinned_plan`]).
+pub const PINNED_PLAN: &str = "pinned-plan";
 
 /// The `in_progress` entry of a plan.
 fn in_progress(entries: &[acp::PlanEntry]) -> Option<&str> {

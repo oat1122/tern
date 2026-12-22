@@ -73,6 +73,8 @@ pub mod clawdi;
 pub mod cloud;
 #[cfg(desktop)]
 pub mod cloud_env;
+#[cfg(desktop)]
+mod colab;
 mod colors;
 pub mod commands;
 pub mod complete;
@@ -217,6 +219,8 @@ pub mod tabcard;
 pub mod tabdrag;
 mod tabrow;
 pub mod tabswipe;
+#[cfg(desktop)]
+mod letters;
 #[cfg(desktop)]
 mod team;
 pub mod term_actions;
@@ -705,6 +709,8 @@ pub struct Desktop {
 	pub cloud:         cloud::View,
 	/// The Cloud environment… sheet, while it is open.
 	pub cloud_env:     cloud_env::Sheet,
+	/// The Colab panel and its button ([`colab`]).
+	pub colab:         colab::Panel,
 	/// The Agent team panel and its button ([`team`]).
 	pub team:          team::Panel,
 	/// The Connect from mobile sheet ([`pair`]).

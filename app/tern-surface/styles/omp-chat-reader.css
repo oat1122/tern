@@ -817,6 +817,7 @@
 	}
 	:scope
 		:is(
+			.sf-col[data-role='omp.dock.todo'],
 			.sf-row[data-role='omp.hud.activity'],
 			.sf-col[data-role='omp.hud.jobs'],
 			.sf-col[data-role='omp.queue'],

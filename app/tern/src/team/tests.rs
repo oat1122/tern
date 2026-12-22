@@ -311,3 +311,20 @@ fn a_task_nobody_can_go_on_with_can_be_taken_out() {
 	settle(&mut team);
 	assert_eq!(team.phase, Phase::Finished);
 }
+
+#[test]
+fn what_members_hand_each_other_is_noted_as_letters() {
+	let mut team = running(&[("Ann", "a")]);
+	assert_eq!(std::mem::take(&mut team.letters), [(LEAD, ANN)], "the task");
+	done(&mut team, ANN, 1).expect("handed in");
+	reject(&mut team, 1);
+	assert_eq!(
+		std::mem::take(&mut team.letters),
+		[(ANN, REVIEWER), (REVIEWER, ANN)],
+		"its review and back; taking it up again is no new letter"
+	);
+	team
+		.act(ANN, Act::Send { to: "Bob".into(), text: "which port?".into() })
+		.expect("sent");
+	assert_eq!(team.letters, [(ANN, BOB)]);
+}

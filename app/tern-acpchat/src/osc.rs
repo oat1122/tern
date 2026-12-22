@@ -30,6 +30,9 @@ const STATUS_MODEL_MAX: usize = 96;
 
 /// The user variable naming the open session (`<agent>:<session>`).
 pub const SESSION_VAR: &str = "tern_acp_session";
+/// The user variable naming the session a message just went to, as `<n>
+/// <agent>:<session>`; `n` counts, so two to the same session differ.
+pub const SENT_VAR: &str = "tern_acp_sent";
 
 /// Environment variable carrying the per-terminal OSC 7577 token.
 pub const RESUME_TOKEN_ENV: &str = "OSC7577_TOKEN";

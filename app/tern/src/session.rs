@@ -719,6 +719,7 @@ impl Session {
 				plugin_effects: Vec::new(),
 				window_reload: None,
 				named_media: Vec::new(),
+				letters: Vec::new(),
 				reattached: Vec::new(),
 			},
 			filters: NotificationFilters::default(),

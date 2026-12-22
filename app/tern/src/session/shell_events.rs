@@ -19,6 +19,17 @@ pub const OMP_SESSION_VAR: &str = "omp_session_file";
 /// The OSC 1337 user variable `tern acp` sets to its chat's
 /// `<agent>:<session>` identifier.
 pub const ACP_SESSION_VAR: &str = "tern_acp_session";
+/// The OSC 1337 user variable `tern acp` sets when its agent has written to
+/// another chat: `<n> <agent>:<session>` ([`parse_sent`]).
+pub const SENT_VAR: &str = "tern_acp_sent";
+
+/// The chat session a [`SENT_VAR`] report names; the count before it only
+/// tells two reports apart.
+pub fn parse_sent(value: &str) -> Option<&str> {
+	let (count, session) = value.split_once(' ')?;
+	count.parse::<u32>().ok()?;
+	parse_acp_session(session)
+}
 
 /// Validates an omp session file path: an absolute path ending in `.jsonl`
 /// without control characters.

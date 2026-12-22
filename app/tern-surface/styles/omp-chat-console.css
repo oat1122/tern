@@ -1246,6 +1246,11 @@
 		font: inherit;
 		color: var(--t3);
 	}
+	:scope .sf-col[data-role='omp.dock.todo'] {
+		margin: 0 0 8px max(0px, (100% - 1040px) / 2);
+		max-width: 1040px;
+		border-radius: 0;
+	}
 	/* job lines: line text on the grid under the activity line, the trunk down
 	   the middle of the spinner's two cells, the dot in a cell of its own */
 	:scope .sf-col[data-role='omp.hud.jobs'] {

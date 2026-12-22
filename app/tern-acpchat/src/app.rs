@@ -14,7 +14,10 @@
 //! Windows) wakes the loop the same way and quits it as the user would
 //! ([`stencil_os::hangup`]): `session/close`, then the agent stopped.
 
-use std::time::{Duration, Instant};
+use std::{
+	collections::HashSet,
+	time::{Duration, Instant},
+};
 
 use flume::Receiver;
 use serde::Serialize;
@@ -371,6 +374,13 @@ struct Prompts {
 	/// The composer's Team is ticked: each prompt tells the agent it may
 	/// start and lead a team ([`crate::prompt::team_mode`]).
 	team:     bool,
+	/// The composer's Colab is ticked: each prompt tells the agent it may run
+	/// heavy work on Google Colab ([`crate::prompt::colab_mode`]). `None`
+	/// without a `colab` program to do it with.
+	colab:    Option<bool>,
+	/// The calls whose message to another session was announced
+	/// ([`osc::SENT_VAR`]).
+	letters:  HashSet<String>,
 }
 
 /// The program status (OSC 7501): what was last reported and what it
@@ -485,6 +495,7 @@ impl App {
 		});
 		let mut transcript = Transcript::new();
 		transcript.push(Entry::Welcome);
+		let colab = stencil_os::path::which("colab", &launch.path, None).map(|_| false);
 		Self {
 			tsp: Tsp {
 				options,
@@ -510,7 +521,7 @@ impl App {
 				started:  false,
 			},
 			requests: Requests::default(),
-			prompts: Prompts::default(),
+			prompts: Prompts { colab, ..Prompts::default() },
 			status: Status::default(),
 			resume_token: std::env::var(osc::RESUME_TOKEN_ENV)
 				.ok()

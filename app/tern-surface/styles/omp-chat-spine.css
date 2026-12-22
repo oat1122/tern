@@ -1072,6 +1072,9 @@
 		--job-trunk: 14px;
 		margin: 0 var(--sp-side) 10px;
 	}
+	:scope .sf-col[data-role='omp.dock.todo'] {
+		margin: 0 var(--sp-side) 8px;
+	}
 	:scope .sf-row[data-role='omp.hud.activity']:has(+ .sf-col[data-role='omp.hud.jobs']) {
 		margin-bottom: 0;
 	}

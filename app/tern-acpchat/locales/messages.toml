@@ -10267,6 +10267,14 @@ vi = "Mô hình: {model} · nhấp để chuyển"
 zh-Hans = "模型：{model} · 点击切换"
 zh-Hant = "模型：{model} · 點選切換"
 
+[view_dock.colab_off_title]
+en = "Colab: let this agent run heavy work on Google Colab and use your compute units"
+th = "Colab: ให้ agent ตัวนี้รันงานหนักบน Google Colab และใช้หน่วยประมวลผลของคุณได้"
+
+[view_dock.colab_on_title]
+en = "Colab is on: this agent may start machines, use your units and shuts them down after"
+th = "เปิด Colab อยู่: agent ตัวนี้เปิดเครื่องและใช้หน่วยของคุณได้เอง เสร็จแล้วต้องปิดเครื่อง"
+
 [view_dock.team]
 en = "Team"
 th = "ทีม"
@@ -14244,6 +14252,10 @@ ur = "{count, plural, one {{count} آئٹم اپ ڈیٹ کریں} other {{count}
 vi = "{count, plural, other {cập nhật {count} mục}}"
 zh-Hans = "{count, plural, other {更新 {count} 项}}"
 zh-Hant = "{count, plural, other {更新 {count} 項}}"
+
+[view_tools_todo.before_your_message]
+en = "Plan from before your last message"
+th = "แผนจากก่อนข้อความล่าสุดของคุณ"
 
 [view_tools_todo.todo]
 en = "Todo"

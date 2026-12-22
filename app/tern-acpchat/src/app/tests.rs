@@ -897,6 +897,7 @@ impl Chat {
 			effort:      None,
 			mode:        None,
 			team:        false,
+			colab:       None,
 			context:     None,
 			cost:        None,
 			ghost:       "",
