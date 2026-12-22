@@ -66,8 +66,8 @@
 //!   thumbnails), its resource links and embedded resources become chips; a
 //!   blob resource anywhere is an attachment chip; content whose
 //!   `annotations.audience` is only `assistant` is dropped;
-//! - a replayed prompt leaves out what Team mode told the agent
-//!   ([`crate::prompt::team_mode`]);
+//! - a replayed prompt leaves out what the ticked Team and Colab told the agent
+//!   ([`crate::prompt::without_modes`]);
 //! - a live read of a local image file shows the file, not the re-encoded copy
 //!   the agent sent the model (when Tern draws it); a replay shows the copy, as
 //!   the file may have changed since;
@@ -1483,7 +1483,7 @@ impl Transcript {
 		let mut thumb = None;
 		let mut attachment = None;
 		match content {
-			acp::ContentBlock::Text(t) => text = crate::prompt::without_team_mode(t.text),
+			acp::ContentBlock::Text(t) => text = crate::prompt::without_modes(t.text),
 			acp::ContentBlock::Image(image) => {
 				images = 1;
 				if let Ok(bytes) = stencil_encoding::base64::decode_forgiving(image.data.as_bytes()) {

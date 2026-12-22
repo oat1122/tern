@@ -159,6 +159,7 @@ impl App {
 				effort,
 				mode,
 				team: self.prompts.team,
+				colab: self.prompts.colab,
 				context: usage.map(|u| (u.used, u.size)),
 				cost: usage.and_then(|u| u.cost.as_ref()),
 				ghost: &ghost,

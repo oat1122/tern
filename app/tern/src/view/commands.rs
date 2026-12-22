@@ -174,6 +174,9 @@ pub enum Command {
 	/// ([`super::team`]).
 	#[key(label = "core.commands.agent_team", icon = Icon::Users)]
 	AgentTeam,
+	/// Show the Google Colab machines, or start one ([`super::colab`]).
+	#[key(label = "core.commands.colab", icon = Icon::Server)]
+	Colab,
 	/// Open a blank browser block beside the focused one, its address field
 	/// focused.
 	#[key(label = "core.commands.new_browser_block", icon = Icon::Globe)]
@@ -1913,6 +1916,10 @@ impl Command {
 			// Builds that offer the Workplane (`cfg(workplane)`, build.rs).
 			Self::NewWorkplane => cfg!(workplane),
 			Self::AgentTeam => cfg!(desktop),
+			// Its tabs run `colab`, which is signed in on this machine.
+			Self::Colab => {
+				cfg!(desktop) && crate::session::hosts::on_this_machine(app.session.current_host())
+			},
 			Self::NewWindow => super::windows::can_open(app),
 			// The quick terminal's focused block runs a program here.
 			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -2133,6 +2140,11 @@ impl Command {
 			Self::AgentTeam => {
 				#[cfg(desktop)]
 				super::team::toggle(app);
+				return;
+			},
+			Self::Colab => {
+				#[cfg(desktop)]
+				super::colab::toggle(app);
 				return;
 			},
 			Self::NewBoardBlock => {

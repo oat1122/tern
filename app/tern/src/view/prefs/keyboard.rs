@@ -1278,6 +1278,7 @@ const fn topic(command: Command) -> usize {
 		Command::NewShellBlock
 		| Command::NewAgentBlock
 		| Command::AgentTeam
+		| Command::Colab
 		| Command::NewBrowserBlock
 		| Command::NewTaskManagerBlock
 		| Command::ProfileProcess

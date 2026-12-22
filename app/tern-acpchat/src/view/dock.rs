@@ -67,6 +67,8 @@ pub enum Action {
 	Mode,
 	/// Tick or untick Team.
 	Team,
+	/// Tick or untick Colab.
+	Colab,
 	/// Open the agent's session settings.
 	Config,
 	/// Pull the last queued prompt back into the composer.
@@ -134,6 +136,9 @@ pub struct Dock<'a> {
 	pub mode:        Option<&'a str>,
 	/// Team is ticked: the agent may start and lead a team.
 	pub team:        bool,
+	/// Colab is ticked: the agent may run heavy work on Google Colab. `None`
+	/// where there is no `colab` program.
+	pub colab:       Option<bool>,
 	/// Context tokens used and the window, when known.
 	pub context:     Option<(u64, u64)>,
 	/// What the session cost so far, in its currency.
@@ -593,6 +598,21 @@ fn model(cx: &Dock<'_>) -> Node<Msg> {
 		.into()
 }
 
+/// A tick in the bar: what each prompt lets the agent do. `key` is its icon's
+/// name too.
+fn tick(key: &'static str, on: bool, name: String, title: String, action: Action) -> Node<Msg> {
+	let chip = ui::row()
+		.align("center")
+		.gap("xs")
+		.key(key)
+		.role("omp.composer.mode")
+		.title(title)
+		.on_click(msg(action))
+		.child(ui::icon(if on { "done" } else { key }).key("icon"))
+		.child(ui::text(name).key("name").wrap("none"));
+	if on { chip.tone("accent") } else { chip }
+}
+
 /// The composer's bottom bar.
 fn bar(cx: &Dock<'_>) -> Node<Msg> {
 	let mut bar = ui::row()
@@ -626,27 +646,30 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 				.child(ui::icon("gear").key("icon")),
 		);
 	}
-	let mut team = ui::row()
-		.align("center")
-		.gap("xs")
-		.key("team")
-		.role("omp.composer.mode")
-		.title(if cx.team {
-			stencil_i18n::tr!("view_dock.team_on_title")
+	bar = bar.child(tick(
+		"team",
+		cx.team,
+		stencil_i18n::tr!("view_dock.team").into_owned(),
+		if cx.team {
+			stencil_i18n::tr!("view_dock.team_on_title").into_owned()
 		} else {
-			stencil_i18n::tr!("view_dock.team_off_title")
-		})
-		.on_click(msg(Action::Team))
-		.child(ui::icon(if cx.team { "done" } else { "team" }).key("icon"))
-		.child(
-			ui::text(stencil_i18n::tr!("view_dock.team").into_owned())
-				.key("name")
-				.wrap("none"),
-		);
-	if cx.team {
-		team = team.tone("accent");
+			stencil_i18n::tr!("view_dock.team_off_title").into_owned()
+		},
+		Action::Team,
+	));
+	if let Some(on) = cx.colab {
+		bar = bar.child(tick(
+			"colab",
+			on,
+			"Colab".to_owned(),
+			if on {
+				stencil_i18n::tr!("view_dock.colab_on_title").into_owned()
+			} else {
+				stencil_i18n::tr!("view_dock.colab_off_title").into_owned()
+			},
+			Action::Colab,
+		));
 	}
-	bar = bar.child(team);
 	let mut extras = ui::status()
 		.grow(1.0)
 		.key("extras")
@@ -868,6 +891,7 @@ mod tests {
 			effort: None,
 			mode: None,
 			team: false,
+			colab: None,
 			context: None,
 			cost: None,
 			ghost: "",

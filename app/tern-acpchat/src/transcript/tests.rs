@@ -359,17 +359,20 @@ fn replayed_user_chunks_rebuild_user_entries() {
 }
 
 #[test]
-fn a_replayed_prompt_leaves_out_what_team_mode_told_the_agent() {
-	let acp::ContentBlock::Text(told) = crate::prompt::team_mode() else {
+fn a_replayed_prompt_leaves_out_what_the_ticked_modes_told_the_agent() {
+	let (acp::ContentBlock::Text(told), acp::ContentBlock::Text(colab)) =
+		(crate::prompt::team_mode(), crate::prompt::colab_mode())
+	else {
 		panic!("text");
 	};
 	let user = |text: &str| json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}});
 	let mut joined = Transcript::new();
-	apply(&mut joined, user(&format!("fix the bug\n{}", told.text)), 0);
+	apply(&mut joined, user(&format!("fix the bug\n{}\n{}", told.text, colab.text)), 0);
 	assert_eq!(joined.user_text(0), Some("fix the bug"));
 	let mut apart = Transcript::new();
 	apply(&mut apart, user("fix the bug"), 0);
 	apply(&mut apart, user(&told.text), 0);
+	apply(&mut apart, user(&colab.text), 0);
 	assert_eq!(apart.user_text(0), Some("fix the bug"));
 	assert!(apart.get(1).is_none());
 }

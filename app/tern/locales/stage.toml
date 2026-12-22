@@ -57130,6 +57130,86 @@ vi = "Không thể đánh thức khung này"
 zh-Hans = "无法唤醒此窗格"
 zh-Hant = "無法喚醒此窗格"
 
+[stage.colab.unnamed]
+en = "Unnamed machine"
+th = "เครื่องที่ไม่มีชื่อ"
+
+[stage.colab.refused]
+en = "Colab refused. An account runs one GPU at a time: shut the other one down first."
+th = "Colab ไม่ให้เปิด บัญชีหนึ่งใช้ GPU ได้ทีละเครื่อง ปิดเครื่อง GPU ที่เปิดอยู่ก่อน"
+
+[stage.colab.full]
+en = "Colab has none of these free right now. It cost nothing; try another kind or try later."
+th = "เครื่องรุ่นนี้เต็มอยู่ ยังไม่เสียหน่วย ลองรุ่นอื่นหรือลองใหม่ภายหลัง"
+
+[stage.colab.late]
+en = "Colab took too long. The machine may still start: if an unnamed one shows up, shut it down."
+th = "Colab ตอบช้าเกินไป เครื่องอาจเปิดตามมาทีหลัง ถ้าเห็นเครื่องที่ไม่มีชื่อให้ปิดเครื่องนั้น"
+
+[stage.colab.looking]
+en = "Asking Colab…"
+th = "กำลังถาม Colab…"
+
+[stage.colab.missing]
+en = "Colab's command line tool is not installed."
+th = "ยังไม่ได้ติดตั้งเครื่องมือ Colab ในเครื่องนี้"
+
+[stage.colab.install]
+en = "Install it"
+th = "ติดตั้ง"
+
+[stage.colab.failed]
+en = "Colab did not answer. You may have to sign in."
+th = "Colab ไม่ตอบ อาจต้องลงชื่อเข้าใช้ก่อน"
+
+[stage.colab.sign_in]
+en = "Sign in"
+th = "ลงชื่อเข้าใช้"
+
+[stage.colab.none]
+en = "No machine is running."
+th = "ยังไม่มีเครื่องเปิดอยู่"
+
+[stage.colab.units]
+en = "{left} units left · {rate} an hour"
+th = "เหลือ {left} หน่วย · ใช้ {rate} ต่อชั่วโมง"
+
+[stage.colab.ready]
+en = "Ready"
+th = "พร้อมใช้"
+
+[stage.colab.running]
+en = "Running code"
+th = "กำลังรันโค้ด"
+
+[stage.colab.output]
+en = "Output"
+th = "ดูผลงาน"
+
+[stage.colab.terminal]
+en = "Terminal"
+th = "เทอร์มินัล"
+
+[stage.colab.shut_down]
+en = "Shut down"
+th = "ปิดเครื่อง"
+
+[stage.colab.keep]
+en = "Keep"
+th = "ไม่ปิด"
+
+[stage.colab.ends]
+en = "Everything on it will be lost."
+th = "ไฟล์ทั้งหมดบนเครื่องนี้จะหาย"
+
+[stage.colab.start]
+en = "Start a machine (uses units until you shut it down)"
+th = "เปิดเครื่องใหม่ (ใช้หน่วยจนกว่าจะปิดเครื่อง)"
+
+[stage.colab.busy]
+en = "Colab is working on it…"
+th = "Colab กำลังทำให้…"
+
 [stage.team.agent_team]
 en = "Agent team"
 th = "ทีม agent"

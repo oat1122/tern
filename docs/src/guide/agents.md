@@ -168,6 +168,29 @@ Select text in a file block and choose **Send selection to agent** ⌥⌘L
 and line numbers. In a git diff, selected or gutter-picked lines go as a
 `diff` of just those lines; see [Git](git.md#sending-code-to-an-agent).
 
+## Google Colab
+
+The Colab button in the tab bar (or **Colab** in the palette) lists the
+machines your Google Colab account runs and the compute units you have left.
+It uses Google's `colab` command line tool, so install that and sign in once;
+the panel offers both when they are missing.
+
+- **Output** follows the `/content/*.log` files on a machine in a new tab.
+- **Terminal** opens a shell there. Colab lets one shell into a machine at a
+  time, so an agent at work on it may have to wait for you.
+- **Shut down** ends a machine and loses everything on it. Machines use units
+  until then.
+- The buttons at the bottom start a machine. An account runs one GPU at a
+  time, and the bigger ones are often taken.
+
+Machines without a name were started elsewhere, or by a start that took too
+long; you can only shut those down.
+
+To let an agent use Colab by itself, tick **Colab** in an ACP chat's composer.
+It may then start machines and spend units on heavy work without asking, and is
+told to log to `/content`, never to upload secrets and to shut its machines
+down when done. The tick shows where `colab` is installed.
+
 ## Carly
 
 Carly is Tern's own assistant. Tap ⌘ twice (Ctrl twice on a PC), or choose

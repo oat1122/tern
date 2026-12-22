@@ -899,6 +899,7 @@ pub fn mount(app: &mut Tern) {
 	let mut add_icon = None;
 	let mut blocks = None;
 	let mut team = None;
+	let mut colab = None;
 	let bar = ui!(retain ui, body =>
 		<nav id="tabbar" aria-label={stencil_i18n::tr!("core.tabbar.tabs")}>
 			<div ref={&mut inner} class="tb-in" retain="fragment">
@@ -949,6 +950,9 @@ pub fn mount(app: &mut Tern) {
 					<button ref={&mut team} class="icon-btn tb-team" title={Command::AgentTeam.title()}
 						aria-label={stencil_i18n::tr!("stage.team.agent_team")} aria-haspopup="dialog" aria-expanded="false"
 						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><i class="tb-team-dot"/></button>
+					<button ref={&mut colab} class="icon-btn tb-colab" title={Command::Colab.title()}
+						aria-label="Colab" aria-haspopup="dialog" aria-expanded="false"
+						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/></button>
 				</div>
 			</div>
 		</nav>
@@ -1001,7 +1005,10 @@ pub fn mount(app: &mut Tern) {
 	});
 	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
 	#[cfg(desktop)]
-	super::team::install(app, team.expect("mounted tabbar team"));
+	{
+		super::team::install(app, team.expect("mounted tabbar team"));
+		super::colab::install(app, colab.expect("mounted tabbar colab"));
+	}
 	super::inbox::badge(app, inner, None);
 }
 

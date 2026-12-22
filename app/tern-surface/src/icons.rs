@@ -198,6 +198,7 @@ const ALIASES: &[(&str, Icon)] = &[
 	("codex", Icon::AppCodex),
 	("agents", Icon::User),
 	("team", Icon::Users),
+	("colab", Icon::Server),
 	("agent", Icon::User),
 	("job", Icon::Run),
 	("cache", Icon::Database),
