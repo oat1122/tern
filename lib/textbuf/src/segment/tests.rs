@@ -42,6 +42,47 @@ fn words_move_like_option_arrows() {
 	assert_eq!(word_at("", 0), (0, 0));
 }
 
+/// The stops of `step` from `from` until it stays put.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn stops(from: usize, step: impl Fn(usize) -> usize) -> Vec<usize> {
+	std::iter::successors(Some(from), |&at| Some(step(at)).filter(|&to| to != at))
+		.skip(1)
+		.collect()
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn thai_words_end_where_the_dictionary_says() {
+	let words = ["ฉัน", "อยาก", "ให้", "ช่วย", "แก้", "โปรแกรม"];
+	let s = words.concat();
+	let ends: Vec<usize> = words
+		.iter()
+		.scan(0, |at, w| {
+			*at += w.len();
+			Some(*at)
+		})
+		.collect();
+	let starts: Vec<usize> = std::iter::once(0)
+		.chain(ends[..ends.len() - 1].iter().copied())
+		.collect();
+	assert_eq!(stops(0, |at| word_right(s.as_str(), at)), ends);
+	let back: Vec<usize> = starts.iter().rev().copied().collect();
+	assert_eq!(stops(s.len(), |at| word_left(s.as_str(), at)), back);
+	assert_eq!(word_starts(&s), starts);
+	// From inside a word to its own edges, and across the space after it.
+	let inside = starts[5] + "โป".len();
+	assert_eq!(word_left(s.as_str(), inside), starts[5]);
+	assert_eq!(word_right(s.as_str(), inside), s.len());
+	assert_eq!(word_at(s.as_str(), inside), (starts[5], s.len()));
+	assert_eq!(word_left(format!("{s}  ").as_str(), s.len() + 2), starts[5]);
+	// Latin words and identifiers beside Thai stay whole.
+	let mixed = "ทดสอบfoo_bar";
+	assert_eq!(word_left(mixed, mixed.len()), "ทดสอบ".len());
+	// A rope answers as its text does.
+	let rope = Rope::from(s.as_str());
+	assert_eq!(stops(s.len(), |at| word_left(&rope, at)), back);
+}
+
 #[test]
 fn subwords_split_humps_acronyms_digits_and_separators() {
 	let right = |s: &str| {

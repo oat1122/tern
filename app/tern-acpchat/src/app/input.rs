@@ -167,13 +167,11 @@ impl App {
 							});
 							self.draft.composer.attach(attachment);
 						},
-						// A question's text field on top takes it, as it takes
-						// typing.
-						PasteStep::Text(text) if self.overlays.paste(&text) => {},
-						PasteStep::Text(text) if self.draft.composer.attach_paths(&text) => {},
+						// Whatever holds the keys takes it, as it does a
+						// bracketed paste: an API key never lands in the draft
+						// under its field.
 						PasteStep::Text(text) => {
-							let at = self.draft.composer.cursor;
-							self.draft.composer.splice(at, at, &text);
+							self.key(ui, &Key { text: Some(text), ..Key::named("paste") });
 						},
 					}
 				}
@@ -364,7 +362,8 @@ impl App {
 			CardAction::Passthrough => self.leave.exit = Some(Exit::Passthrough),
 			CardAction::Restart if self.agent.client.is_none() => self.restart(),
 			CardAction::Restart => {},
-			CardAction::SignIn => self.open_auth(),
+			CardAction::SignIn if self.running() => self.open_auth(),
+			CardAction::SignIn => {},
 		}
 	}
 
@@ -544,7 +543,7 @@ impl App {
 						stencil_i18n::tr!("app_input.stop_the_turn_esc_before_opening_another_session")
 							.into_owned(),
 					);
-				} else {
+				} else if self.running() {
 					let place =
 						place_of(&self.launch.cwd, &self.launch.add_dirs, cwd.as_deref(), &add_dirs);
 					self.reopen_in(id, place);
@@ -570,7 +569,7 @@ impl App {
 					.transcript
 					.notice(Tone::Success, stencil_i18n::tr!("app_input.copied").into_owned());
 			},
-			Effect::NewSession => self.new_session(),
+			Effect::NewSession => self.start_over(),
 			Effect::Switch(target) => self.leave.exit = Some(Exit::Switch(target)),
 			Effect::Rewind(entry) => self.rewind(entry),
 			Effect::Open(overlay) => self.overlays.open(overlay),
@@ -588,13 +587,17 @@ impl App {
 		}
 	}
 
-	/// Opens the next agent request's sheet when none shows.
+	/// Opens the next agent request's sheet when none shows; a draft being
+	/// written keeps the keys.
 	pub(super) fn show_waiting(&mut self) {
 		let Some(next) = self.requests.next_waiting(&self.overlays) else {
 			return;
 		};
 		self.screen.dirty = true;
-		self.draft.completion.dismiss();
+		let drafting = self.screen.child.is_none() && !self.draft.composer.text.is_empty();
+		if !drafting {
+			self.draft.completion.dismiss();
+		}
 		let (sheet, scope) = (next.sheet(), next.scope());
 		let question = |msg: String| (osc::Kind::Question, msg);
 		let (id, key, blocker) = match next {
@@ -608,19 +611,21 @@ impl App {
 					.or_else(|| request.tool_call.fields.title.clone())
 					.unwrap_or_else(|| stencil_i18n::tr!("app_input.permission").into_owned());
 				let sheet = Permission::new(id.clone(), *request, known.as_deref());
-				self.overlays.open(sheet);
+				self.overlays.ask(sheet, drafting);
 				(id, permission::KEY.to_owned(), (osc::Kind::Permission, title))
 			},
 			Waiting::Ask(id, message, form) => {
 				let blocker = question(message.clone());
-				self.overlays.open(Ask::new(id.clone(), message, &form));
+				self
+					.overlays
+					.ask(Ask::new(id.clone(), message, &form), drafting);
 				(id, ask::KEY.to_owned(), blocker)
 			},
 			Waiting::Link(id, message, url) => {
 				let key = Link::key_for(&url.elicitation_id.0);
 				let blocker = question(message.clone());
 				let sheet = Link::new(self.name(), id.clone(), message, *url);
-				self.overlays.open(sheet);
+				self.overlays.ask(sheet, drafting);
 				(id, key, blocker)
 			},
 			Waiting::CursorAsk(id, asked) => {
@@ -629,7 +634,7 @@ impl App {
 					.clone()
 					.or_else(|| asked.questions.first().map(|q| q.prompt.clone()))
 					.unwrap_or_else(|| stencil_i18n::tr!("app_input.question").into_owned());
-				self.overlays.open(Ask::cursor(id.clone(), *asked));
+				self.overlays.ask(Ask::cursor(id.clone(), *asked), drafting);
 				(id, ask::KEY.to_owned(), question(msg))
 			},
 			Waiting::CursorPlan(id, plan) => {
@@ -638,7 +643,7 @@ impl App {
 					.clone()
 					.unwrap_or_else(|| stencil_i18n::tr!("app_input.plan").into_owned());
 				let sheet = PlanSheet::new(self.name(), id.clone(), *plan);
-				self.overlays.open(sheet);
+				self.overlays.ask(sheet, drafting);
 				(id, PlanSheet::KEY.to_owned(), question(msg))
 			},
 		};

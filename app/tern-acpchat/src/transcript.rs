@@ -210,16 +210,50 @@ pub struct Usage {
 pub struct Session {
 	/// `available_commands_update`.
 	pub commands: Vec<acp::AvailableCommand>,
-	/// The current mode id (`current_mode_update`).
+	/// The mode id shown: the current one (`current_mode_update`), or one
+	/// the user just picked.
 	pub mode:     Option<String>,
-	/// `config_option_update` (the whole set).
+	/// The options shown: `config_option_update`'s whole set, with what the
+	/// user just picked.
 	pub config:   Vec<acp::SessionConfigOption>,
+	/// The mode and options the agent last reported or agreed to, shown
+	/// again when it refuses a pick.
+	agreed:       (Option<String>, Vec<acp::SessionConfigOption>),
 	/// `usage_update`.
 	pub usage:    Option<Usage>,
 	/// `session_info_update.title`.
 	pub title:    Option<String>,
 	/// Plan windows arrive one at a time, independently of context usage.
 	pub limits:   Limits,
+}
+
+impl Session {
+	/// The agent runs in `mode`.
+	pub fn set_mode(&mut self, mode: String) {
+		self.mode = Some(mode.clone());
+		self.agreed.0 = Some(mode);
+	}
+
+	/// The agent agreed to `mode`; a later pick may show by now.
+	pub fn agree_mode(&mut self, mode: String) {
+		self.agreed.0 = Some(mode);
+	}
+
+	/// The agent's options are `config`.
+	pub fn set_config(&mut self, config: Vec<acp::SessionConfigOption>) {
+		self.agreed.1.clone_from(&config);
+		self.config = config;
+	}
+
+	/// The mode shown is the agent's again: it refused the pick.
+	pub fn revert_mode(&mut self) {
+		self.mode.clone_from(&self.agreed.0);
+	}
+
+	/// The options shown are the agent's again: it refused the pick.
+	pub fn revert_config(&mut self) {
+		self.config.clone_from(&self.agreed.1);
+	}
 }
 
 /// The account's usage limits the dock shows: the plan's 5-hour and weekly
@@ -1136,11 +1170,11 @@ impl Transcript {
 				return Effect::Commands;
 			},
 			acp::SessionUpdate::CurrentModeUpdate(u) => {
-				self.session.mode = Some(u.current_mode_id.0.to_string());
+				self.session.set_mode(u.current_mode_id.0.to_string());
 				return Effect::Mode;
 			},
 			acp::SessionUpdate::ConfigOptionUpdate(u) => {
-				self.session.config = u.config_options;
+				self.session.set_config(u.config_options);
 				return Effect::Config;
 			},
 			acp::SessionUpdate::SessionInfoUpdate(u) => {

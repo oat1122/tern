@@ -9155,6 +9155,7 @@ version = "0.1.0"
 dependencies = [
  "encoding_rs",
  "memchr",
+ "objc2-core-foundation",
  "regex",
  "smallvec",
  "stencil-i18n",

@@ -230,7 +230,7 @@ fn handshake_reads_the_reply_and_enables_modes() {
 	let out = String::from_utf8(pipes.borrow().output.clone()).expect("UTF-8");
 	assert_eq!(
 		out,
-		"\x1b_tsp;q;{\"q\":\"hello\",\"v\":[1],\"app\":\"demo\"}\x1b\\\x1b[c\x1b[?2004h\x1b[>1u"
+		"\x1b_tsp;q;{\"q\":\"hello\",\"v\":[1],\"app\":\"demo\"}\x1b\\\x1b[c\x1b[?2004h\x1b[>5u"
 	);
 	assert!(!pipes.borrow().restored);
 }
@@ -426,6 +426,19 @@ fn kitty_repeats_but_not_releases_reach_the_session() {
 		.input
 		.push_back(b"\x1b[1;5A\x1b[1;5:2A\x1b[1;5:3A\x1b[3~\x1b[3;1:3~a\x1b[97;1:3uq".to_vec());
 	for chord in ["ctrl+up", "ctrl+up", "delete", "a", "q"] {
+		let input = session.next(Some(Duration::ZERO)).expect("next");
+		assert!(matches!(input, Some(Input::Key(k)) if k.is(chord)), "expected {chord}");
+	}
+}
+
+#[test]
+fn chords_on_a_thai_layout_are_named_by_their_us_keys() {
+	let (mut session, pipes) = connected::<()>(2);
+	pipes
+		.borrow_mut()
+		.input
+		.push_back("\x1b[3649::99;5u\x1b[3607::109;3uแ".as_bytes().to_vec());
+	for chord in ["ctrl+c", "alt+m", "แ"] {
 		let input = session.next(Some(Duration::ZERO)).expect("next");
 		assert!(matches!(input, Some(Input::Key(k)) if k.is(chord)), "expected {chord}");
 	}

@@ -125,6 +125,12 @@ versions (`src/changelog.rs`).
 - With Fold thinking on, omp's thoughts could show twice
 - Show output and Earlier in this pane, in the Last command card, could land in the wrong place in a long omp chat
 - Long names ran over the model list in omp's `/model` picker, and icons and search highlights sat wrong in plan review and omp's settings
+- Pressing Enter on a draft just as an agent asked for permission could allow a command you had not read; the draft now keeps the keys
+- An API key pasted into an agent's sign-in sheet landed in the composer, in plain sight
+- After an agent exited, a new message showed Working forever, even after Restart; messages now wait for the agent, and `/new` starts it again
+- Enter in an agent's question could send the answer you picked first instead of the highlighted one
+- A chat kept showing a mode, model or option that its agent had refused
+- Ctrl and Alt shortcuts did nothing in agent chats on Thai, Russian and other non-Latin keyboard layouts
 
 #### Tabs
 
@@ -138,6 +144,7 @@ versions (`src/changelog.rs`).
 #### macOS
 
 - Terminals could lose access to external drives when another device updated Tern on this Mac
+- Deleting, moving by or double-clicking a word took a whole run of Thai, Lao, Burmese or Khmer text instead of one word
 
 #### Windows
 

@@ -1038,6 +1038,11 @@ impl Overlay for Ask {
 		let rows = field.count();
 		if let Some(to) = moved(key, field.selected, rows) {
 			field.selected = to;
+			// The dot follows the highlight, or Enter would answer with the row
+			// chosen before.
+			if field.chosen.is_some() {
+				field.chosen = Some(to);
+			}
 		} else if let Some(r) = digit(key, rows) {
 			field.activate(r);
 		} else if key.is("space") {
@@ -1047,16 +1052,6 @@ impl Overlay for Ask {
 			return self.advance();
 		}
 		Step::Stay
-	}
-
-	fn paste(&mut self, text: &str) -> bool {
-		let Some(field) = self.fields.get_mut(self.at).filter(|f| f.typed()) else {
-			return false;
-		};
-		let at = field.text.cursor;
-		field.text.splice(at, at, text);
-		field.touched = true;
-		true
 	}
 
 	fn action(&mut self, action: Action) -> Step {
@@ -1332,11 +1327,20 @@ mod tests {
 	}
 
 	#[test]
+	fn enter_answers_with_the_highlighted_row_after_another_was_chosen() {
+		let mut ask = omp_ask(None);
+		ask.key_press(&Key::named("1"));
+		ask.key_press(&Key::named("down"));
+		assert_eq!(accepted(ask.key_press(&Key::named("enter"))), json!({"db": "pg"}));
+	}
+
+	#[test]
 	fn a_paste_goes_into_the_other_answer_not_past_a_choice() {
 		let mut ask = omp_ask(None);
-		assert!(!ask.paste("duckdb"), "the choice list takes no text");
+		let paste = |text: &str| Key { text: Some(text.to_owned()), ..Key::named("paste") };
+		ask.key_press(&paste("duckdb"));
 		ask.key_press(&Key::named("tab"));
-		assert!(ask.paste("duck"));
+		ask.key_press(&paste("duck"));
 		type_text(&mut ask, "db");
 		assert_eq!(accepted(ask.key_press(&Key::named("enter"))), json!({"db__other": "duckdb"}));
 	}

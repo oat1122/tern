@@ -84,7 +84,7 @@ pub struct Options {
 	pub timeout:         Duration,
 	/// Enable bracketed paste while connected.
 	pub bracketed_paste: bool,
-	/// Push the kitty keyboard flag 1 while connected.
+	/// Push the kitty keyboard flags 1 and 4 while connected.
 	pub kitty_keyboard:  bool,
 	/// Record every message as JSONL (default: `TERN_TSP_RECORD`).
 	pub record:          Option<PathBuf>,
@@ -663,7 +663,9 @@ impl<M> Session<M> {
 			enable.extend_from_slice(b"\x1b[?2004h");
 		}
 		if kitty {
-			enable.extend_from_slice(b"\x1b[>1u");
+			// Flag 4 too: a chord names its key by the US layout's where the
+			// layout in use types no Latin letters.
+			enable.extend_from_slice(b"\x1b[>5u");
 		}
 		session.modes = (paste, kitty);
 		session.out.term.modes(paste, kitty);

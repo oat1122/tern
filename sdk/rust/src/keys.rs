@@ -402,9 +402,20 @@ const fn tilde(n: u32) -> Option<&'static str> {
 	})
 }
 
-/// A kitty `CSI code[:alt…][;mods[:event]][;text] u` key.
+/// A kitty `CSI code[:shifted[:base]][;mods[:event]][;text] u` key. A chord
+/// on a key without a Latin letter (Ctrl on a Thai layout's `แ`) is named by
+/// `base`, the US layout's key there, so it still is `ctrl+c`.
 fn kitty(f: &[Vec<u32>], mods: u32) -> Option<Key> {
-	let code = f.first().and_then(|v| v.first()).copied()?;
+	/// The modifiers that make a chord of a character: all but Shift.
+	const CHORD: u32 = 2 | 4 | 8 | 32;
+	let codes = f.first()?;
+	let mut code = codes.first().copied()?;
+	if (mods - 1) & CHORD != 0
+		&& code > 0x7f
+		&& let Some(&base) = codes.get(2).filter(|&&base| base != 0)
+	{
+		code = base;
+	}
 	let named = |name: &str| Some(Key::named(name).with_mods(mods));
 	let key = match code {
 		27 => named("escape"),

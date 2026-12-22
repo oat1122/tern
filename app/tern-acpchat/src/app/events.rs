@@ -543,6 +543,7 @@ impl App {
 		self.agent.log_view = None;
 		self.agent.quota = super::Quota::default();
 		self.requests.clear(&mut self.overlays);
+		self.revert_picks();
 		self.overlays.close(auth::KEY);
 		// A restarted agent is asked again; nothing waits on this one.
 		self.sign_in.owed = false;
