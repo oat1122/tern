@@ -39,8 +39,11 @@ versions (`src/changelog.rs`).
 #### omp & agent chats
 
 - **Fold finished work**: finished work shrinks to its "Worked for …" line and tool icons; click it for the steps (Settings › Agents › Chat, off by default)
+- **Reply to selected text**: select text in a chat and click Reply above it to quote it in the composer, or Copy
 - **Mistral Vibe**: type `vibe` in a Tern shell to chat with it in Tern, or pick it in the palette
 - Drop or paste audio, video and PDF files into agent chats
+- The Dock icon bounces (Windows: the taskbar button flashes) when an agent needs you while Tern is in the background
+- An agent's question sheet says which questions have no answer before it sends the rest; submit again to skip them
 - Switch between GPT-Live and Grok Voice during an omp `/live` call
 
 #### Tabs

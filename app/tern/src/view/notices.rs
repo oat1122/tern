@@ -17,6 +17,10 @@
 //! active app nothing posts: the banners ([`super::banners`]) say it.
 //! Entries already in the inbox when the window opens never post.
 //!
+//! A program waiting on you also has the Dock icon bounce (the taskbar button
+//! flash) until Tern is active: macOS shows no notification of an app it has
+//! not allowed to post, which every ad-hoc signed build is.
+//!
 //! **On a phone** (iOS, Android) the one window's focus does not say the app
 //! left the screen, so "Tern is active" is the app's last phase
 //! ([`AppPhase`], [`phase`]) instead: nothing posts while it is
@@ -261,7 +265,11 @@ pub fn sync(app: &mut Tern) {
 		{
 			app.notices.shown.push(pane);
 		}
+		let waits = notification.channel.as_ref().is_some_and(|c| c.urgent);
 		app.system.notify(notification);
+		if waits {
+			app.system.request_attention(true);
+		}
 	}
 }
 

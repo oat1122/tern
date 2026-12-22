@@ -187,6 +187,8 @@ pub mod remoteworld;
 pub mod replay;
 pub(crate) mod replica;
 #[cfg(desktop)]
+mod reply_bar;
+#[cfg(desktop)]
 pub mod report;
 pub mod retro;
 pub mod runs;
@@ -1087,6 +1089,7 @@ impl Tern {
 		termlinks::install(&mut app);
 		#[cfg(desktop)]
 		{
+			reply_bar::install(&mut app);
 			managed::subscribe(&mut app);
 			cloud_env::install(&mut app);
 			pair::install(&mut app);

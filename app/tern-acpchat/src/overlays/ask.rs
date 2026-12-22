@@ -196,6 +196,9 @@ struct Field {
 	picked:    BTreeSet<usize>,
 	/// The user answered it, so its problems show.
 	touched:   bool,
+	/// A submit found the question unanswered and said so: the next one skips
+	/// it.
+	passed:    bool,
 }
 
 impl Field {
@@ -217,6 +220,7 @@ impl Field {
 			chosen: None,
 			picked: BTreeSet::new(),
 			touched: false,
+			passed: false,
 		}
 	}
 
@@ -787,12 +791,43 @@ impl Ask {
 		Step::Finish(Effect::Respond { id: self.id.clone(), result: outcome.to_result() })
 	}
 
+	/// The questions left without a pick, or an Other answer in its place.
+	fn unanswered(&self) -> Vec<usize> {
+		let answered = |f: &Field| !matches!(f.value(), Ok(None));
+		let other = |question: &Field| {
+			self
+				.fields
+				.iter()
+				.any(|f| f.other && f.companion.as_ref() == Some(&question.name) && answered(f))
+		};
+		(0..self.fields.len())
+			.filter(|&i| {
+				let field = &self.fields[i];
+				!field.typed() && !answered(field) && !other(field)
+			})
+			.collect()
+	}
+
+	/// Submit stopped at question `i` and it still has no answer.
+	fn passed_by(&self, i: usize) -> bool {
+		self.fields[i].passed && self.unanswered().contains(&i)
+	}
+
 	/// Submit: every field answered as its schema asks, or the sheet stays
-	/// on the first field with a problem.
+	/// on the first field with a problem. Questions that may go unanswered
+	/// hold it back once: in a short pane they can lie below the fold.
 	fn submit(&mut self) -> Step {
 		self.submitted = true;
 		if let Some(i) = self.fields.iter().position(|f| f.problem().is_some()) {
 			self.at = i;
+			return Step::Stay;
+		}
+		let left = self.unanswered();
+		if let Some(&first) = left.iter().find(|&&i| !self.fields[i].passed) {
+			for i in left {
+				self.fields[i].passed = true;
+			}
+			self.at = first;
 			return Step::Stay;
 		}
 		match self.reply {
@@ -918,6 +953,14 @@ impl Ask {
 					.tone("error")
 					.wrap("word"),
 			);
+		} else if self.passed_by(i) {
+			col = col.child(
+				ui::text(stencil_i18n::tr!("overlays_ask.submit_again_to_skip").into_owned())
+					.key("unanswered")
+					.role("omp.ask.error")
+					.tone("warning")
+					.wrap("word"),
+			);
 		}
 		col.into()
 	}
@@ -958,9 +1001,14 @@ impl Overlay for Ask {
 
 	fn problem(&self, id: &str) -> Option<String> {
 		let field = self.fields.get(self.at)?;
-		field
-			.error(self.submitted)
-			.map(|_| format!("{id}.body.f{}.error", self.at))
+		let key = if field.error(self.submitted).is_some() {
+			"error"
+		} else if self.passed_by(self.at) {
+			"unanswered"
+		} else {
+			return None;
+		};
+		Some(format!("{id}.body.f{}.{key}", self.at))
 	}
 
 	fn node(&self, id: &str) -> Node<Msg> {
@@ -1290,6 +1338,49 @@ mod tests {
 		type_text(&mut ask, "99");
 		assert_eq!(ask.problem("d.ask").as_deref(), Some("d.ask.body.f1.error"));
 		assert!(shown(&ask));
+	}
+
+	#[test]
+	fn submit_stops_once_at_questions_left_unanswered() {
+		let question = |title: &str| json!({"type": "string", "title": title, "enum": ["x", "y"]});
+		let mut ask = form(json!({
+			"type": "object",
+			"properties": {"q1": question("First"), "q2": question("Second"), "q3": question("Third")},
+		}));
+		let submit = |ask: &mut Ask| ask.action(Action::Act("submit".into()));
+		let told = |ask: &Ask| {
+			format!("{:?}", ask.node("dock.composer.dialog.ask"))
+				.matches("Submit again to skip")
+				.count()
+		};
+		ask.fields[0].activate(0);
+		assert_eq!(told(&ask), 0);
+		assert!(matches!(submit(&mut ask), Step::Stay));
+		assert_eq!((ask.at, told(&ask)), (1, 2), "at the first one left, both marked");
+		assert_eq!(ask.problem("d.ask").as_deref(), Some("d.ask.body.f1.unanswered"));
+		ask.fields[1].activate(1);
+		assert_eq!(told(&ask), 1, "an answer takes its mark away");
+		match submit(&mut ask) {
+			Step::Finish(Effect::Elicitation { response, .. }) => {
+				let response = serde_json::to_value(response).expect("serializable");
+				assert_eq!(response["content"], json!({"q1": "x", "q2": "y"}));
+			},
+			_ => panic!("the second submit skips what is left"),
+		}
+	}
+
+	#[test]
+	fn an_other_answer_answers_its_question() {
+		let mut ask = form(json!({
+			"type": "object",
+			"properties": {
+				"q1": {"type": "string", "title": "First", "enum": ["x", "y"]},
+				"q1__other": {"type": "string", "title": "Other"},
+			},
+		}));
+		ask.at = 1;
+		type_text(&mut ask, "mine");
+		assert!(matches!(ask.action(Action::Act("submit".into())), Step::Finish(_)));
 	}
 
 	#[test]
