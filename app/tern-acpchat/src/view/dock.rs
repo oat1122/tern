@@ -444,7 +444,8 @@ fn composer(cx: &Dock<'_>) -> Node<Msg> {
 		.on_action_with("session.move", |a| {
 			let dir = a.value.as_ref().and_then(Value::as_str).unwrap_or_default();
 			msg(Action::Move(PathBuf::from(dir)))
-		});
+		})
+		.on_action("interrupt", msg(Action::Stop));
 	if cx.folded {
 		col = col.prop("folded", true);
 	}

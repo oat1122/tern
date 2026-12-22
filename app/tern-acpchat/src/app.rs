@@ -106,7 +106,8 @@ fn chat(launch: Launch) -> Exit {
 		.version(version)
 		.feature(feature::EDIT)
 		.feature(feature::UNDO)
-		.feature(feature::SEND);
+		.feature(feature::SEND)
+		.feature(feature::INTERRUPT);
 	let surface = SurfaceOptions::inline()
 		.id(SURFACE)
 		.role("omp.session")
@@ -416,6 +417,12 @@ struct Screen {
 	child: Option<(String, Main)>,
 	/// The welcome logo's bytes and blob id.
 	logo:  Option<(Vec<u8>, String)>,
+	/// What pressing the last key again does, as a toast.
+	hint:  Option<String>,
+	/// How many hints were given: each is a toast of its own.
+	hints: u64,
+	/// The field error last scrolled into view, by node id.
+	error: Option<String>,
 	/// Something changed since the last render.
 	dirty: bool,
 }
@@ -535,7 +542,15 @@ impl App {
 				paste:      Paste::new(),
 				escaped:    None,
 			},
-			screen: Screen { main: Main::new(), child: None, logo, dirty: true },
+			screen: Screen {
+				main: Main::new(),
+				child: None,
+				logo,
+				hint: None,
+				hints: 0,
+				error: None,
+				dirty: true,
+			},
 			leave: Leave::default(),
 			launch,
 		}

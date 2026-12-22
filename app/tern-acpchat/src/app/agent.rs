@@ -402,13 +402,36 @@ impl App {
 		self.requests.issue(client, request);
 	}
 
+	/// Whether the agent runs and can be asked something; once it exited, the
+	/// chat says so and offers Restart.
+	pub(super) fn running(&mut self) -> bool {
+		if self.agent.client.is_some() {
+			return true;
+		}
+		if self.agent.install.is_none() {
+			self.transcript.error(
+				stencil_i18n::tr!("app_agent.isn_t_running", agent = self.name()),
+				None,
+				String::new(),
+				vec![CardAction::Restart],
+			);
+		}
+		false
+	}
+
 	/// Respawns the agent and reopens the session it had.
 	pub(super) fn restart(&mut self) {
-		self.launch.start = self
+		let start = self
 			.session
 			.id
 			.take()
 			.map_or(Start::New, |id| Start::Resume(id.0.to_string()));
+		self.respawn(start);
+	}
+
+	/// Runs the agent that exited again and opens `start` in it.
+	pub(super) fn respawn(&mut self, start: Start) {
+		self.launch.start = start;
 		self.agent.init = None;
 		self.spawn();
 	}

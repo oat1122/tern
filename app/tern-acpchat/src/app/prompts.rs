@@ -353,8 +353,12 @@ impl App {
 	fn gate(&self) -> Gate {
 		Gate {
 			// A promptly edited message must not reach the old session while
-			// its replacement is still opening.
-			session:  self.session.id.is_some() && !self.opening_session(),
+			// its replacement is still opening, nor a session whose agent
+			// exited: it waits for the restarted one to open it.
+			session:  self.session.id.is_some()
+				&& self.agent.client.is_some()
+				&& self.agent.init.is_some()
+				&& !self.opening_session(),
 			settling: self.settling(),
 			turn:     self.prompts.turn.is_some(),
 			stopping: self.prompts.turn.as_ref().is_some_and(|t| t.stopping),

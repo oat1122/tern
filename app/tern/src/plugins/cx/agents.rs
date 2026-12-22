@@ -1091,33 +1091,41 @@ mod tests {
 	}
 
 	#[test]
-	fn agents_interrupt_stops_omp_by_its_composer_and_others_by_ctrl_c() {
+	fn agents_interrupt_goes_to_composers_that_take_it_and_is_ctrl_c_elsewhere() {
 		let mut app = Tern::new(Session::new(Settings::default(), PathBuf::from("/tmp"), true));
 		let mut agent = |command: &str| {
 			app.session
 				.new_agent(PathBuf::from("/tmp"), command.to_owned(), None)
 		};
 		let (omp, dialect, plain) = (agent("omp"), agent("claude"), agent("other-agent"));
+		let acp = agent("acp");
 		let omp_input = fixture(&mut app.session, omp);
 		// Another program's chat in omp's dialect: its composer may not take
 		// the action.
 		let dialect_input = fixture(&mut app.session, dialect);
-		let hello = json!({"q": "hello", "v": [1], "app": "claude", "features": ["send"]});
-		feed(&mut app.session, dialect, format!("\x1b_tsp;q;{hello}\x1b\\").as_bytes());
-		app.session
-			.pane_mut(dialect)
-			.unwrap()
-			.term
-			.as_mut()
-			.unwrap()
-			.respond(|_| {});
-		dialect_input.lock().clear();
+		// Tern's own chats say theirs does.
+		let acp_input = fixture(&mut app.session, acp);
+		for (id, input, features) in
+			[(dialect, &dialect_input, json!(["send"])), (acp, &acp_input, json!(["send", "interrupt"]))]
+		{
+			let hello = json!({"q": "hello", "v": [1], "app": "claude", "features": features});
+			feed(&mut app.session, id, format!("\x1b_tsp;q;{hello}\x1b\\").as_bytes());
+			app.session
+				.pane_mut(id)
+				.unwrap()
+				.term
+				.as_mut()
+				.unwrap()
+				.respond(|_| {});
+			input.lock().clear();
+		}
 		let plain_input = attach(&mut app.session, plain, stencil_term::Screen::new(80, 24));
-		for id in [omp, dialect, plain] {
+		for id in [omp, dialect, acp, plain] {
 			ops::interrupt(&mut app, id).expect("interrupted");
 		}
 		let stop = json!({"ev": "action", "sf": "s:1", "id": "k", "act": "interrupt"});
 		assert_eq!(*omp_input.lock(), format!("\x1b_tsp;e;{stop}\x1b\\").into_bytes());
+		assert_eq!(*acp_input.lock(), *omp_input.lock());
 		assert_eq!(*dialect_input.lock(), b"\x03");
 		assert_eq!(*plain_input.lock(), b"\x03");
 

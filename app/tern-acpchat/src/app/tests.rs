@@ -1,7 +1,6 @@
 use std::{
 	io,
 	path::{Path, PathBuf},
-	process::Command,
 	time::{Duration, Instant},
 };
 
@@ -97,6 +96,79 @@ fn esc_stops_a_turn_and_clears_a_draft_only_on_a_second_press() {
 	assert_eq!(escape(false, true, true), Escape::Clear);
 	assert_eq!(escape(false, false, false), Escape::Arm);
 	assert_eq!(escape(false, false, true), Escape::Rewind);
+}
+
+/// A pasted picture.
+fn picture() -> crate::composer::Attachment {
+	crate::composer::Attachment::Image {
+		data:    vec![1, 2, 3],
+		mime:    "image/png".into(),
+		preview: None,
+	}
+}
+
+/// The text of the toast the chat shows.
+fn toast(chat: &Chat) -> Option<&str> {
+	chat.app.screen.hint.as_deref()
+}
+
+#[test]
+fn an_image_alone_is_a_draft_to_clear_before_leaving() {
+	for keys in [["ctrl+c", "ctrl+c"], ["escape", "escape"], ["ctrl+d", "ctrl+d"]] {
+		let mut chat = Chat::with(json!({"protocolVersion": 1}));
+		chat.app.draft.composer.attach(picture());
+		chat.press(keys[0]);
+		assert!(chat.app.leave.exit.is_none(), "{} left with an image attached", keys[0]);
+		chat.press(keys[1]);
+		assert!(chat.app.leave.exit.is_none(), "{} twice left at once", keys[0]);
+		if keys[0] == "ctrl+d" {
+			assert_eq!(chat.app.draft.composer.attachments().len(), 1, "nothing to do for it");
+			continue;
+		}
+		assert!(chat.app.draft.composer.is_empty(), "{} twice clears the image", keys[0]);
+		chat.press("ctrl+z");
+		assert_eq!(chat.app.draft.composer.attachments().len(), 1, "an undo brings it back");
+	}
+}
+
+#[test]
+fn a_failed_prompt_says_why() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.reply(
+		|p| matches!(p, Pending::Prompt(_)),
+		Err(RpcError {
+			code:    RpcError::INTERNAL,
+			message: "Internal error".into(),
+			data:    Some(json!({"details": "rate limit hit"})),
+		}),
+	);
+	let shown = format!("{:?}", crate::view::tools::testkit::render(&chat.app.transcript));
+	assert!(shown.contains("Internal error: rate limit hit"), "{shown}");
+}
+
+#[test]
+fn a_press_again_hint_is_a_toast_the_next_key_takes_down() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	let entries = chat.app.transcript.items().len();
+	chat.press("ctrl+c");
+	assert!(toast(&chat).is_some());
+	chat.press("a");
+	assert_eq!(toast(&chat), None);
+	chat.press("escape");
+	assert!(toast(&chat).is_some());
+	assert_eq!(chat.app.transcript.items().len(), entries, "nothing stays in the chat");
+}
+
+#[test]
+fn terns_stop_ends_the_turn_and_keeps_the_draft() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.press("a");
+	chat.act("dock.composer.editor", "interrupt", Value::Null);
+	let wire = chat.wire_until(|wire| wire.iter().any(|m| m["method"] == "session/cancel"));
+	assert!(wire.iter().any(|m| m["method"] == "session/cancel"));
+	assert_eq!(chat.app.draft.composer.text, "a");
 }
 
 #[test]
@@ -716,15 +788,18 @@ impl Chat {
 	fn opening() -> Self {
 		let cwd = tempfile::tempdir().expect("cwd");
 		let dir = cwd.path();
+		let exe = std::env::current_exe().expect("this test binary");
 		let agent = stencil_acp::catalog::Agent {
 			id:        "agy".to_owned(),
 			name:      "Antigravity".to_owned(),
 			cli:       None,
 			cli_path:  None,
 			launch:    Via::Command {
-				program: "agy".to_owned(),
-				args:    vec!["acp".to_owned()],
-				env:     Vec::new(),
+				program: exe.to_str().expect("a UTF-8 path").to_owned(),
+				args:    ["--exact", "app::tests::silent_agent_main", "--nocapture"]
+					.map(str::to_owned)
+					.to_vec(),
+				env:     vec![(SILENT_AGENT.to_owned(), "1".to_owned())],
 			},
 			source:    Source::BuiltIn,
 			version:   None,
@@ -733,6 +808,12 @@ impl Chat {
 			available: true,
 			typed:     false,
 		};
+		let spec = stencil_acp::launch::spec(
+			&agent,
+			&stencil_acp::Dirs { agents: dir.join("agents"), cache: dir.join("cache") },
+			std::ffi::OsStr::new(""),
+		)
+		.expect("the silent agent");
 		let launch = Launch {
 			agent,
 			agents: Vec::new(),
@@ -765,12 +846,9 @@ impl Chat {
 			.expect("the surface");
 		let mut ui = Ui { tern, sf, focus: None };
 		let mut app = App::new(launch, Options::new().record(None), &mut ui);
-		let mut command = Command::new(std::env::current_exe().expect("this test binary"));
-		command
-			.args(["--exact", "app::tests::silent_agent_main", "--nocapture"])
-			.env(SILENT_AGENT, "1");
 		let (woke, wakes) = flume::unbounded();
-		let client = Client::spawn(command, dir.to_owned(), Wake::Channel(woke)).expect("the agent");
+		let client =
+			Client::spawn(spec.command(dir), dir.to_owned(), Wake::Channel(woke)).expect("the agent");
 		let watch = client.watch_traffic();
 		app.agent.client = Some(client);
 		Self { app, ui, input, wakes, _watch: watch, _cwd: cwd }
@@ -790,6 +868,20 @@ impl Chat {
 			.expect("the action");
 		assert!(matches!(input, tern_sdk::Input::Msg(..)), "nothing on {id} takes {act}");
 		self.app.input(&mut self.ui, input);
+	}
+
+	/// The user presses `keys` (see [`chord`]).
+	fn press(&mut self, keys: &str) {
+		self
+			.app
+			.input(&mut self.ui, tern_sdk::Input::Key(chord(keys)));
+	}
+
+	/// The agent exits on its own.
+	fn exit(&mut self) {
+		self
+			.app
+			.event(&mut self.ui, Event::Closed { status: None, stderr: Vec::new() });
 	}
 
 	/// The user picks `dir` from the composer bar's folder chip.
@@ -1589,4 +1681,145 @@ fn composer_placeholder_uses_session_title_once_named() {
 		serde_json::to_value(placeholder(None, "Antigravity")).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
+}
+
+/// An agent that resumes sessions, as `initialize` answers.
+fn resuming() -> Value {
+	json!({"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}})
+}
+
+#[test]
+fn prompts_after_the_agent_exited_wait_for_the_restarted_one() {
+	let initialize = |p: &Pending| matches!(p, Pending::Initialize);
+	let mut chat = Chat::with(resuming());
+	chat.exit();
+	chat.submit("A", Delivery::Interrupt);
+	chat.submit("B", Delivery::Interrupt);
+	assert!(chat.app.prompts.turn.is_none(), "nothing works on them");
+	assert_eq!(texts(&chat.app.prompts.queue), ["A", "B"]);
+
+	chat.app.restart();
+	chat.submit("C", Delivery::Interrupt);
+	chat.reply(initialize, Ok(resuming()));
+	chat.reply(|p| matches!(p, Pending::Resume(_)), Ok(json!({})));
+	assert_eq!(texts(&chat.app.prompts.queue), ["B", "C"], "A went out");
+	chat.answer(Some("A"), Ok(json!({"stopReason": "end_turn"})));
+	assert_eq!(texts(&chat.app.prompts.queue), ["C"]);
+}
+
+#[test]
+fn new_after_the_agent_exited_opens_a_session_in_a_new_run() {
+	let mut chat = Chat::with(resuming());
+	chat.submit("hello", Delivery::Interrupt);
+	chat.exit();
+	chat.submit("/new", Delivery::Interrupt);
+	assert_eq!(chat.cards(), 1, "the conversation stays until the new session opens");
+	chat.submit("again", Delivery::Interrupt);
+	chat.reply(|p| matches!(p, Pending::Initialize), Ok(resuming()));
+	chat.reply(|p| matches!(p, Pending::New(..)), Ok(json!({"sessionId": "s2"})));
+	assert_eq!(chat.app.session.id, Some(acp::SessionId::new("s2")));
+	assert!(chat.app.prompts.queue.is_empty(), "the prompt went to the new session");
+	assert_eq!(chat.cards(), 1);
+}
+
+#[test]
+fn a_refused_mode_or_option_shows_what_the_agent_runs_with() {
+	let mode = |id: &'static str| move |p: &Pending| matches!(p, Pending::SetMode(m) if &*m.0 == id);
+	let refused = || Err(RpcError::new(-32603, "refused"));
+	let level = |chat: &Chat| {
+		crate::config::select_of(
+			&chat.app.transcript.session.config,
+			&acp::SessionConfigOptionCategory::ThoughtLevel,
+		)
+		.map(|(_, s)| s.current_value.0.to_string())
+	};
+	let mut chat = Chat::agy();
+	chat.app.transcript.session.set_mode("default".to_owned());
+	chat.app.transcript.session.set_config(
+		serde_json::from_value(json!([
+			{"id": "effort", "name": "Thinking", "category": "thought_level", "type": "select",
+				"currentValue": "high", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+		]))
+		.expect("config"),
+	);
+	let shown = |chat: &Chat| chat.app.transcript.session.mode.clone();
+
+	chat.app.set_mode(acp::SessionModeId::new("plan"));
+	assert_eq!(shown(&chat).as_deref(), Some("plan"));
+	// A later pick is still out: it shows until it is refused too.
+	chat.app.set_mode(acp::SessionModeId::new("acceptEdits"));
+	chat.reply(mode("plan"), refused());
+	assert_eq!(shown(&chat).as_deref(), Some("acceptEdits"));
+	chat.reply(mode("acceptEdits"), refused());
+	assert_eq!(shown(&chat).as_deref(), Some("default"));
+
+	chat.app.set_mode(acp::SessionModeId::new("plan"));
+	chat.reply(mode("plan"), Ok(json!({})));
+	chat.app.set_mode(acp::SessionModeId::new("acceptEdits"));
+	chat.reply(mode("acceptEdits"), refused());
+	assert_eq!(shown(&chat).as_deref(), Some("plan"), "the one it agreed to");
+
+	chat.app.apply_effort("low");
+	assert_eq!(level(&chat).as_deref(), Some("low"));
+	chat.reply(|p| matches!(p, Pending::SetConfig { .. }), refused());
+	assert_eq!(level(&chat).as_deref(), Some("high"));
+
+	// No agent to ask: the pick never shows.
+	chat.exit();
+	chat.app.set_mode(acp::SessionModeId::new("acceptEdits"));
+	assert_eq!(shown(&chat).as_deref(), Some("plan"));
+}
+
+#[test]
+fn enter_meant_for_the_draft_never_allows_a_command() {
+	use crate::overlays::permission;
+	let mut chat = Chat::agy();
+	chat.submit("go", Delivery::Interrupt);
+	chat.press("h");
+	chat.press("i");
+	let request = serde_json::from_value(json!({
+		"sessionId": "s1",
+		"toolCall": {"toolCallId": "t1", "title": "rm -rf build"},
+		"options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
+	}))
+	.expect("a permission request");
+	chat
+		.app
+		.event(&mut chat.ui, Event::Permission { id: json!(9), request });
+	chat.app.show_waiting();
+	chat.press("1");
+	chat.press("enter");
+	assert!(chat.app.overlays.contains(permission::KEY), "still asking");
+	assert_eq!(chat.prompted(2), ["go", "hi1"]);
+	// Esc hands the question the keys.
+	chat.press("escape");
+	chat.press("enter");
+	assert!(!chat.app.overlays.contains(permission::KEY));
+}
+
+#[test]
+fn a_pasted_api_key_never_lands_in_the_draft() {
+	let mut chat = Chat::agy();
+	let methods = serde_json::from_value::<Vec<acp::AuthMethod>>(json!([
+		{"id": "key", "name": "API key", "_meta": {"api-key": {"provider": "google"}}},
+	]))
+	.expect("auth methods");
+	let sheet = auth::Auth::new("Antigravity", auth::entries(&methods, None));
+	chat.app.overlays.open(sheet);
+	chat.press("enter");
+	// Tern offers text/plain, the chat reads it, "FAKE-KEY" comes.
+	for packet in [
+		"type=read:status=OK",
+		"type=read:status=DATA:mime=Lg==;dGV4dC9wbGFpbg==",
+		"type=read:status=DONE",
+		"type=read:status=DATA:mime=dGV4dC9wbGFpbg==;RkFLRS1LRVk=",
+		"type=read:status=DONE",
+	] {
+		let input = tern_sdk::Input::Clipboard(packet.as_bytes().to_vec());
+		chat.app.input(&mut chat.ui, input);
+	}
+	assert_eq!(chat.app.draft.composer.text, "");
+	// The field took it: an empty one signs in with nothing.
+	chat.press("enter");
+	assert_eq!(chat.sent(1), ["authenticate"]);
 }

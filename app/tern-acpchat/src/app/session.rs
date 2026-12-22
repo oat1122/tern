@@ -288,6 +288,17 @@ impl App {
 		self.new_session_with_prefix(0);
 	}
 
+	/// A new session at the user's word: from the running agent, else from a
+	/// new run of the one that exited. The open conversation stays until the
+	/// new session opens.
+	pub(super) fn start_over(&mut self) {
+		if self.agent.client.is_some() || self.agent.install.is_some() {
+			self.new_session();
+		} else {
+			self.respawn(Start::New);
+		}
+	}
+
 	/// Keep the cut on the request, so a failed switch leaves the old
 	/// transcript intact and a retried request uses the same boundary.
 	pub(super) fn new_session_with_prefix(&mut self, keep: usize) {
@@ -344,6 +355,22 @@ impl App {
 				Pending::SetConfig { .. } | Pending::SetLegacyModel { .. } | Pending::SetMode(_)
 			)
 		})
+	}
+
+	/// The agent refused a mode or option the user picked, or never answered:
+	/// what shows is what it runs with again, unless a later pick is still
+	/// out, whose answer settles it.
+	pub(super) fn revert_picks(&mut self) {
+		let config = |p: &Pending| matches!(p, Pending::SetConfig { .. });
+		if !self
+			.requests
+			.in_flight(|p| matches!(p, Pending::SetMode(_)))
+		{
+			self.transcript.session.revert_mode();
+		}
+		if !self.requests.in_flight(config) {
+			self.transcript.session.revert_config();
+		}
 	}
 
 	/// The launch's MCP servers and the directories `add_dirs` as this agent
@@ -623,11 +650,14 @@ impl App {
 		// each), else the dock shows the same setting twice.
 		let modes = modes.filter(|_| config.as_ref().is_none_or(Vec::is_empty));
 		if let Some(modes) = &modes {
-			self.transcript.session.mode = Some(modes.current_mode_id.0.to_string());
+			self
+				.transcript
+				.session
+				.set_mode(modes.current_mode_id.0.to_string());
 		}
 		self.session.modes = modes;
 		if let Some(config) = config {
-			self.transcript.session.config = config;
+			self.transcript.session.set_config(config);
 		}
 		if let Some(token) = &self.resume_token {
 			if let Some(seq) = osc::resume(
@@ -763,6 +793,9 @@ impl App {
 			return;
 		};
 		let body = legacy::set_model_params(session, &model);
+		if !self.running() {
+			return;
+		}
 		self.send(Request {
 			what:   Pending::SetLegacyModel { model, effort },
 			method: legacy::SET_MODEL,
@@ -805,6 +838,9 @@ impl App {
 		let Some(session) = self.session.id.clone() else {
 			return;
 		};
+		if !self.running() {
+			return;
+		}
 		// Shown at once; the answer (or a `current_mode_update`) confirms.
 		self.transcript.session.mode = Some(mode.0.to_string());
 		let request = acp::SetSessionModeRequest::new(session, mode.clone());
@@ -831,6 +867,9 @@ impl App {
 		let Some(session) = self.session.id.clone() else {
 			return;
 		};
+		if !self.running() {
+			return;
+		}
 		// Shown at once; the answer carries the whole set.
 		for option in &mut self.transcript.session.config {
 			if option.id != id {

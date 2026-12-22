@@ -21,7 +21,7 @@ MAX_BLOB: Final = 16 << 20
 
 TEXT_KINDS: Final = frozenset(("text", "md", "code", "ansi", "math", "editor", "input", "shimmer", "doc", "el"))
 """Kinds whose `text` prop is primary text, updated with the `text` op."""
-PROGRAM_FEATURES: Final = ("edit", "undo", "send")
+PROGRAM_FEATURES: Final = ("edit", "undo", "send", "interrupt")
 """Features a program may announce in its `hello`."""
 TERMINAL_FEATURES: Final = (
     "blobs", "settle", "adopt", "dock", "reduce-motion", "aside",
@@ -44,7 +44,7 @@ KINDS: Final[tuple[Kind, ...]] = get_args(Kind)
 """Every node kind of protocol version 1, in Tern's order (the hello reply's `kinds`)."""
 Font: TypeAlias = Literal["sans", "mono"]
 """A surface's base face (`o`'s `font`): `sans` for apps, `mono` (default) for terminal-like output."""
-ProgramFeature: TypeAlias = Literal["edit", "undo", "send"]
+ProgramFeature: TypeAlias = Literal["edit", "undo", "send", "interrupt"]
 """A program feature of the `hello` query."""
 Mode: TypeAlias = Literal["inline", "screen", "flow"]
 """A surface mode."""

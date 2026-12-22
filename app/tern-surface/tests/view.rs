@@ -5893,6 +5893,15 @@ fn the_expand_button_shows_once_the_draft_runs_past_a_line() {
 		pane.sync();
 		assert!(shown(&pane), "shown past a line: {text:.20}");
 	}
+	for chat in Chat::ALL {
+		pane.chat = chat;
+		pane.sync();
+		let (editor, button) = (pane.el("ed").expect("editor drawn"), button(&pane).expect("drawn"));
+		let editor = pane.app.ui.rect(editor).raw();
+		let editor = editor.x + editor.w;
+		let button = pane.app.ui.rect(button).raw().x;
+		assert!(editor <= button, "{chat:?}: the draft ({editor}) runs under the button ({button})");
+	}
 	pane.view.take();
 	pane.click(button(&pane).expect("drawn"));
 	assert!(
@@ -5907,6 +5916,48 @@ fn the_expand_button_shows_once_the_draft_runs_past_a_line() {
 	pane.draft_editor = false;
 	pane.sync();
 	assert!(button(&pane).is_none(), "a host without a draft editor has none");
+}
+
+#[test]
+fn a_shortcut_sheet_says_what_its_keys_do_beside_long_names() {
+	let table = |id: &str, rows: serde_json::Value| {
+		json!({"id": id, "k": "section", "p": {"head": id, "role": "omp.hotkeys.group"}, "c": [
+			{"id": format!("{id}.t"), "k": "table", "p": {
+				"role": "omp.hotkeys.table",
+				"cols": [
+					{"id": "keys", "head": "Key", "grow": 1},
+					{"id": "action", "head": "Action", "grow": 1},
+				],
+				"rows": rows,
+			}},
+		]})
+	};
+	let key = |t: &str| json!({"t": t, "s": "key"});
+	let mut pane = Pane::new();
+	pane.frame(json!([
+		["add", "layer", "s1", null, {"id": "layer", "k": "col", "c": [{
+			"id": "help", "k": "overlay",
+			"p": {"role": "omp.overlay.hotkeys", "size": "lg", "anchor": "center", "modal": true},
+			"c": [{"id": "body", "k": "col", "c": [
+				table("editing", json!([
+					{"id": "0", "cells": {
+						"keys": [key("alt+left"), " ", key("alt+right"), " ", key("alt+b"), " ", key("alt+f")],
+						"action": "Move by word",
+					}},
+				])),
+				table("commands", json!([
+					{"id": "0", "cells": {
+						"keys": "/anthropic-skills:iphone-widget-builder",
+						"action": "Makes a Home or Lock Screen widget for the Claude app on iPhone or iPad",
+					}},
+				])),
+			]}],
+		}]}],
+	]));
+	pane.sync();
+	let cells = |selector: &str| pane.app.ui.query_all(selector).expect("selector").len();
+	assert!(cells(".sf-tbl-c") >= 4, "both tables drawn");
+	assert_eq!(cells(".sf-tbl-c.off"), 0, "no column gives up its place");
 }
 
 #[test]

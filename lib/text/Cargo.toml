@@ -34,6 +34,7 @@ stencil-math.workspace = true
 stencil-path.workspace = true
 # OpenType SVG glyphs and portable color-glyph painting for SVG output.
 stencil-svg.workspace = true
+stencil-textbuf.workspace = true
 stencil-svg-gfx = { workspace = true, optional = true }
 stencil-thread.workspace = true
 stencil-xml.workspace = true

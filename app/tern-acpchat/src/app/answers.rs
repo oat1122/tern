@@ -212,6 +212,7 @@ impl App {
 				self.signed_in(ui);
 			},
 			Pending::SetMode(mode) => {
+				self.transcript.session.agree_mode(mode.0.to_string());
 				if let Some(modes) = &mut self.session.modes {
 					modes.current_mode_id = mode;
 				}
@@ -221,7 +222,7 @@ impl App {
 			// now, is answered too.
 			Pending::SetConfig { effort } => {
 				if let Ok(r) = serde_json::from_value::<acp::SetSessionConfigOptionResponse>(result) {
-					self.transcript.session.config = r.config_options;
+					self.transcript.session.set_config(r.config_options);
 				}
 				if let Some(effort) = effort {
 					self.apply_effort(&effort.0);
@@ -288,6 +289,7 @@ impl App {
 		}
 		let need = auth_need(&err);
 		let auth = need != AuthNeed::None;
+		let err = RpcError { message: err.reason(), ..err };
 		match request.what {
 			// Another prompt carries the turn on: a steer that failed (or the
 			// prompt it was steered into) leaves it running. Refused for want
@@ -344,6 +346,7 @@ impl App {
 				);
 			},
 			Pending::SetMode(_) | Pending::SetConfig { .. } | Pending::SetLegacyModel { .. } => {
+				self.revert_picks();
 				self.transcript.notice(Tone::Error, err.message);
 				self.drain_queue(ui);
 			},
@@ -394,6 +397,7 @@ impl App {
 			),
 			Pending::Steer => self.steered(ui, None),
 			Pending::SetMode(_) | Pending::SetConfig { .. } | Pending::SetLegacyModel { .. } => {
+				self.revert_picks();
 				self.drain_queue(ui);
 			},
 			// The sign-in sheet's spinner stops; it stays for another try.

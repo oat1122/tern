@@ -85,6 +85,27 @@ impl RpcError {
 	pub fn new(code: i64, message: impl Into<String>) -> Self {
 		Self { code, message: message.into(), data: None }
 	}
+
+	/// What went wrong and why, for people: the message, then the reason
+	/// `data` gives beside a general one (`Internal error: rate limit hit`).
+	/// ACP's SDKs send it as the whole data (Rust) or its `details`
+	/// (TypeScript), Codex as its `message`.
+	pub fn reason(&self) -> String {
+		let message = self.message.trim();
+		let detail = match &self.data {
+			Some(Value::String(detail)) => Some(detail.as_str()),
+			Some(data) => ["details", "message"]
+				.iter()
+				.find_map(|key| data.get(key).and_then(Value::as_str)),
+			None => None,
+		};
+		match detail.map(str::trim) {
+			None | Some("") => message.to_owned(),
+			Some(detail) if message.contains(detail) => message.to_owned(),
+			Some(detail) if message.is_empty() || detail.contains(message) => detail.to_owned(),
+			Some(detail) => format!("{}: {detail}", message.trim_end_matches(['.', ':'])),
+		}
+	}
 }
 
 /// `params` as the request type `T`; `-32602` when they do not fit.
@@ -560,6 +581,20 @@ mod tests {
 	use super::*;
 
 	const REAP_POLL: Duration = Duration::from_millis(20);
+
+	#[test]
+	fn an_errors_reason_is_its_message_and_what_its_data_adds() {
+		let reason = |message: &str, data: serde_json::Value| {
+			RpcError { code: RpcError::INTERNAL, message: message.into(), data: Some(data) }.reason()
+		};
+		let json = |text: &str| serde_json::from_str(text).unwrap();
+		let details = json(r#"{"details": "rate limit hit"}"#);
+		assert_eq!(reason("Internal error", details), "Internal error: rate limit hit");
+		assert_eq!(reason("Internal error.", json(r#""no route""#)), "Internal error: no route");
+		assert_eq!(reason("out of credits", json(r#"{"message": "credits"}"#)), "out of credits");
+		assert_eq!(reason("Refused", json(r#"{"authMethods": []}"#)), "Refused");
+		assert_eq!(RpcError::new(1, "Refused").reason(), "Refused");
+	}
 
 	#[test]
 	fn shutdown_waits_for_the_reader_reaping_an_agent_that_closed_its_stdout() {

@@ -204,20 +204,21 @@ pub trait Overlay {
 		None
 	}
 
+	/// The error shown under the field holding the keys, given the overlay's
+	/// node id: it scrolls into view once it shows.
+	fn problem(&self, _id: &str) -> Option<String> {
+		None
+	}
+
 	/// The overlay's node, keyed by [`key`](Self::key); `id` is its node id.
 	fn node(&self, id: &str) -> Node<Msg>;
 
-	/// A key while this overlay is on top.
+	/// A key while this overlay is on top; pasted text comes as the key
+	/// `paste`.
 	fn key_press(&mut self, key: &Key) -> Step;
 
 	/// An event from one of the overlay's nodes.
 	fn action(&mut self, action: Action) -> Step;
-
-	/// Pasted text while this overlay is on top: whether a field of its own
-	/// took it (else the composer does).
-	fn paste(&mut self, _text: &str) -> bool {
-		false
-	}
 
 	/// Data the overlay waited for.
 	fn feed(&mut self, _feed: Feed) {}
@@ -257,6 +258,18 @@ impl Stack {
 		self.list.retain(|o| o.key() != overlay.key());
 		self.list.push(overlay);
 		self.composer = false;
+	}
+
+	/// Opens the docked question `overlay` the agent asks without taking the
+	/// keys from what the user is at: an open picker keeps them, and so does
+	/// the composer with a draft in it (`drafting`), or the Enter meant for
+	/// the draft would answer a question not read yet.
+	pub fn ask(&mut self, overlay: impl Into<Box<dyn Overlay>>, drafting: bool) {
+		let overlay = overlay.into();
+		self.list.retain(|o| o.key() != overlay.key());
+		let floating = self.list.iter().rev().take_while(|o| !o.docked()).count();
+		self.list.insert(self.list.len() - floating, overlay);
+		self.composer = drafting;
 	}
 
 	/// Closes the overlay `key`; whether one was open.
@@ -321,12 +334,6 @@ impl Stack {
 		Outcome::Taken(self.apply(self.list.len() - 1, step))
 	}
 
-	/// Pasted text for the top overlay's field, unless it lent the composer
-	/// the keys; whether it took it.
-	pub fn paste(&mut self, text: &str) -> bool {
-		!self.lent() && self.list.last_mut().is_some_and(|top| top.paste(text))
-	}
-
 	/// An event from overlay `key`'s nodes; a docked question used takes the
 	/// keys back from the composer.
 	pub fn action(&mut self, key: &str, action: Action) -> Option<Effect> {
@@ -376,6 +383,13 @@ impl Stack {
 	pub fn dialog(&self, dialog: &str) -> Option<Node<Msg>> {
 		let o = self.list.iter().rev().find(|o| o.docked())?;
 		Some(o.node(&Self::id(o.as_ref(), dialog)))
+	}
+
+	/// The top overlay's [`Overlay::problem`]; `dialog` is the dock's dialog
+	/// id.
+	pub fn problem(&self, dialog: &str) -> Option<String> {
+		let top = self.list.last()?;
+		top.problem(&Self::id(top.as_ref(), dialog))
 	}
 
 	/// Focus follows the top overlay, falling back to the composer outside a
@@ -618,5 +632,23 @@ mod tests {
 			Some("dialog.ask.field"),
 			"the question has the keys again once the picker over it closes"
 		);
+	}
+
+	#[test]
+	fn a_question_takes_the_keys_from_neither_a_draft_nor_an_open_picker() {
+		let mut stack = Stack::default();
+		stack.ask(Sheet { key: "ask", docked: true }, true);
+		assert!(stack.dialog("dialog").is_some(), "it shows");
+		assert!(!taken(stack.key_press(&Key::named("enter"))), "the draft's own Enter");
+		assert_eq!(stack.focus("input", "dialog").as_deref(), Some("input"));
+		assert!(stack.reclaim(), "Esc hands it the keys");
+		assert!(taken(stack.key_press(&Key::named("enter"))));
+
+		let mut stack = Stack::default();
+		stack.open(Sheet { key: "picker", docked: false });
+		stack.ask(Sheet { key: "ask", docked: true }, false);
+		assert_eq!(stack.focus("input", "dialog").as_deref(), Some("layer.picker.field"));
+		stack.close("picker");
+		assert_eq!(stack.focus("input", "dialog").as_deref(), Some("dialog.ask.field"));
 	}
 }

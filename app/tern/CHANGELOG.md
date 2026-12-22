@@ -125,6 +125,20 @@ versions (`src/changelog.rs`).
 - With Fold thinking on, omp's thoughts could show twice
 - Show output and Earlier in this pane, in the Last command card, could land in the wrong place in a long omp chat
 - Long names ran over the model list in omp's `/model` picker, and icons and search highlights sat wrong in plan review and omp's settings
+- Pressing Enter on a draft just as an agent asked for permission could allow a command you had not read; the draft now keeps the keys
+- An API key pasted into an agent's sign-in sheet landed in the composer, in plain sight
+- After an agent exited, a new message showed Working forever, even after Restart; messages now wait for the agent, and `/new` starts it again
+- Enter in an agent's question could send the answer you picked first instead of the highlighted one
+- A chat kept showing a mode, model or option that its agent had refused
+- Ctrl and Alt shortcuts did nothing in agent chats on Thai, Russian and other non-Latin keyboard layouts
+- Stopping an agent chat from Carly or a plugin cleared the text waiting in its composer and let the agent work on
+- A draft holding only an image counted as empty: Ctrl+C or Ctrl+D closed the chat and the image was lost
+- "Press Ctrl+C again to exit" and "Press Esc again" piled up in the conversation; they now show briefly as a notice
+- Request failed named only a general error; it now says why, such as a rate limit
+- An agent's form asked its questions in alphabetical order instead of the agent's
+- The error under the last field of an agent's form could stay hidden behind the buttons
+- The shortcuts list (`?`) left out what its Editing keys do
+- The composer's expand button covered the end of the first line
 
 #### Tabs
 
@@ -138,6 +152,8 @@ versions (`src/changelog.rs`).
 #### macOS
 
 - Terminals could lose access to external drives when another device updated Tern on this Mac
+- Deleting, moving by or double-clicking a word took a whole run of Thai, Lao, Burmese or Khmer text instead of one word
+- Thai, Lao, Burmese and Khmer text wrapped only at spaces or in the middle of a word; it now wraps between words
 
 #### Windows
 

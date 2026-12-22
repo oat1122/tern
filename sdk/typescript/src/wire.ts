@@ -125,7 +125,7 @@ export function isTextKind(kind: string): boolean {
 }
 
 /** The features a program announces in its `hello` query. */
-export const PROGRAM_FEATURES = ['edit', 'undo', 'send'] as const;
+export const PROGRAM_FEATURES = ['edit', 'undo', 'send', 'interrupt'] as const;
 
 /** A feature a program announces in its `hello` query. */
 export type ProgramFeature = (typeof PROGRAM_FEATURES)[number];

@@ -1655,10 +1655,14 @@
 	}
 	/* the expand button (the view's `.sf-expand` deco, composer.rs `sync_expand`): the draft opens in
 	   the host's editor. A quiet glass square at the composer's top right (the attachments row's, else
-	   the draft's) once the draft runs past a line (`.on`), its text running on under it; full
-	   strength under the pointer. The attachments wrap short of it, so no card sits under it */
+	   the draft's) once the draft runs past a line (`.on`); full strength under the pointer. The
+	   attachments wrap short of it, and the draft does while it shows, so neither runs under it (a
+	   compact host's draft always ends short of it) */
 	:is(.sf-row, .sf-col):has(> .sf-expand) {
 		position: relative;
+	}
+	:scope:not(.sf-compact) :is(.sf-row, .sf-col):has(> .sf-expand.on) > .sf-editor {
+		margin-right: 30px;
 	}
 	/* on the draft's own row it stands in the row's flow instead, at its end, taking no room (its
 	   margins): a positioned row would become the containing block of the mode chip budding from

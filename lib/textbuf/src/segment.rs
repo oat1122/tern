@@ -14,7 +14,9 @@
 //! - Words follow macOS option-arrow motion: runs of alphanumerics, `_`,
 //!   combining marks and in-word apostrophes (`don't`); whitespace and
 //!   punctuation are skipped by word motion and form their own runs for
-//!   double-click.
+//!   double-click. Thai, Lao, Burmese and Khmer put no spaces between words:
+//!   there a run splits where the system's dictionary ends a word (Apple
+//!   platforms; elsewhere the run stays whole).
 //! - Subwords split a word at camelCase humps, before an acronym's last capital
 //!   (`HTTP|Server`), between digits and letters and at `_`; subword motion
 //!   skips the separators between, as word motion does.
@@ -28,6 +30,9 @@ use std::{borrow::Cow, ops::Range};
 use xutf::{GeneralCategoryGroup, Ucd};
 
 use crate::{lines, rope::Rope};
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod apple;
 
 /// Text the boundary functions can walk: a contiguous string or a rope.
 pub trait Text {
@@ -335,51 +340,117 @@ fn run_forward<T: Text + ?Sized>(t: &T, at: usize, mut take: impl FnMut(Class) -
 	pos
 }
 
+/// Whether `c` is of a script that puts no spaces between words (Thai, Lao,
+/// Burmese, Khmer): only a dictionary tells where one ends.
+pub const fn is_unspaced(c: char) -> bool {
+	matches!(c, '\u{E00}'..='\u{EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}')
+}
+
+/// Byte offsets where the dictionary's words start in `text`, ascending;
+/// none where the system has no dictionary.
+fn dictionary_starts(text: &str) -> Vec<usize> {
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	return apple::word_starts(text);
+	#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+	{
+		let _ = text;
+		Vec::new()
+	}
+}
+
+/// Byte offsets inside `text`'s runs of [`is_unspaced`] chars where a line may
+/// break, ascending: between the dictionary's words, never before a repeat
+/// mark or closing sign. None where the system has no dictionary.
+#[must_use]
+pub fn unspaced_breaks(text: &str) -> Vec<usize> {
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	{
+		let mut starts = apple::line_starts(text);
+		starts.retain(|&at| text[..at].ends_with(is_unspaced) && text[at..].starts_with(is_unspaced));
+		starts
+	}
+	#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+	{
+		let _ = text;
+		Vec::new()
+	}
+}
+
+/// The word around char boundary `at` of the run of word chars `run`: from
+/// the last dictionary boundary at or before `at` to the next one after it;
+/// all of `run` when it holds no script that needs one. Boundaries more than
+/// [`REACH`] bytes away aren't looked for.
+fn word_in_run<T: Text + ?Sized>(t: &T, run: Range<usize>, at: usize) -> Range<usize> {
+	let lo = run.start.max(floor_char(t, at.saturating_sub(REACH)));
+	let hi = run.end.min(floor_char(t, at + REACH));
+	let mut text = String::with_capacity(hi - lo);
+	for c in t.chars_from(lo) {
+		if lo + text.len() >= hi {
+			break;
+		}
+		text.push(c);
+	}
+	if !text.contains(is_unspaced) {
+		return run;
+	}
+	let mut word = run;
+	for start in dictionary_starts(&text) {
+		// Where the window cuts the run is no boundary of its own.
+		let start = lo + start;
+		if start <= at {
+			word.start = word.start.max(start);
+		} else {
+			word.end = start;
+			break;
+		}
+	}
+	word
+}
+
 /// Option-left: the start of the word before `at`, skipping the non-word
 /// chars between.
 pub fn word_left<T: Text + ?Sized>(t: &T, at: usize) -> usize {
-	let at = ceil_char(t, at);
-	let mut in_word = false;
-	run_back(t, at, |c| {
-		if c == Class::Word {
-			in_word = true;
-			true
-		} else {
-			!in_word
-		}
-	})
+	let end = run_back(t, ceil_char(t, at), |c| c != Class::Word);
+	let start = run_back(t, end, |c| c == Class::Word);
+	if start == end {
+		return start;
+	}
+	let last = floor_char(t, end - 1);
+	let run = start..run_forward(t, end, |c| c == Class::Word);
+	word_in_run(t, run, last).start
 }
 
 /// Option-right: the end of the word after `at`, skipping the non-word
 /// chars between.
 pub fn word_right<T: Text + ?Sized>(t: &T, at: usize) -> usize {
-	let at = ceil_char(t, at);
-	let mut in_word = false;
-	run_forward(t, at, |c| {
-		if c == Class::Word {
-			in_word = true;
-			true
-		} else {
-			!in_word
-		}
-	})
+	let first = run_forward(t, ceil_char(t, at), |c| c != Class::Word);
+	let end = run_forward(t, first, |c| c == Class::Word);
+	if first == end {
+		return end;
+	}
+	let run = run_back(t, first, |c| c == Class::Word)..end;
+	word_in_run(t, run, first).end
 }
 
 /// Byte offsets where words start in `s`, ascending: word chars after a
-/// non-word char (or at the start), the stops of option-left motion.
+/// non-word char (or at the start), and a dictionary's words among them; the
+/// stops of option-left motion.
 #[must_use]
 pub fn word_starts(s: &str) -> Vec<usize> {
 	let mut out = Vec::new();
-	let mut prev_class = None;
-	let mut prev = None;
-	let mut it = s.char_indices().peekable();
-	while let Some((at, c)) = it.next() {
-		let cls = class(c, prev, it.peek().map(|&(_, n)| n));
-		if cls == Class::Word && prev_class != Some(Class::Word) {
-			out.push(at);
+	let mut at = 0;
+	while at < s.len() {
+		let start = run_forward(s, at, |c| c != Class::Word);
+		let end = run_forward(s, start, |c| c == Class::Word);
+		if start < end {
+			out.push(start);
+			let run = &s[start..end];
+			if run.contains(is_unspaced) {
+				let inner = dictionary_starts(run).into_iter().filter(|&i| i > 0);
+				out.extend(inner.map(|i| start + i));
+			}
 		}
-		prev_class = Some(cls);
-		prev = Some(c);
+		at = end;
 	}
 	out
 }
@@ -426,7 +497,13 @@ pub fn word_at<T: Text + ?Sized>(t: &T, at: usize) -> (usize, usize) {
 			(cls, width, start) = (prev_cls, prev_width, prev);
 		}
 	}
-	(run_back(t, start, |c| c == cls), run_forward(t, start + width, |c| c == cls))
+	let run = run_back(t, start, |c| c == cls)..run_forward(t, start + width, |c| c == cls);
+	if cls == Class::Word {
+		let word = word_in_run(t, run, start);
+		(word.start, word.end)
+	} else {
+		(run.start, run.end)
+	}
 }
 
 /// What a char is to subword motion.

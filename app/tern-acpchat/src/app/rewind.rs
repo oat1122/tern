@@ -18,6 +18,9 @@ impl App {
 				.notice(Tone::Info, stencil_i18n::tr!("app_rewind.stop_the_turn_first").into_owned());
 			return;
 		}
+		if !self.running() {
+			return;
+		}
 		let can_cut = self.launch.agent.launch.supports_message_cut()
 			&& self.agent.can_fork()
 			&& self.agent.caps().is_some_and(|c| c.load_session);

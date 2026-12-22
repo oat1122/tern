@@ -9135,6 +9135,7 @@ dependencies = [
  "stencil-path",
  "stencil-svg",
  "stencil-svg-gfx",
+ "stencil-textbuf",
  "stencil-thread",
  "stencil-xml",
  "thiserror 2.0.21",
@@ -9155,6 +9156,7 @@ version = "0.1.0"
 dependencies = [
  "encoding_rs",
  "memchr",
+ "objc2-core-foundation",
  "regex",
  "smallvec",
  "stencil-i18n",

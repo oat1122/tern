@@ -765,26 +765,27 @@ fn the_hello_names_the_program_and_its_features_while_it_listens_and_across_a_sn
 	let mut s = screen(80, 24, 100, 1 << 20);
 	s.feed(&msg(
 		"q",
-		&json!({"q": "hello", "v": [1], "app": "omp", "features": ["edit", "later", "undo", "send"]}),
+		&json!({"q": "hello", "v": [1], "app": "omp", "features": ["edit", "later", "undo", "send", "interrupt"]}),
 	));
 	s.take_replies();
 	assert_eq!(s.surfaces().app(), None, "no surface open yet");
 	assert_eq!(s.surfaces().features(), ProgramFeatures::default());
 	s.feed(&msg("o", &json!({"id": "s1"})));
 	assert_eq!(s.surfaces().app(), Some("omp"));
-	let both = ProgramFeatures {
+	let listed = ProgramFeatures {
 		edit:       true,
 		undo:       true,
 		send:       true,
+		interrupt:  true,
 		live_audio: false,
 		hibernate:  false,
 	};
-	assert_eq!(s.surfaces().features(), both, "unknown features are ignored");
+	assert_eq!(s.surfaces().features(), listed, "unknown features are ignored");
 	// A window attaching later restores the name and features without
 	// answering them.
 	let mut copy = Screen::restore(&s.save(), Config::default()).expect("restores");
 	assert_eq!(copy.surfaces().app(), Some("omp"));
-	assert_eq!(copy.surfaces().features(), both);
+	assert_eq!(copy.surfaces().features(), listed);
 	assert!(copy.take_replies().is_empty());
 	// The shell's prompt: the program is gone, and so are its name and
 	// features.

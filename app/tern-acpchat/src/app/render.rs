@@ -1,9 +1,9 @@
 //! Rendering the whole view: the transcript, the dock and the overlays.
 
 use stencil_acp::{acp, ext::legacy};
-use tern_sdk::{View, ui};
+use tern_sdk::{View, ui, wire::RevealAt};
 
-use super::{App, DIALOG_ID, INPUT_ID, Ui};
+use super::{App, DIALOG_ID, INPUT_ID, Ui, input::EXIT_ARM};
 use crate::{
 	config::{choices, current_name, select_of},
 	transcript::now_ms,
@@ -171,6 +171,15 @@ impl App {
 		if !modal && let Some(node) = self.draft.completion.node(INPUT_ID) {
 			layer.push(node);
 		}
+		if let Some(text) = &self.screen.hint {
+			layer.push(
+				ui::toast(text.as_str())
+					.key(format!("hint-{}", self.screen.hints))
+					.tone("info")
+					.ttl(u64::try_from(EXIT_ARM.as_millis()).unwrap_or(u64::MAX))
+					.into(),
+			);
+		}
 		let view = View::new().main(main).dock(dock).layer(layer);
 		if let Err(err) = ui.tern.render(ui.sf, view) {
 			tracing::warn!(%err, "rendering the chat failed");
@@ -185,6 +194,16 @@ impl App {
 				tracing::warn!(%err, "moving the caret failed");
 			}
 			ui.focus = focus;
+		}
+		// Focus shows the field, not the error that came up under it.
+		let error = self.overlays.problem(DIALOG_ID);
+		if error != self.screen.error {
+			if let Some(id) = &error
+				&& let Err(err) = ui.tern.reveal(ui.sf, id, RevealAt::Nearest)
+			{
+				tracing::warn!(%err, "revealing a field's error failed");
+			}
+			self.screen.error = error;
 		}
 	}
 }

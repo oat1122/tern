@@ -119,6 +119,9 @@ impl App {
 				}
 			},
 			"sessions" if self.agent.can_list() || self.session.index.is_some() => {
+				if !self.running() {
+					return true;
+				}
 				let current = self.session.id.as_ref().map(|s| s.0.to_string());
 				let picker = Picker::sessions(current.as_deref())
 					.scoped(overlay::Scope::Here)
@@ -132,7 +135,7 @@ impl App {
 				if self.prompts.turn.is_some() {
 					self.cancel_turn(ui);
 				}
-				self.new_session();
+				self.start_over();
 			},
 			"sessions" => {
 				self.transcript.notice(
@@ -173,6 +176,9 @@ impl App {
 			},
 			"agents" => self.open_roster(),
 			"logout" if self.agent.can_logout() => {
+				if !self.running() {
+					return true;
+				}
 				let note = (self.launch.agent.id == CLAUDE).then(|| {
 					stencil_i18n::tr!("app_commands.this_also_signs_you_out_of_the_claude_command_line")
 						.into_owned()
