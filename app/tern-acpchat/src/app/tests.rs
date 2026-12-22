@@ -896,6 +896,7 @@ impl Chat {
 			model:       "Model",
 			effort:      None,
 			mode:        None,
+			team:        false,
 			context:     None,
 			cost:        None,
 			ghost:       "",

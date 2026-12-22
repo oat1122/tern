@@ -1472,6 +1472,13 @@
 			opacity 0.16s var(--ease),
 			scale 0.1s var(--out);
 	}
+	/* ticked Team, a pill as the model's */
+	:scope .sf-row[data-role='omp.composer.bar'] > [data-role='omp.composer.mode'][data-tone] {
+		height: 28px;
+		padding: 0 12px 0 10px;
+		/* controls-lint: allow the composer's pills stay round inside the round composer */
+		border-radius: 14px;
+	}
 	:scope [data-role='omp.composer.thinking'] {
 		margin-right: auto;
 	}

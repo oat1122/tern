@@ -637,7 +637,7 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 			stencil_i18n::tr!("view_dock.team_off_title")
 		})
 		.on_click(msg(Action::Team))
-		.child(ui::icon(if cx.team { "done" } else { "task" }).key("icon"))
+		.child(ui::icon(if cx.team { "done" } else { "team" }).key("icon"))
 		.child(
 			ui::text(stencil_i18n::tr!("view_dock.team").into_owned())
 				.key("name")

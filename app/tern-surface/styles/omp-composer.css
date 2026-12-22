@@ -847,6 +847,9 @@
 		}
 		/* ticked (an ACP chat's Team): a chip, as the model's beside it */
 		&[data-tone] {
+			align-self: center;
+			gap: 6px;
+			height: 24px;
 			padding: 0 8px;
 			border-radius: 8px;
 			background: var(--fill-2);
