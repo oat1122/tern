@@ -94,6 +94,30 @@ pub(super) fn thinking(max_tokens: Option<&str>) -> Option<Value> {
 	}
 }
 
+/// What Claude reads in each session: its questions belong in the sheet the
+/// chat opens for them, where the user picks an answer.
+const ASK_NOTE: &str = "When you need the user to choose or decide something, ask with the \
+                        AskUserQuestion tool: Tern shows its questions as options to click. Don't \
+                        end a reply with a list of questions to answer by typing. Name what each \
+                        option means in the question itself, and ask more than four questions in \
+                        several calls.";
+
+/// `meta` with [`ASK_NOTE`] after what its `systemPrompt` appends to Claude's
+/// own; a prompt that replaces Claude's stays as the user wrote it.
+pub(super) fn with_ask_note(mut meta: acp::Meta) -> acp::Meta {
+	let prompt = meta
+		.entry("systemPrompt".to_owned())
+		.or_insert_with(|| json!({}));
+	if let Value::Object(prompt) = prompt {
+		let append = match prompt.get("append").and_then(Value::as_str) {
+			Some(theirs) => format!("{theirs}\n\n{ASK_NOTE}"),
+			None => ASK_NOTE.to_owned(),
+		};
+		prompt.insert("append".to_owned(), json!(append));
+	}
+	meta
+}
+
 /// `_meta.claudeCode.options.thinking` for a session request.
 pub(super) fn thinking_meta(thinking: Value) -> acp::Meta {
 	let mut meta = acp::Meta::new();
@@ -339,18 +363,19 @@ impl App {
 	}
 
 	/// The `_meta` every session request carries: Claude's thinking shown
-	/// (summarized) unless turned off in Settings, and what the launch
-	/// forwards ([`crate::Forward::meta`]).
+	/// (summarized) unless turned off in Settings, where it asks its
+	/// questions ([`with_ask_note`]), and what the launch forwards
+	/// ([`crate::Forward::meta`]).
 	pub(super) fn session_meta(&self) -> Option<acp::Meta> {
 		let forward = &self.launch.forward.meta;
-		let thinking = (self.launch.agent.id == CLAUDE && self.launch.show_thinking)
+		let claude = self.launch.agent.id == CLAUDE;
+		let thinking = (claude && self.launch.show_thinking)
 			.then(|| thinking(self.agent.max_thinking_tokens().as_deref()))
 			.flatten()
 			.map(thinking_meta);
-		match thinking {
-			Some(thinking) => Some(merge_meta(Some(thinking), forward.clone())),
-			None => (!forward.is_empty()).then(|| forward.clone()),
-		}
+		let meta = merge_meta(thinking, forward.clone());
+		let meta = if claude { with_ask_note(meta) } else { meta };
+		(!meta.is_empty()).then_some(meta)
 	}
 
 	/// The agent couldn't start: an exit card with Restart.

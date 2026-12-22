@@ -44,7 +44,10 @@ pub fn team_mode() -> ContentBlock {
 		 The user approves your plan before anyone starts. If a team is already at work, go on with \
 		 it (`tern team` shows it). If the message is from the team itself (a teammate, a review, \
 		 the end of the work), do only what it says. For a question or a small change just answer \
-		 or do it, without a team. If the command fails, tell the user why.",
+		 or do it, without a team.\n\nThe user ticked Team to watch the agents work and to approve \
+		 their plan: don't put your own subagents or workflows in the team's place, which they \
+		 can't see. If you don't start a team for work that splits, or the command fails, tell the \
+		 user so and why in your next reply, before you go on.",
 	)
 }
 
