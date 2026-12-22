@@ -10267,6 +10267,18 @@ vi = "Mô hình: {model} · nhấp để chuyển"
 zh-Hans = "模型：{model} · 点击切换"
 zh-Hant = "模型：{model} · 點選切換"
 
+[view_dock.team]
+en = "Team"
+th = "ทีม"
+
+[view_dock.team_off_title]
+en = "Team: let this agent start and lead other agents"
+th = "ทีม: ให้ agent ตัวนี้สร้างและคุม agent ตัวอื่นได้เอง"
+
+[view_dock.team_on_title]
+en = "Team is on: this agent may start and lead others; you approve its plan first"
+th = "เปิดทีมอยู่: agent ตัวนี้สร้างและคุมตัวอื่นได้เอง คุณอนุมัติแผนก่อนเริ่ม"
+
 [view_dock.thinking_title]
 en = "Thinking: {effort} · click to cycle  ⇧⇥"
 ar = "التفكير: {effort} · انقر للانتقال إلى المستوى التالي  ⇧⇥"

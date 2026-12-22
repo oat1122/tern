@@ -396,6 +396,10 @@ impl App {
 				),
 			);
 		}
+		if self.prompts.team && !built.blocks.is_empty() && !text.trim_start().starts_with('/') {
+			// Last: an agent reads its own commands off the first block.
+			built.blocks.push(prompt::team_mode());
+		}
 		preview_images(&mut built, &mut |bytes, mime| {
 			ui.tern
 				.blob(bytes, Some(mime))

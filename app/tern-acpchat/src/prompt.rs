@@ -25,6 +25,45 @@ use crate::{
 const EMBED_MAX: u64 = 256 * 1024;
 const AUDIO_MAX: u64 = 8 * 1024 * 1024;
 
+/// What opens and closes [`team_mode`]'s text, so a replayed chat can leave it
+/// out ([`without_team_mode`]).
+const TEAM_OPEN: &str = "<tern-team-mode>";
+const TEAM_CLOSE: &str = "</tern-team-mode>";
+
+/// What the agent reads with a prompt sent while the composer's Team is
+/// ticked: that it may start and lead a team, and how.
+pub fn team_mode() -> ContentBlock {
+	let text = format!(
+		"{TEAM_OPEN}\nThe user ticked Team in Tern for this message: you may start other agents and \
+		 lead them, without being asked in words. If the message asks for work that splits into \
+		 parts, don't do it yourself; run in your shell:\n\n  tern team start \"the goal, with all \
+		 a teammate needs to know\"\n\nTern opens a builder and a reviewer beside you and the \
+		 command answers with how to lead them. `--with \"claude,codex\"` picks the builders \
+		 yourself (one to three) and `--reviewer claude` the reviewer; an unknown name lists the \
+		 installed agents. The user approves your plan before anyone starts. If a team is already \
+		 at work, go on with it (`tern team` shows it). If the message is from the team itself (a \
+		 teammate, a review, the end of the work), do only what it says. For a question or a small \
+		 change just answer or do it, without a team. If the command fails, tell the user \
+		 why.\n{TEAM_CLOSE}"
+	);
+	ContentBlock::Text(
+		TextContent::new(text)
+			.annotations(acp::Annotations::new().audience(vec![acp::Role::Assistant])),
+	)
+}
+
+/// `text` of a replayed prompt without [`team_mode`]'s, which some agents
+/// replay as the user's own words.
+pub fn without_team_mode(mut text: String) -> String {
+	while let Some(from) = text.find(TEAM_OPEN)
+		&& let Some(len) = text[from..].find(TEAM_CLOSE)
+	{
+		text.replace_range(from..from + len + TEAM_CLOSE.len(), "");
+		text.truncate(text.trim_end().len());
+	}
+	text
+}
+
 /// A prompt's blocks and the attachments shown in the transcript.
 #[derive(Clone, Debug)]
 pub struct Prompt {

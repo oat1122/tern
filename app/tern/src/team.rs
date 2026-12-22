@@ -144,6 +144,16 @@ pub struct Member {
 /// What an agent does to its team.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Act {
+	/// Starts a team the asking agent leads
+	/// ([`crate::session::Session::lead_team`]).
+	Start {
+		/// What the user asked for.
+		goal:     String,
+		/// The agents that build, by name or id; none: Tern picks one.
+		with:     Vec<String>,
+		/// The agent that reviews; `None`: Tern picks it.
+		reviewer: Option<String>,
+	},
 	/// Proposes a task (the lead).
 	Add {
 		/// The builder that does it.
@@ -272,6 +282,15 @@ impl Team {
 		Ok(team)
 	}
 
+	/// The lead hears the goal now, as the answer to what it asked, instead of
+	/// between turns.
+	pub fn brief_lead(&mut self) {
+		let lead = self.with_role(Role::Lead);
+		let member = &mut self.members[lead];
+		member.reply = member.queue.pop_front().unwrap_or_default();
+		member.busy = true;
+	}
+
 	/// The member running in block `pane`.
 	pub fn member_of(&self, pane: u64) -> Option<usize> {
 		self.members.iter().position(|m| m.pane == pane)
@@ -315,6 +334,7 @@ impl Team {
 			return Err(format!("say in 1 to {MAX_TEXT} bytes what you did, checked or need"));
 		}
 		match act {
+			Act::Start { .. } => Err(String::from("a team is still at work; `tern team` shows it")),
 			Act::Add { to, files, text } => {
 				if role != Role::Lead {
 					return Err(String::from("only the lead adds tasks; send it a message instead"));

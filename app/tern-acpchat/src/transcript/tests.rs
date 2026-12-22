@@ -358,6 +358,22 @@ fn replayed_user_chunks_rebuild_user_entries() {
 	assert!(t.get(3).is_none());
 }
 
+#[test]
+fn a_replayed_prompt_leaves_out_what_team_mode_told_the_agent() {
+	let acp::ContentBlock::Text(told) = crate::prompt::team_mode() else {
+		panic!("text");
+	};
+	let user = |text: &str| json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}});
+	let mut joined = Transcript::new();
+	apply(&mut joined, user(&format!("fix the bug\n{}", told.text)), 0);
+	assert_eq!(joined.user_text(0), Some("fix the bug"));
+	let mut apart = Transcript::new();
+	apply(&mut apart, user("fix the bug"), 0);
+	apply(&mut apart, user(&told.text), 0);
+	assert_eq!(apart.user_text(0), Some("fix the bug"));
+	assert!(apart.get(1).is_none());
+}
+
 /// A Claude `tool_call` of tool `name` (`_meta.claudeCode.toolName`, the
 /// top-level `name`) with `fields` merged in.
 fn claude(id: &str, name: &str, fields: Value) -> Value {

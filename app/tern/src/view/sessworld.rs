@@ -183,13 +183,20 @@ impl Sess {
 				};
 			},
 			Self::TeamAct(agent, act) => {
+				use crate::team::{Act, Team};
 				let act = serde_json::from_str(act)
 					.map_err(|error| CommandError::Failed(error.to_string()))?;
 				let pane = resolve_spec(&app.session, agent)
 					.ok_or_else(|| CommandError::Failed(tr!("daemon.cli.team_outside").into_owned()))?;
-				app.session
-					.team_act(pane, act)
-					.map_err(CommandError::Failed)?;
+				match act {
+					Act::Start { goal, with, reviewer }
+						if !app.session.team.as_ref().is_some_and(Team::live) =>
+					{
+						super::team::start_led(app, pane, goal, &with, reviewer.as_deref())
+					},
+					act => app.session.team_act(pane, act),
+				}
+				.map_err(CommandError::Failed)?;
 				app.render();
 				app.poll();
 				return Ok(Settle::NONE);

@@ -2,7 +2,7 @@
 //! the running-subagents pill, the steering and queued prompts, the working
 //! row while a turn runs, and the composer (`omp.editor`) with its
 //! context meter, attachment chips, the model chip (the thought level's
-//! ring folded in) and mode chip, the session cost, and Send / Stop.
+//! ring folded in), mode chip and Team tick, the session cost, and Send / Stop.
 //! Roles match omp's so
 //! Tern's composer styles apply.
 
@@ -65,6 +65,8 @@ pub enum Action {
 	Effort,
 	/// Open the mode picker.
 	Mode,
+	/// Tick or untick Team.
+	Team,
 	/// Open the agent's session settings.
 	Config,
 	/// Pull the last queued prompt back into the composer.
@@ -130,6 +132,8 @@ pub struct Dock<'a> {
 	pub effort:      Option<&'a str>,
 	/// The mode's name, when there are two or more.
 	pub mode:        Option<&'a str>,
+	/// Team is ticked: the agent may start and lead a team.
+	pub team:        bool,
 	/// Context tokens used and the window, when known.
 	pub context:     Option<(u64, u64)>,
 	/// What the session cost so far, in its currency.
@@ -622,6 +626,27 @@ fn bar(cx: &Dock<'_>) -> Node<Msg> {
 				.child(ui::icon("gear").key("icon")),
 		);
 	}
+	let mut team = ui::row()
+		.align("center")
+		.gap("xs")
+		.key("team")
+		.role("omp.composer.mode")
+		.title(if cx.team {
+			stencil_i18n::tr!("view_dock.team_on_title")
+		} else {
+			stencil_i18n::tr!("view_dock.team_off_title")
+		})
+		.on_click(msg(Action::Team))
+		.child(ui::icon(if cx.team { "done" } else { "task" }).key("icon"))
+		.child(
+			ui::text(stencil_i18n::tr!("view_dock.team").into_owned())
+				.key("name")
+				.wrap("none"),
+		);
+	if cx.team {
+		team = team.tone("accent");
+	}
+	bar = bar.child(team);
 	let mut extras = ui::status()
 		.grow(1.0)
 		.key("extras")
@@ -842,6 +867,7 @@ mod tests {
 			model: "Model",
 			effort: None,
 			mode: None,
+			team: false,
 			context: None,
 			cost: None,
 			ghost: "",

@@ -845,6 +845,13 @@
 		&:hover {
 			color: var(--t1);
 		}
+		/* ticked (an ACP chat's Team): a chip, as the model's beside it */
+		&[data-tone] {
+			padding: 0 8px;
+			border-radius: 8px;
+			background: var(--fill-2);
+			color: var(--t1);
+		}
 	}
 	/* short of room, items go whole (bar.rs): the folder, tok/s, the effort chip
 	   (its glyph then leads the model chip), the usage. `.sf-measure` is the

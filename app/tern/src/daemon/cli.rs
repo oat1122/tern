@@ -74,7 +74,7 @@ pub(crate) const COMMANDS: [&str; 36] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 59] = [
+pub(crate) const SYNTAX: [(&str, &str); 60] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -105,6 +105,7 @@ pub(crate) const SYNTAX: [(&str, &str); 59] = [
 	("agents", "tern agents transcript AGENT [--last N] [--json]"),
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
 	("team", "tern team                                 "),
+	("team", "tern team start [--with AGENT,...] [--reviewer AGENT] GOAL|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
 	("team", "tern team done|block TASK TEXT|-"),
@@ -172,6 +173,7 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	Some("daemon.cli.team_summary"),
+	None,
 	None,
 	Some("daemon.cli.team_ready_summary"),
 	None,
@@ -297,7 +299,7 @@ fn usage(name: &str) -> String {
 }
 
 /// Flags that take a value.
-const VALUED: [&str; 18] = [
+const VALUED: [&str; 20] = [
 	"--window",
 	"--cwd",
 	"--until",
@@ -316,6 +318,8 @@ const VALUED: [&str; 18] = [
 	"--out",
 	"--to",
 	"--files",
+	"--with",
+	"--reviewer",
 ];
 /// The flags of a block's launch.
 const LAUNCH: [&str; 3] = ["--cwd", "--keep-open", "--end-on-success"];
@@ -327,6 +331,7 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 	use crate::team::Act;
 	let wrong = || Fail::Usage(stencil_i18n::tr!("daemon.cli.team_wrong_call").into_owned());
 	args.allow(match words {
+		["start", ..] => &["--with", "--reviewer"],
 		["add", ..] => &["--to", "--files"],
 		_ => &[],
 	})?;
@@ -345,6 +350,18 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 	};
 	let act = match words {
 		[] => None,
+		["start", rest @ ..] => Some(Act::Start {
+			goal:     text(rest)?,
+			with:     args
+				.value("--with")
+				.unwrap_or_default()
+				.split(',')
+				.map(str::trim)
+				.filter(|name| !name.is_empty())
+				.map(str::to_owned)
+				.collect(),
+			reviewer: args.value("--reviewer").map(str::to_owned),
+		}),
 		["add", rest @ ..] => Some(Act::Add {
 			to:    args.value("--to").ok_or_else(wrong)?.to_owned(),
 			files: args

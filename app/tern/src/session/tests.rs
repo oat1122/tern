@@ -453,6 +453,37 @@ fn replace_placement_takes_an_idle_lone_shells_place_and_splits_otherwise() {
 }
 
 #[test]
+fn an_agent_leads_the_team_it_starts_and_the_keyboard_stays() {
+	use crate::team::{Act, Role};
+	let mut s = session();
+	let shell = s.focus_id().expect("a shell");
+	let crew = || {
+		vec![
+			(String::from("Builder"), Role::Builder, String::from("tern acp codex")),
+			(String::from("Reviewer"), Role::Reviewer, String::from("tern acp claude")),
+		]
+	};
+	assert!(s.lead_team(shell, "ship it".into(), crew()).is_err(), "a shell can't lead");
+	assert!(s.team.is_none());
+
+	let lead = s.new_agent("/tmp".into(), "tern acp claude".into(), Some(AgentPlacement::NewTab));
+	s.focus(shell);
+	s.lead_team(lead, "ship it".into(), crew())
+		.expect("the agent leads");
+	assert_eq!(s.focus_id(), Some(shell));
+	let team = s.team.as_mut().expect("a team");
+	assert_eq!(team.members[0].pane, lead);
+	assert!(team.members[0].reply.contains("ship it"), "it reads its brief at once");
+	assert_eq!(team.next_prompt(0), None, "and doesn't hear it again");
+	let beside: Vec<u64> = team.members[1..].iter().map(|m| m.pane).collect();
+	let tab = s.tab_of(lead).expect("its tab");
+	assert!(beside.iter().all(|&pane| s.tab_of(pane) == Some(tab)));
+	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
+	s.team_act(lead, add).expect("the lead plans");
+	assert!(s.lead_team(lead, "another".into(), crew()).is_err(), "one team at a time");
+}
+
+#[test]
 fn an_agent_takes_a_fresh_shells_place_in_a_split_until_the_shell_is_used() {
 	const PROMPT: &str = "\x1b]133;A\x07$ \x1b]133;B\x07";
 	let mut s = session();

@@ -264,7 +264,8 @@ fn watch_memory() -> DispatchRetained<DispatchSource> {
 			broadcast(&Event::Power(PowerEvent::LowMemory));
 		});
 	}
-	let mask = Pressure::DISPATCH_MEMORYPRESSURE_WARN.0 | Pressure::DISPATCH_MEMORYPRESSURE_CRITICAL.0;
+	let mask =
+		Pressure::DISPATCH_MEMORYPRESSURE_WARN.0 | Pressure::DISPATCH_MEMORYPRESSURE_CRITICAL.0;
 	// SAFETY: the type is libdispatch's own constant, which takes no handle
 	// and a mask of these flags.
 	let source = unsafe {

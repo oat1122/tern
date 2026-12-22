@@ -143,7 +143,12 @@ goal, each in a block of its own. The agents work through one task list with
 `tern team`, run from their own shells; you read it from any block with a bare
 `tern team`.
 
+An agent can start a team too, and leads it: tick **Team** in an ACP chat's
+composer and it knows it may. Tern opens the builders and the reviewer beside
+it; without `--with` and `--reviewer` it picks them from the installed agents.
+
 ```text
+tern team start --with claude,codex "GOAL"             start a team and lead it
 tern team                                              the members and tasks
 tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
 tern team ready                                        hand the plan to you (lead)

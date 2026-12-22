@@ -435,6 +435,7 @@ impl App {
 			dock::Action::Model => self.open_model(),
 			dock::Action::Effort => self.cycle_effort(),
 			dock::Action::Mode => self.open_mode(),
+			dock::Action::Team => self.prompts.team = !self.prompts.team,
 			dock::Action::Config => {
 				self.local(ui, "config", "");
 			},

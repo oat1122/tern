@@ -158,6 +158,7 @@ impl App {
 				model,
 				effort,
 				mode,
+				team: self.prompts.team,
 				context: usage.map(|u| (u.used, u.size)),
 				cost: usage.and_then(|u| u.cost.as_ref()),
 				ghost: &ghost,

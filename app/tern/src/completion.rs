@@ -433,6 +433,13 @@ const COMMANDS: &[Cmd] = &[
 		verbs: &[
 			Cmd {
 				flags: &[
+					valued("--with", "the agents that build, joined by commas", Arg::Text),
+					valued("--reviewer", "the agent that reviews", Arg::Text),
+				],
+				..cmd("start", "start a team this block's agent leads")
+			},
+			Cmd {
+				flags: &[
 					valued("--to", "the builder's name", Arg::Text),
 					valued("--files", "what it may change, joined by commas", Arg::Text),
 				],

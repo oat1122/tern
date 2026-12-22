@@ -21,7 +21,8 @@ use stencil_ui::{Document, NodeId, Sheet, Tag, placement::Side, sheet, ui};
 use tern_icons::Icon;
 
 use super::{
-	Tern, agent_tiles,
+	Tern,
+	agent_tiles::{self, Offer},
 	reactive::{self, Change, Phase, Reaction},
 };
 use crate::{
@@ -164,6 +165,100 @@ fn clear(ui: &mut Document, root: NodeId) {
 	}
 }
 
+/// Who leads and reviews by default, the first one installed.
+const THINKERS: [&str; 3] = ["claude", "omp", "codex"];
+/// Who builds by default.
+const MAKERS: [&str; 3] = ["codex", "claude", "omp"];
+
+/// The command of the first of `ids` offered, else of the first offer.
+fn pick(offers: &[Offer], ids: &[&str]) -> String {
+	ids.iter()
+		.find_map(|id| offers.iter().find(|o| o.id == *id))
+		.unwrap_or(&offers[0])
+		.command
+		.clone()
+}
+
+/// The members with a name each, one word as the agents type them in
+/// `tern team send`.
+fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
+	let builders = chosen.iter().filter(|m| m.0 == Role::Builder).count();
+	let mut nth = 0;
+	chosen
+		.into_iter()
+		.map(|(role, command)| {
+			let name = match role {
+				Role::Lead => String::from("Lead"),
+				Role::Reviewer => String::from("Reviewer"),
+				Role::Builder if builders == 1 => String::from("Builder"),
+				Role::Builder => {
+					nth += 1;
+					format!("Builder{nth}")
+				},
+			};
+			(name, role, command)
+		})
+		.collect()
+}
+
+/// The builders and the reviewer an agent asks for, of the agents `offers`
+/// holds; it names them by name or id, or leaves the choice to Tern.
+///
+/// # Errors
+/// An agent not offered; the error lists those that are, for the agent.
+fn crew(
+	offers: &[Offer],
+	with: &[String],
+	reviewer: Option<&str>,
+) -> Result<Vec<(String, Role, String)>, String> {
+	if offers.is_empty() {
+		return Err(String::from("no agent is installed; the user adds one in Settings › Agents"));
+	}
+	let find = |name: &str| {
+		offers
+			.iter()
+			.find(|o| o.id.eq_ignore_ascii_case(name) || o.name.eq_ignore_ascii_case(name))
+			.map(|o| o.command.clone())
+			.ok_or_else(|| {
+				let known: Vec<&str> = offers.iter().map(|o| o.id.as_str()).collect();
+				format!("there is no agent {name}; installed: {}", known.join(", "))
+			})
+	};
+	let mut chosen = Vec::new();
+	for name in with {
+		chosen.push((Role::Builder, find(name)?));
+	}
+	if chosen.is_empty() {
+		chosen.push((Role::Builder, pick(offers, &MAKERS)));
+	}
+	let reviewer = match reviewer {
+		Some(name) => find(name)?,
+		None => pick(offers, &THINKERS),
+	};
+	chosen.push((Role::Reviewer, reviewer));
+	Ok(named(chosen))
+}
+
+/// Starts a team led by the agent in block `lead`, as it asked
+/// ([`crate::team::Act::Start`]).
+///
+/// # Errors
+/// What keeps the team from starting, worded for the agent.
+pub(super) fn start_led(
+	app: &mut Tern,
+	lead: u64,
+	goal: String,
+	with: &[String],
+	reviewer: Option<&str>,
+) -> Result<(), String> {
+	if !crate::session::hosts::on_this_machine(app.session.current_host()) {
+		return Err(String::from("a team works on this computer only, not on a remote host"));
+	}
+	let others = crew(&agent_tiles::offers(&app.session.agents), with, reviewer)?;
+	app.session.lead_team(lead, goal, others)?;
+	Ok(())
+}
+
 /// Fills the panel with the start form.
 fn form(app: &mut Tern) {
 	let Some(root) = app.desktop.team.popover.as_ref().map(|p| p.root) else {
@@ -196,19 +291,11 @@ fn form(app: &mut Tern) {
 		.component_state::<TextArea>(area)
 		.expect("mounted TextArea")
 		.area();
-	// Claude leads and reviews, Codex builds, where they are installed.
-	let pick = |ids: &[&str]| {
-		ids.iter()
-			.find_map(|id| offers.iter().find(|o| o.id == *id))
-			.unwrap_or(&offers[0])
-			.command
-			.clone()
-	};
 	let rows = [
-		(Role::Lead, tr!("stage.team.lead"), Some(pick(&["claude", "omp", "codex"]))),
-		(Role::Builder, tr!("stage.team.builder"), Some(pick(&["codex", "claude", "omp"]))),
+		(Role::Lead, tr!("stage.team.lead"), Some(pick(&offers, &THINKERS))),
+		(Role::Builder, tr!("stage.team.builder"), Some(pick(&offers, &MAKERS))),
 		(Role::Builder, tr!("stage.team.second_builder"), None),
-		(Role::Reviewer, tr!("stage.team.reviewer"), Some(pick(&["claude", "omp", "codex"]))),
+		(Role::Reviewer, tr!("stage.team.reviewer"), Some(pick(&offers, &THINKERS))),
 	];
 	let mut members = Vec::new();
 	for (role, label, chosen) in rows {
@@ -268,24 +355,7 @@ fn start(app: &mut Tern) {
 		.filter_map(|(role, select)| Some((*role, select.value(&app.ui)?)))
 		.filter(|(_, command)| !command.is_empty())
 		.collect();
-	let builders = chosen.iter().filter(|m| m.0 == Role::Builder).count();
-	let mut nth = 0;
-	// One word each, as the agents type them in `tern team send`.
-	let members = chosen
-		.into_iter()
-		.map(|(role, command)| {
-			let name = match role {
-				Role::Lead => String::from("Lead"),
-				Role::Reviewer => String::from("Reviewer"),
-				Role::Builder if builders == 1 => String::from("Builder"),
-				Role::Builder => {
-					nth += 1;
-					format!("Builder{nth}")
-				},
-			};
-			(name, role, command)
-		})
-		.collect();
+	let members = named(chosen);
 	let dir = app.session.start_dir();
 	close(app);
 	if let Err(error) = app.session.start_team(goal, dir, members) {
@@ -562,6 +632,39 @@ fn sync(app: &mut Tern) {
 mod tests {
 	use super::*;
 	use crate::team::Act;
+
+	#[test]
+	fn an_agent_picks_its_crew_by_name_or_leaves_it_to_tern() {
+		let offer = |id: &str, name: &str| Offer {
+			id:      id.into(),
+			name:    name.into(),
+			icon:    Icon::Users,
+			command: format!("tern acp {id}"),
+		};
+		let offers = [offer("claude", "Claude Code"), offer("codex", "Codex")];
+		let crew = |with: &[&str], reviewer| {
+			let with: Vec<String> = with.iter().map(|&w| w.to_owned()).collect();
+			super::crew(&offers, &with, reviewer)
+		};
+		let member = |name: &str, role, id: &str| (name.to_owned(), role, format!("tern acp {id}"));
+		assert_eq!(
+			crew(&[], None),
+			Ok(vec![
+				member("Builder", Role::Builder, "codex"),
+				member("Reviewer", Role::Reviewer, "claude"),
+			])
+		);
+		assert_eq!(
+			crew(&["claude code", "CODEX"], Some("codex")),
+			Ok(vec![
+				member("Builder1", Role::Builder, "claude"),
+				member("Builder2", Role::Builder, "codex"),
+				member("Reviewer", Role::Reviewer, "codex"),
+			])
+		);
+		let error = crew(&["gemini"], None).expect_err("not installed");
+		assert!(error.contains("claude, codex"), "names what it can pick: {error}");
+	}
 
 	#[test]
 	fn the_path_marks_whose_turn_it_is() {

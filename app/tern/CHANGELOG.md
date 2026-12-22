@@ -24,7 +24,7 @@ versions (`src/changelog.rs`).
 ### Added
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
-- **Agent team**: agents plan, build and review one goal together, writing to each other; you approve the plan first (the Agent team button in the tab bar)
+- **Agent team**: agents plan, build and review one goal together, writing to each other; you approve the plan first (the Agent team button in the tab bar, or tick Team in an ACP chat's composer and its agent starts and leads one)
 - **Focus follows mouse**: point at a pane to focus it, no click needed (Settings › General › Focus follows mouse)
 - **Rendered Markdown diffs**: the eye button in a Markdown file's diff shows it rendered, with the changes marked or both versions side by side
 - **Agents from a shell**: `tern agents` lists your agents with their state and model, prints a conversation (`transcript`) or waits until one is idle (`wait`)

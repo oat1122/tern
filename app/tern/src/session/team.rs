@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::Session;
+use super::{Pane, Session};
 use crate::{
 	plugins::{cx::agents::state, ops::agents::exited},
 	settings::AgentPlacement,
@@ -51,6 +51,55 @@ impl Session {
 		self.team = Some(Team::new(goal, dir, named(&panes))?);
 		if let Some(&lead) = panes.first() {
 			self.focus(lead);
+		}
+		Ok(())
+	}
+
+	/// Starts a team on `goal` led by the agent already running in block
+	/// `lead`, each of `others` in a block beside it, in the lead's folder.
+	/// The keyboard stays where it is. The lead reads its brief as the reply.
+	///
+	/// # Errors
+	/// A block without an agent, a team still at work, or one [`Team::new`]
+	/// refuses.
+	pub fn lead_team(
+		&mut self,
+		lead: u64,
+		goal: String,
+		others: Vec<(String, Role, String)>,
+	) -> Result<(), &'static str> {
+		if !self.pane(lead).is_some_and(Pane::is_agent) {
+			return Err("only an agent running in a block can lead a team");
+		}
+		if self.team.as_ref().is_some_and(Team::live) {
+			return Err("a team is still at work; `tern team` shows it");
+		}
+		let whole = |panes: &[u64]| {
+			std::iter::once((lead, String::from("Lead"), Role::Lead))
+				.chain(
+					others
+						.iter()
+						.zip(panes)
+						.map(|((name, role, _), &pane)| (pane, name.clone(), *role)),
+				)
+				.collect::<Vec<_>>()
+		};
+		// Refused before any block opens.
+		Team::new(goal.clone(), PathBuf::new(), whole(&vec![0; others.len()]))?;
+		let before = self.focus_id();
+		self.focus(lead);
+		let dir = self.start_dir();
+		let panes: Vec<u64> = others
+			.iter()
+			.map(|(_, _, command)| {
+				self.new_agent(dir.clone(), command.clone(), Some(AgentPlacement::Split))
+			})
+			.collect();
+		let mut team = Team::new(goal, dir, whole(&panes))?;
+		team.brief_lead();
+		self.team = Some(team);
+		if let Some(before) = before {
+			self.focus(before);
 		}
 		Ok(())
 	}

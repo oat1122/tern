@@ -368,6 +368,9 @@ struct Prompts {
 	/// The `_session/steering` sent into the running turn, not answered yet.
 	/// One at a time: while it is out everything else queues behind it.
 	steering: Option<Steer>,
+	/// The composer's Team is ticked: each prompt tells the agent it may
+	/// start and lead a team ([`crate::prompt::team_mode`]).
+	team:     bool,
 }
 
 /// The program status (OSC 7501): what was last reported and what it
