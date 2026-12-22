@@ -337,6 +337,18 @@ impl App {
 		self.local(ui, name, arg.trim())
 	}
 
+	/// Whether `text` starts with a slash command rather than a path, as a
+	/// dropped file types it. A command's name may have a `/` too, so the
+	/// agent's own come first.
+	fn names_command(&self, text: &str) -> bool {
+		let Some(rest) = text.trim_start().strip_prefix('/') else {
+			return false;
+		};
+		let name = rest.split(char::is_whitespace).next().unwrap_or_default();
+		let known = &self.transcript.session.commands;
+		!name.contains('/') || known.iter().any(|c| c.name == name)
+	}
+
 	/// The state routing submissions and draining the queue.
 	fn gate(&self) -> Gate {
 		Gate {
@@ -396,7 +408,7 @@ impl App {
 				),
 			);
 		}
-		if !built.blocks.is_empty() && !text.trim_start().starts_with('/') {
+		if !built.blocks.is_empty() && !self.names_command(text) {
 			// Last: an agent reads its own commands off the first block.
 			if self.prompts.team {
 				built.blocks.push(prompt::team_mode());

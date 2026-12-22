@@ -15,7 +15,7 @@ use stencil_acp::{
 use tern_sdk::ui::Node;
 
 use super::{
-	agent::{client_caps, thinking, thinking_meta},
+	agent::{client_caps, thinking, thinking_meta, with_ask_note},
 	answers::advertised_name,
 	commands::{log_name, log_text, next_mode, next_value},
 	events::{owner, turn_is_ours},
@@ -974,6 +974,36 @@ fn antigravity_turns_take_a_second_prompt_and_end_with_its_answer() {
 }
 
 #[test]
+fn ticked_modes_go_with_every_prompt_but_the_agents_commands() {
+	let mut chat = Chat::agy();
+	chat.app.prompts.team = true;
+	chat.app.prompts.colab = Some(true);
+	chat.app.transcript.session.commands = vec![acp::AvailableCommand::new("apps/web:deploy", "")];
+	let prompts = [
+		("fix it", true),
+		// A dropped screenshot types its path ahead of the words.
+		("/var/folders/n6/T/Screenshot\\ 1.png\n\nfix it", true),
+		("/compact", false),
+		("/seo:audit a/b", false),
+		("/apps/web:deploy now", false),
+	];
+	for (text, _) in prompts {
+		chat.submit(text, Delivery::Interrupt);
+	}
+	let told: Vec<bool> = chat
+		.wire(prompts.len())
+		.iter()
+		.map(|m| {
+			let sent = m["params"]["prompt"].to_string();
+			let modes = ["<tern-team-mode>", "<tern-colab-mode>"].map(|tag| sent.contains(tag));
+			assert_eq!(modes[0], modes[1], "{sent}");
+			modes[0]
+		})
+		.collect();
+	assert_eq!(told, prompts.map(|(_, told)| told));
+}
+
+#[test]
 fn a_steer_refused_for_a_sign_in_keeps_the_reply_and_asks_once_the_turn_settles() {
 	let auth = || Err(RpcError::new(RpcError::AUTH_REQUIRED, "Authentication required"));
 	let end_turn = || Ok(json!({"stopReason": "end_turn"}));
@@ -1139,6 +1169,25 @@ fn claudes_thinking_follows_max_thinking_tokens() {
 		both["claudeCode"],
 		json!({"options": {"thinking": adaptive, "extraArgs": {"bare": null}}})
 	);
+}
+
+#[test]
+fn claude_is_told_to_ask_in_a_sheet_beside_the_users_own_system_prompt() {
+	let told = |prompt: Value| {
+		let mut meta = acp::Meta::new();
+		meta.insert("systemPrompt".to_owned(), prompt);
+		with_ask_note(meta)
+			.remove("systemPrompt")
+			.expect("a prompt")
+	};
+	let note = with_ask_note(acp::Meta::new())["systemPrompt"]["append"].clone();
+	let note = note.as_str().expect("a note");
+	assert!(note.contains("AskUserQuestion"));
+	assert_eq!(
+		told(json!({"append": "Be terse.", "excludeDynamicSections": true})),
+		json!({"append": format!("Be terse.\n\n{note}"), "excludeDynamicSections": true})
+	);
+	assert_eq!(told(json!("You review.")), json!("You review."), "a replaced prompt stays");
 }
 
 #[test]

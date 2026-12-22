@@ -1,10 +1,10 @@
 //! Completions for the composer (← Hermes `completion.tsx`): `/` at the
-//! start of the draft lists local and agent commands; an `@token` lists the
-//! working directory's files. A caret-anchored list (`omp.autocomplete`):
-//! ↑/↓ move, Tab accepts, Enter accepts a row that changes the token (else
-//! the draft is sent), Esc closes. Once the draft reads `/command ` and the
-//! agent's command takes input, its `input.hint` shows as ghost text until
-//! an argument is typed.
+//! start of the draft lists local and agent commands, a `/name` further on the
+//! agent's (its skills); an `@token` lists the working directory's files. A
+//! caret-anchored list (`omp.autocomplete`): ↑/↓ move, Tab accepts, Enter
+//! accepts a row that changes the token (else the draft is sent), Esc closes.
+//! Once the draft reads `/command ` and the agent's command takes input, its
+//! `input.hint` shows as ghost text until an argument is typed.
 
 use std::path::Path;
 
@@ -98,8 +98,9 @@ impl Completion {
 
 	/// Looks again when the text before `composer`'s caret changed:
 	/// `commands` (`(name, description)`) for a leading `/`, the files of
-	/// `cwd` for an `@token`. `agent` is the agent's command list: a draft
-	/// reading `/name ` for one with `input.hint` ghosts the hint.
+	/// `cwd` for an `@token`. `agent` is the agent's command list: a `/name`
+	/// after other text lists it, as only the agent reads that one, and a
+	/// draft reading `/name ` for one with `input.hint` ghosts the hint.
 	pub fn update(
 		&mut self,
 		composer: &Composer,
@@ -116,13 +117,22 @@ impl Completion {
 		self.rows.clear();
 		self.selected = 0;
 		self.hint = input_hint(before, agent);
-		if before.contains('\n') {
-			return;
-		}
-		if let Some(found) = trigger::find(before, before.len(), "/", Start::Line, None)
-			&& found.range.start == 0
-		{
+		let theirs: Vec<(String, String)>;
+		if let Some(found) = trigger::find(before, before.len(), "/", Start::Token, None) {
 			let mut query = found.query;
+			let start = found.range.start;
+			let commands = if start == 0 {
+				commands
+			} else if query.is_empty() {
+				// A slash between words.
+				return;
+			} else {
+				theirs = agent
+					.iter()
+					.map(|c| (c.name.clone(), c.description.clone()))
+					.collect();
+				&theirs
+			};
 			let canonical;
 			if let Some(skill) = query.strip_prefix("ck-")
 				&& !commands.iter().any(|(name, _)| name.starts_with(query))
@@ -146,7 +156,7 @@ impl Completion {
 					icon:   "slash",
 				})
 				.collect();
-			self.from = 0;
+			self.from = start;
 			query.clone_into(&mut self.query);
 		} else {
 			let Some(found) = trigger::find(before, before.len(), "@", Start::Token, None) else {
@@ -188,7 +198,7 @@ impl Completion {
 
 	/// Agents may advertise commands after the user has already typed `/`.
 	pub fn commands_changed(&mut self) {
-		if self.asked.as_deref().is_some_and(|s| s.starts_with('/')) {
+		if self.asked.as_deref().is_some_and(|s| s.contains('/')) {
 			self.asked = None;
 		}
 	}
@@ -382,6 +392,26 @@ mod tests {
 		completion.commands_changed();
 		completion.update(&composer, &commands, &[], &mut Files::default(), Path::new("/"));
 		assert_eq!(completion.rows.first().map(|r| r.label.as_str()), Some("ck:cook"));
+	}
+
+	#[test]
+	fn a_skill_is_offered_after_a_dropped_path_and_other_text() {
+		let offered = |text: &str| {
+			let mut completion = Completion::default();
+			let mut composer = composer(text);
+			let own = [("model".to_owned(), String::new())];
+			completion.update(&composer, &own, &agent(), &mut Files::default(), Path::new("/"));
+			completion
+				.key_press(&Key::named("tab"), &mut composer)
+				.then_some(composer.text)
+		};
+		assert_eq!(
+			offered("/tmp/T/Shot\\ 1.png\n\nplease use /reviw").as_deref(),
+			Some("/tmp/T/Shot\\ 1.png\n\nplease use /review ")
+		);
+		assert_eq!(offered("this and /"), None);
+		assert_eq!(offered("see /tmp/T/a.png"), None);
+		assert_eq!(offered("use /model"), None, "the chat's own only run at the start");
 	}
 
 	#[test]
