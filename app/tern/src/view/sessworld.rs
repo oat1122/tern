@@ -6,7 +6,7 @@ use stencil_window::grammar::Grammar;
 
 use super::{Tern, palette, world};
 use crate::{
-	plugins::cx::agents,
+	plugins::cx::{agents, resolve_spec},
 	settings::{BlockKind, ConfirmClose, NewBlocks},
 };
 
@@ -87,6 +87,22 @@ pub enum Sess {
 	/// Fails when the agent names no agent.
 	#[op("agents transcript {agent} [{last}]")]
 	Transcript(String, Option<u16>),
+	/// Starts a team on `goal`: a lead, a builder and a reviewer, each running
+	/// `command`.
+	#[op("team start {goal} {command}")]
+	TeamStart(String, String),
+	/// Answers the window's agent team as `team`, as the agent in that block
+	/// reads it.
+	///
+	/// `tern team` asks it of a window. Fails without a team.
+	#[op("team show [{agent}]")]
+	Team(Option<String>),
+	/// Has the agent in that block do something to its team, given as JSON
+	/// ([`crate::team::Act`]), and answers what it reads back as `reply`.
+	///
+	/// Fails when it may not, saying why.
+	#[op("team act {agent} {act}")]
+	TeamAct(String, String),
 }
 
 impl Sess {
@@ -147,6 +163,37 @@ impl Sess {
 				agents::named(app, agent).map_err(CommandError::Failed)?;
 				return Ok(Settle::NONE);
 			},
+			Self::TeamStart(goal, command) => {
+				use crate::team::Role;
+				let command = world::with_fixtures(command)?;
+				let members =
+					[("Lead", Role::Lead), ("Builder", Role::Builder), ("Reviewer", Role::Reviewer)]
+						.map(|(name, role)| (name.to_owned(), role, command.as_ref().to_owned()));
+				let dir = s.start_dir();
+				s.start_team(goal.clone(), dir, members.into())
+					.map_err(|error| CommandError::Failed(error.to_owned()))?;
+				app.render();
+				return Ok(Settle::After(SETTLED_MS));
+			},
+			Self::Team(_) => {
+				return if s.team.is_some() {
+					Ok(Settle::NONE)
+				} else {
+					Err(CommandError::Failed(tr!("daemon.cli.team_none").into_owned()))
+				};
+			},
+			Self::TeamAct(agent, act) => {
+				let act = serde_json::from_str(act)
+					.map_err(|error| CommandError::Failed(error.to_string()))?;
+				let pane = resolve_spec(&app.session, agent)
+					.ok_or_else(|| CommandError::Failed(tr!("daemon.cli.team_outside").into_owned()))?;
+				app.session
+					.team_act(pane, act)
+					.map_err(CommandError::Failed)?;
+				app.render();
+				app.poll();
+				return Ok(Settle::NONE);
+			},
 		}
 		app.render();
 		Ok(Settle::Until { done: world::ready, then: SETTLED_MS })
@@ -166,6 +213,19 @@ impl Sess {
 				let pane = agents::named(app, agent).ok()?;
 				let messages = agents::recent(pane, last.map(usize::from));
 				Some(serde_json::json!({ "messages": messages }))
+			},
+			Self::Team(agent) => {
+				let pane = agent
+					.as_deref()
+					.and_then(|agent| resolve_spec(&app.session, agent));
+				let team = app.session.team.as_ref()?;
+				Some(serde_json::json!({ "team": team.text(pane) }))
+			},
+			Self::TeamAct(agent, _) => {
+				let pane = resolve_spec(&app.session, agent)?;
+				let team = app.session.team.as_ref()?;
+				let member = &team.members[team.member_of(pane)?];
+				Some(serde_json::json!({ "reply": member.reply }))
 			},
 			_ => None,
 		}

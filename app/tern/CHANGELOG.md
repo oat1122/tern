@@ -23,6 +23,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
+- **Agent team**: agents plan, build and review one goal together, writing to each other; you approve the plan first (the Agent team button in the tab bar)
 - **Focus follows mouse**: point at a pane to focus it, no click needed (Settings › General › Focus follows mouse)
 - **Rendered Markdown diffs**: the eye button in a Markdown file's diff shows it rendered, with the changes marked or both versions side by side
 - **Agents from a shell**: `tern agents` lists your agents with their state and model, prints a conversation (`transcript`) or waits until one is idle (`wait`)
@@ -68,6 +70,10 @@ versions (`src/changelog.rs`).
 - Copy stays in reach as you scroll long code blocks, and right-clicking Markdown highlights the block it will copy
 - Find and Replace All are much faster in large SQLite tables
 
+#### omp & agent chats
+
+- **Agent list**: omp's running agents and jobs show as a list over the composer: what each does, its state and how long it has run; ↑/↓ walk it
+
 #### Plugins
 
 - The Rust, Python, TypeScript and Go SDKs are released with Tern and carry its version
@@ -106,6 +112,7 @@ versions (`src/changelog.rs`).
 
 #### omp & agent chats
 
+- An image sent to an ACP agent as a file path showed only as "1 image"; it now shows as a picture you can click to enlarge
 - Picking another session while one was loading could show the wrong conversation or send your message to the wrong session
 - Agent chats over ACP could stop answering when the agent used the pane's terminal
 - Antigravity chats showed raw tool names for subagents and MCP calls, wrong subagent states, and could start on the default model instead of yours

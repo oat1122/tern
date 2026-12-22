@@ -19,7 +19,7 @@ use crate::{
 	composer::Attachment,
 	model::{self, Entry, Tone, User},
 	osc, prompt,
-	transcript::{End, now_ms},
+	transcript::{End, drawable, now_ms},
 	view::dock::{Delivery, Queued},
 };
 
@@ -172,6 +172,27 @@ pub(super) fn limit_images(prompt: &mut prompt::Prompt, limits: &ext::ImageLimit
 	before - prompt.blocks.len()
 }
 
+/// Uploads through `blob` a thumbnail of each image that has none yet (one
+/// typed or dropped as a path; the composer uploads pasted ones) and that
+/// Tern draws.
+pub(super) fn preview_images(
+	prompt: &mut prompt::Prompt,
+	blob: &mut dyn FnMut(Vec<u8>, &str) -> Option<String>,
+) {
+	let sent = prompt.blocks.iter().filter_map(|block| match block {
+		acp::ContentBlock::Image(image) => Some(image),
+		_ => None,
+	});
+	for (image, preview) in sent.zip(&mut prompt.images) {
+		if preview.is_none()
+			&& let Ok(bytes) = stencil_encoding::base64::decode_forgiving(image.data.as_bytes())
+			&& drawable(&bytes, &image.mime_type)
+		{
+			*preview = blob(bytes, &image.mime_type);
+		}
+	}
+}
+
 /// How a turn that ended `end` settles the program status: stopped,
 /// idle; failed, error with its message; else done.
 pub(super) fn settled_of(end: &End) -> (osc::State, Option<String>) {
@@ -294,7 +315,7 @@ impl App {
 			delivery,
 		};
 		match self.gate().lane(delivery) {
-			Lane::Steer => self.steer(prompt),
+			Lane::Steer => self.steer(ui, prompt),
 			Lane::Interrupt => {
 				enqueue(&mut self.prompts.queue, prompt);
 				self.preempt_turn(ui);
@@ -354,7 +375,7 @@ impl App {
 
 	/// `text` and `attachments` as prompt blocks for this agent, with a
 	/// notice when images had to stay behind.
-	fn build(&mut self, text: &str, attachments: Vec<Attachment>) -> prompt::Prompt {
+	fn build(&mut self, ui: &mut Ui, text: &str, attachments: Vec<Attachment>) -> prompt::Prompt {
 		let none = acp::PromptCapabilities::default();
 		let caps = self.agent.caps().map_or(&none, |c| &c.prompt_capabilities);
 		let mut built = prompt::build(text, &self.launch.cwd, attachments, caps);
@@ -375,21 +396,27 @@ impl App {
 				),
 			);
 		}
+		preview_images(&mut built, &mut |bytes, mime| {
+			ui.tern
+				.blob(bytes, Some(mime))
+				.map_err(|err| tracing::warn!(%err, "could not preview a typed image"))
+				.ok()
+		});
 		built
 	}
 
 	/// Sends `prompt` into the running turn: as `_session/steering`, which
 	/// the dock shows until the agent answers, or as another `session/prompt`
 	/// to an agent that steers with one.
-	fn steer(&mut self, prompt: Queued) {
+	fn steer(&mut self, ui: &mut Ui, prompt: Queued) {
 		let Some(session) = self.session.id.clone() else {
 			return;
 		};
 		if self.steers_by_prompt() {
-			return self.prompt_into_turn(session, prompt);
+			return self.prompt_into_turn(ui, session, prompt);
 		}
 		// The images are kept to go with the text if it has to queue.
-		let built = self.build(&prompt.text, prompt.attachments.clone());
+		let built = self.build(ui, &prompt.text, prompt.attachments.clone());
 		if built.blocks.is_empty() {
 			return;
 		}
@@ -405,8 +432,8 @@ impl App {
 	/// this one just ended, so it joins the transcript now; the turn ends with
 	/// its answer ([`App::prompting`]). Nothing is cancelled: the agent's
 	/// subagents and background tasks keep running.
-	fn prompt_into_turn(&mut self, session: acp::SessionId, prompt: Queued) {
-		let built = self.build(&prompt.text, prompt.attachments);
+	fn prompt_into_turn(&mut self, ui: &mut Ui, session: acp::SessionId, prompt: Queued) {
+		let built = self.build(ui, &prompt.text, prompt.attachments);
 		if built.blocks.is_empty() {
 			return;
 		}
@@ -442,7 +469,7 @@ impl App {
 		let Some(session) = self.session.id.clone() else {
 			return;
 		};
-		let mut built = self.build(&prompt.text, prompt.attachments);
+		let mut built = self.build(ui, &prompt.text, prompt.attachments);
 		if built.blocks.is_empty() {
 			return;
 		}

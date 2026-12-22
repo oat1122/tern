@@ -113,6 +113,9 @@ pub(in crate::view) const STAGE_HOST: &str = "tn-stage";
 pub(super) const STAGE: stencil_ui::Sheet =
 	stencil_ui::sheet!("../../styles/stage.css", effects, filter = "monochrome", filter = "drain");
 
+#[cfg(desktop)]
+const AGENT_TILES: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/agent-tiles.css");
+
 impl Reaction for Stage {
 	type Props = ();
 
@@ -124,6 +127,8 @@ impl Reaction for Stage {
 		super::sessions::SESSIONS,
 		super::hosts::HOSTS,
 		super::attention::ATTENTION,
+		#[cfg(desktop)]
+		AGENT_TILES,
 	];
 
 	fn react(app: &mut Tern, _: NodeId, _: &(), change: Change) {
@@ -739,6 +744,9 @@ struct PaneView {
 	wake_told: bool,
 	/// Its program's sleep, worn drained to grey ([`super::asleep`]).
 	asleep:    super::asleep::Asleep,
+	/// A terminal's agents, offered while its shell is fresh.
+	#[cfg(desktop)]
+	agents:    Option<super::agent_tiles::AgentTiles>,
 }
 
 impl PaneView {
@@ -1551,6 +1559,8 @@ fn mount_pane(app: &mut Tern, id: u64) {
 	// it.
 	let registered = factory.zip(app.session.pane(id));
 	let mut bcast = None;
+	#[cfg(desktop)]
+	let mut agents = None;
 	let body = if let Some((factory, pane)) = registered {
 		let slots = super::block::Slots { body: inner, glyph, root: pane_root };
 		let mounted = factory.mount(super::block::MountCx {
@@ -1612,6 +1622,10 @@ fn mount_pane(app: &mut Tern, id: u64) {
 				</div>
 			</div>
 		);
+		#[cfg(desktop)]
+		{
+			agents = Some(super::agent_tiles::AgentTiles::mount(ui, inner));
+		}
 		BodyView::Grid(grid, slot)
 	};
 	card_host(ui, inner);
@@ -1697,6 +1711,8 @@ fn mount_pane(app: &mut Tern, id: u64) {
 		pace: PanePace::default(),
 		wake_told: false,
 		asleep: super::asleep::Asleep::default(),
+		#[cfg(desktop)]
+		agents,
 	});
 }
 
@@ -2871,6 +2887,11 @@ fn sync(app: &mut Tern, change: Change) {
 			}
 		});
 		let wait = wait_of(session, view.id);
+		#[cfg(desktop)]
+		if let Some(tiles) = &mut view.agents {
+			let show = !one && !floating && super::agent_tiles::wanted(session, me);
+			tiles.sync(ui, me, &session.agents, show);
+		}
 		let Some(pane) = session.pane_mut(view.id) else {
 			continue;
 		};

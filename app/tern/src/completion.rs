@@ -429,6 +429,25 @@ const COMMANDS: &[Cmd] = &[
 		..cmd("agents", "a window's agents and their state")
 	},
 	Cmd {
+		flags: SCRIPT,
+		verbs: &[
+			Cmd {
+				flags: &[
+					valued("--to", "the builder's name", Arg::Text),
+					valued("--files", "what it may change, joined by commas", Arg::Text),
+				],
+				..cmd("add", "propose a task (the lead)")
+			},
+			cmd("ready", "hand the plan to the user (the lead)"),
+			cmd("done", "report a task finished (its builder)"),
+			cmd("block", "say why a task cannot go on"),
+			cmd("pass", "accept a task (the reviewer)"),
+			cmd("reject", "send a task back (the reviewer)"),
+			cmd("send", "write to a member of the team"),
+		],
+		..cmd("team", "the window's agent team")
+	},
+	Cmd {
 		flags: &[JSON, WINDOW, valued("--filter", "only these kinds, joined by commas", Arg::Events)],
 		..cmd("events", "the daemon's events as JSON lines")
 	},

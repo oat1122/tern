@@ -146,6 +146,12 @@
 		align-items: center;
 		gap: 2px;
 	}
+	/* a narrow window keeps the room for its tabs; the palette still opens the team */
+	@media (max-width: 760px) {
+		.tb-tools > .tb-team {
+			display: none;
+		}
+	}
 	/* the tab bar's icon buttons: --tb-btn their side (and the height of the
    New tab button's strip, which continues +), --tb-btn-r their corners;
    float's pill sets its own. They answer the pointer as the kit's icon
@@ -202,6 +208,21 @@
 		.ico {
 			width: 15px;
 			height: 15px;
+		}
+	}
+	/* the Agent team button's dot while the team waits on the user
+	   (view/team.rs); the buttons' ::before and ::after are taken, below */
+	.tb-team-dot {
+		display: none;
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--accent-fill);
+		.tn-team-waits > & {
+			display: block;
 		}
 	}
 	/* ---------- one hover plate per tool group (the tab bar's tools and the
@@ -288,11 +309,14 @@
 				--hp-lead: var(--tb-grp);
 				margin-left: var(--tb-grp);
 			}
+			&:nth-child(7) {
+				--hp-x: calc(6 * var(--hp-d) + 2 * var(--tb-grp));
+			}
 		}
 		/* the bell stands 2px further off the tools than they do off each other (inbox.css) */
 		.tb-in > .tn-ib-badge {
 			--hp-lead: 2px;
-			--hp-x: calc(6 * var(--hp-d) + var(--hp-lead) + 2 * var(--tb-grp));
+			--hp-x: calc(7 * var(--hp-d) + var(--hp-lead) + 2 * var(--tb-grp));
 		}
 		.tb-in:has(> .tb-tools > .icon-btn:hover) {
 			--hp-out: 0s;
@@ -312,12 +336,15 @@
 			&:has(> .tb-tools > .icon-btn:nth-child(6):hover) {
 				--hp-to: calc(5 * var(--hp-d) + 2 * var(--tb-grp));
 			}
+			&:has(> .tb-tools > .icon-btn:nth-child(7):hover) {
+				--hp-to: calc(6 * var(--hp-d) + 2 * var(--tb-grp));
+			}
 		}
 		html:is(.lay-tiles, .lay-float):not(.tn-update, .tn-cloud)
 			&
 			.tb-in:has(> .tn-ib-badge:hover) {
 			--hp-out: 0s;
-			--hp-to: calc(6 * var(--hp-d) + 2px + 2 * var(--tb-grp));
+			--hp-to: calc(7 * var(--hp-d) + 2px + 2 * var(--tb-grp));
 		}
 	}
 	/* a pane header's buttons (stage.css), 24px and 8px apart: float, zoom and

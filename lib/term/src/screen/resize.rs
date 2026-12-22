@@ -473,6 +473,36 @@ impl Screen {
 		self.shell.prompt_input.is_some() && self.at_prompt() && !self.shell.command_running
 	}
 
+	/// Whether the screen holds nothing but a completed prompt with an empty
+	/// input line, the cursor on it: no scrollback, no output above the
+	/// prompt, nothing typed (the cursor moved back over it included) or
+	/// suggested. Text further along the input's row than 16 cells may
+	/// be a right prompt, so it doesn't count as input.
+	#[must_use]
+	pub fn only_prompt(&self) -> bool {
+		/// Cells after the prompt that must be blank.
+		const INPUT_ROOM: usize = 16;
+		let blank = |c: &crate::cell::Cell| matches!(c.ch(), '\0' | ' ');
+		let Some((first, start)) = self.prompt_row().zip(self.input_start()) else {
+			return false;
+		};
+		let (row, col) = (usize::from(start.0), usize::from(start.1));
+		self.history_len() == 0
+			&& self.cursor_cell() == Some(start)
+			&& self.grid[row]
+				.cells()
+				.iter()
+				.skip(col)
+				.take(INPUT_ROOM)
+				.all(blank)
+			&& self
+				.grid
+				.iter()
+				.enumerate()
+				.filter(|&(at, _)| at < first || at > row)
+				.all(|(_, line)| line.cells().iter().all(blank))
+	}
+
 	/// Whether the shell owes a redraw of its prompt: a resize kept the
 	/// prompt the cursor was on out of the reflow for it to draw again at the
 	/// new width ([`Screen::resize`]), and it has not completed one

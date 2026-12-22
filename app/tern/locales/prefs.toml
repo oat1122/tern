@@ -25122,6 +25122,14 @@ vi = "Khối tác nhân chạy qua shell nào."
 zh-Hans = "智能体块通过 Shell 执行的命令。"
 zh-Hant = "智慧代理區塊透過 Shell 執行的命令。"
 
+[prefs.agents.agent_tiles]
+en = "Show agents in new terminals"
+th = "แสดงเอเจนต์ในเทอร์มินัลใหม่"
+
+[prefs.agents.agent_tiles_hint]
+en = "An empty terminal offers your installed agents; click one to open it there."
+th = "เทอร์มินัลที่ยังว่างจะแสดงเอเจนต์ที่ติดตั้งไว้ คลิกเพื่อเปิดในที่เดิม"
+
 [prefs.agents.agent_opens]
 en = "Agent opens"
 ar = "موضع فتح الوكيل"

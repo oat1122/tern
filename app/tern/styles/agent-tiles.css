@@ -1,0 +1,70 @@
+/* The agents a fresh shell offers (view/agent_tiles.rs): a row of icon tiles
+   in the middle of a terminal that shows only its first prompt, gone with the
+   first character typed. The tiles alone take the pointer. */
+@layer defaults;
+
+:host {
+	.tn-agents {
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		align-content: center;
+		justify-content: center;
+		gap: 8px;
+		padding: 64px 16px;
+		zoom: var(--tn-zoom, 1);
+		pointer-events: none;
+		animation: tnAgentsIn 0.22s var(--out) both;
+		&:empty {
+			display: none;
+		}
+	}
+	.tn-agent {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 12px;
+		width: 104px;
+		height: 92px;
+		border-radius: var(--r-card);
+		color: var(--t2);
+		font: 13px/16px var(--sans);
+		user-select: none;
+		cursor: default;
+		pointer-events: auto;
+		transition:
+			color 0.15s var(--ease),
+			background-color 0.15s var(--ease);
+		svg {
+			flex: none;
+			width: 40px;
+			height: 40px;
+		}
+		&:hover {
+			color: var(--t1);
+			background: var(--fill-2);
+		}
+		&:active {
+			background: var(--fill-3);
+		}
+	}
+	.tn-agent-n {
+		max-width: 92px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+}
+
+@keyframes tnAgentsIn {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}

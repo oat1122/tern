@@ -193,10 +193,10 @@ fn without_room_for_the_panel_a_click_opens_the_card() {
 		.ui
 		.box_size(p.app.ui.query_all(".sf-dock").expect("selector")[0])
 		.h;
-	// The transcript keeps 100px: under the panel's 152 and the 150 it leaves.
+	// Room for two rows, not for the panel's 152 and the 150 it leaves.
 	p.app
 		.ui
-		.set_style(layer, format!("height:{}px", dock + 100.0));
+		.set_style(layer, format!("height:{}px", dock + 150.0));
 	p.sync();
 	assert_eq!(click(&mut p, "b"), [act("tray.open", "b")]);
 	p.app
@@ -320,27 +320,52 @@ fn left_on_the_first_card_stays_and_omps_next_bump_keeps_the_selection() {
 	assert_eq!(selected(&p).as_deref(), Some("b"), "and so does the selection");
 }
 
-#[test]
-fn the_row_keeps_up_with_arrows_pressed_in_a_row() {
+/// Twelve running cards `x0`…`x11`, more than the list shows.
+fn twelve() -> Pane {
 	let ids: Vec<String> = (0..12).map(|i| format!("x{i}")).collect();
 	let cards: Vec<(&str, &str)> = ids.iter().map(|id| (id.as_str(), "running")).collect();
 	let mut p = pane(&cards);
 	room(&mut p, 400.0);
+	p
+}
+
+/// Whether card `id`'s row is whole inside the list.
+fn in_list(p: &mut Pane, id: &str) -> bool {
+	let (list, card) = (strip(p), p.el(id).expect("card drawn"));
+	let (list, card) = (p.app.ui.rect(list).raw(), p.app.ui.rect(card).raw());
+	card.y >= list.y - 0.5 && card.bottom() <= list.bottom() + 0.5
+}
+
+#[test]
+fn the_list_keeps_up_with_arrows_pressed_in_a_row() {
+	let mut p = twelve();
 	bump(&mut p, 1);
+	assert!(!in_list(&mut p, "x7"), "the rows overflow the list");
 	// No time passes between the presses: a glide would not have moved yet.
-	for _ in 0..6 {
-		p.key(Key::Right);
+	for _ in 0..7 {
+		p.key(Key::Down);
 	}
 	p.sync();
-	assert_eq!(selected(&p).as_deref(), Some("x6"));
-	let card = p.el("x6").expect("card drawn");
-	let row = strip(&p);
-	let (row, card) = (p.app.ui.rect(row).raw(), p.app.ui.rect(card).raw());
-	assert!(row.w < 12.0 * card.w, "the cards overflow the row: {row:?} {card:?}");
-	assert!(
-		card.x >= row.x - 0.5 && card.x + card.w <= row.x + row.w + 0.5,
-		"the selected card is in the row at once: {card:?} in {row:?}"
-	);
+	assert_eq!(selected(&p).as_deref(), Some("x7"));
+	assert!(in_list(&mut p, "x7"), "the selected row is in the list at once");
+	assert!(!in_list(&mut p, "x0"));
+	key(&mut p, Key::Home);
+	assert!(in_list(&mut p, "x0"));
+}
+
+#[test]
+fn the_list_shows_whole_rows_as_many_as_fit_and_five_at_most() {
+	let height = |p: &mut Pane| {
+		let list = strip(p);
+		p.app.ui.rect(list).raw().h
+	};
+	let mut p = twelve();
+	assert_eq!(height(&mut p), tray::MAX_ROWS * tray::ROW);
+	room(&mut p, tray::CHROME_H + 3.5 * tray::ROW);
+	assert_eq!(height(&mut p), 3.0 * tray::ROW, "no half row");
+	let mut p = pane(&[("a", "running")]);
+	room(&mut p, 400.0);
+	assert_eq!(height(&mut p), tray::ROW, "one agent, one row");
 }
 
 #[test]
@@ -1227,7 +1252,12 @@ fn wide_tray(p: &mut Pane) {
 }
 
 fn modified_click(p: &mut Pane, id: &str, mods: Modifiers) {
-	p.click_with(p.el(id).unwrap(), mods);
+	let card = p.el(id).unwrap();
+	p.app
+		.ui
+		.scroll_into_view(card, stencil_ui::ScrollBlock::Nearest);
+	p.sync();
+	p.click_with(card, mods);
 	p.sync();
 	assert!(events(p).is_empty(), "selection must not peek or open a card");
 }
@@ -1275,6 +1305,11 @@ fn batch_selection_toggles_and_keeps_a_stable_agent_only_range() {
 	assert_eq!(acts, ["tray.stop=d"]);
 	grouped(&p, &[]);
 
+	let first = p.el("a").unwrap();
+	p.app
+		.ui
+		.scroll_into_view(first, stencil_ui::ScrollBlock::Nearest);
+	p.sync();
 	assert_eq!(click(&mut p, "a"), [act("tray.peek", "a")]);
 	peek(&mut p, "a");
 	wide_tray(&mut p);
@@ -1377,30 +1412,22 @@ fn timed_pane(n: usize, width: f32) -> Pane {
 }
 
 #[test]
-fn narrow_cards_give_up_their_clocks_second_unit_before_the_name() {
-	// Two cards share 720px; beside the 20px MAIN bar three a page, each at
-	// the narrowest.
-	let mut wide = timed_pane(2, 720.0);
-	let mut tight = timed_pane(6, 3.0 * tray::MIN_CARD + 20.0);
+fn a_rows_clock_reads_in_words_and_gives_way_on_a_tight_tray() {
+	let mut p = timed_pane(2, 720.0);
 	let text = |p: &Pane, id: &str| p.app.ui.text_content(p.el(id).expect("drawn"));
 	let width = |p: &mut Pane, id: &str| {
 		let el = p.el(id).expect("drawn");
 		p.app.ui.rect(el).raw().w
 	};
-	assert_eq!(text(&wide, "t0.time"), "47m 00s", "wide cards keep the clock as sent");
-	assert!(width(&mut wide, "t0.tools.ic") > 0.0, "and the gear");
-	let card = width(&mut tight, "t0");
-	assert!((card - tray::MIN_CARD).abs() < 0.5, "at the narrowest: {card}");
-	assert_eq!(text(&tight, "t0.time"), "47m", "one unit");
-	assert!(
-		width(&mut tight, "t0.tools.ic") > 0.0,
-		"the narrowest card still has room for the gear"
-	);
-	let (whole, shown) = (width(&mut wide, "t0.name"), width(&mut tight, "t0.name"));
-	assert!(shown >= whole - 0.5, "the 12-character name whole: {shown} of {whole}");
-	tight.now += 60_000.0;
-	tight.view.tick(&mut tight.app.ui, tight.now);
-	assert_eq!(text(&tight, "t0.time"), "48m", "and it keeps counting in one unit");
+	assert_eq!(text(&p, "t0.time"), "47 min");
+	assert!(width(&mut p, "t0.time") > 0.0);
+	assert!(width(&mut p, "t0.tools") <= 0.0, "the tool count is the closer look's");
+	p.now += 60_000.0;
+	p.view.tick(&mut p.app.ui, p.now);
+	assert_eq!(text(&p, "t0.time"), "48 min", "and it keeps counting");
+	let mut tight = timed_pane(2, tray::TIGHT - 60.0);
+	assert!(width(&mut tight, "t0.time") <= 0.0);
+	assert!(width(&mut tight, "t0.name") > 0.0);
 }
 
 /// The cards' ids in the order shown.
@@ -1416,20 +1443,6 @@ fn order(p: &Pane) -> Vec<String> {
 		.collect()
 }
 
-/// The scrubber's segments' states, left to right.
-fn segments(p: &Pane) -> Vec<String> {
-	let ui = &p.app.ui;
-	ui.query_all(".sf-tray-segs > i")
-		.expect("selector")
-		.into_iter()
-		.map(|s| {
-			ui.attr(s, "data-status")
-				.and_then(|v| v.text())
-				.map_or_default(|v| v.into_owned())
-		})
-		.collect()
-}
-
 #[test]
 fn the_cards_keep_omps_order_whoever_acted_last() {
 	let mut p = four();
@@ -1441,12 +1454,11 @@ fn the_cards_keep_omps_order_whoever_acted_last() {
 	}
 	assert_eq!(order(&p), ["a", "b", "c", "d"]);
 	assert_eq!(selected(&p).as_deref(), Some("a"));
-	// A new card shows where omp put it, its segment with it.
+	// A new card shows where omp put it.
 	p.frame(json!([["add", "e", "tray", "b", card("e", "queued")]]));
 	p.sync();
 	p.sync();
 	assert_eq!(order(&p), ["a", "e", "b", "c", "d"]);
-	assert_eq!(segments(&p), ["running", "queued", "failed", "running", "failed"]);
 	// One line: it stays on the selection whoever acts.
 	room(&mut p, 80.0);
 	assert_eq!(tier(&p), "tier-row");
@@ -1458,7 +1470,7 @@ fn the_cards_keep_omps_order_whoever_acted_last() {
 	assert_eq!(selected(&p).as_deref(), Some("a"), "the line does not follow the latest agent");
 }
 
-/// The MAIN bar.
+/// The Main button.
 fn main_bar(p: &Pane) -> NodeId {
 	p.app.ui.query_all(".sf-tray-main").expect("selector")[0]
 }
@@ -1468,9 +1480,7 @@ fn the_main_bar_goes_back_to_the_main_session_only_while_viewing_a_subagent() {
 	let mut p = four();
 	room(&mut p, 400.0);
 	let bar = main_bar(&p);
-	p.click(bar);
-	p.sync();
-	assert!(events(&mut p).is_empty(), "on the main session it only says where you are");
+	assert!(p.app.ui.rect(bar).raw().w <= 0.0, "nothing to go back to on the main session");
 	let ui = &p.app.ui;
 	assert_eq!(ui.attr(bar, "aria-label").and_then(|v| v.text()).as_deref(), Some("Main session"));
 	assert_eq!(
@@ -1504,52 +1514,6 @@ fn the_main_bar_goes_back_to_the_main_session_only_while_viewing_a_subagent() {
 	]);
 }
 
-#[test]
-fn the_cards_share_the_row_beside_the_main_bar() {
-	let mut p = four();
-	room(&mut p, 400.0);
-	let (bar, row) = (main_bar(&p), strip(&p));
-	let (bar, row) = (p.app.ui.rect(bar).raw(), p.app.ui.rect(row).raw());
-	assert!((row.x - (bar.x + bar.w)).abs() < 0.5, "the cards after the bar: {bar:?} {row:?}");
-	let a = p.el("a").expect("card a");
-	let card = p.app.ui.rect(a).raw().w;
-	// As many cards as are at least MIN_CARD wide (three of the four here).
-	let per = (row.w / tray::MIN_CARD).floor();
-	assert_eq!(per, 3.0, "a row of {}", row.w);
-	assert!((per * card - row.w).abs() < 1.0, "{per} cards share the row: {card} of {}", row.w);
-}
-
-#[test]
-fn the_scrubbers_label_stays_on_the_tray_for_a_name_longer_than_the_last() {
-	let long =
-		"Watch chain13.sh (Stages 39-43) stage transitions and completion of every queued job";
-	let mut p = dock(
-		Pane::new(),
-		Some(json!({"id": "tray", "k": "col", "p": {"role": "omp.tray"}, "c": [
-			card("a", "running"), timed("b", long, 1_000.0),
-		]})),
-	);
-	room(&mut p, 400.0);
-	let ui = &mut p.app.ui;
-	let segs = ui.query_all(".sf-tray-segs > i").expect("selector");
-	let cards = ui.query_all(".sf-tray-cards").expect("selector")[0];
-	let tip = ui.query_all(".sf-tray-tip").expect("selector")[0];
-	let (short, at) = (ui.rect(segs[0]).raw().center(), ui.rect(segs[1]).raw().center());
-	// The short name first: the label's last layout is narrow when the long one
-	// comes.
-	p.move_to(short);
-	p.move_to(at);
-	let ui = &mut p.app.ui;
-	let (box_, label) = (ui.rect(cards).raw(), ui.rect(tip).raw());
-	assert!(ui.has_class(tip, "on"), "hovering names the card");
-	assert!(
-		label.x >= box_.x && label.x + label.w <= box_.x + box_.w,
-		"the label {label:?} inside the tray {box_:?}"
-	);
-}
-
-/// Presses `key` with Shift at the focused element and syncs; returns what
-/// it sent.
 fn shifted(p: &mut Pane, key: Key) -> Vec<Value> {
 	let mods = Modifiers { shift: true, ..Modifiers::default() };
 	p.app.ui.update(p.now);
@@ -1612,17 +1576,23 @@ fn dots_stand_for_the_cards_that_have_one_while_settled_cards_have_none() {
 }
 
 #[test]
-fn the_row_keeps_the_navigation_keys_and_gives_the_keyboard_back_on_down_and_tab() {
+fn up_and_down_walk_the_rows_and_down_past_the_last_is_the_composer() {
 	let mut p = four();
 	room(&mut p, 400.0);
 	let editor = p.app.ui.focused();
 	bump(&mut p, 1);
-	key(&mut p, Key::Right);
 	assert_eq!(key(&mut p, Key::Up), [] as [Value; 0]);
-	assert_eq!(p.app.ui.focused(), Some(strip(&p)), "↑ does nothing");
-	assert_eq!(selected(&p).as_deref(), Some("b"));
+	assert_eq!(selected(&p).as_deref(), Some("a"), "↑ stops at the first row");
+	for to in ["b", "c", "d"] {
+		assert_eq!(key(&mut p, Key::Down), [] as [Value; 0]);
+		assert_eq!(selected(&p).as_deref(), Some(to));
+	}
+	key(&mut p, Key::Up);
+	assert_eq!(selected(&p).as_deref(), Some("c"));
 	key(&mut p, Key::Down);
-	assert_eq!(p.app.ui.focused(), editor, "↓ goes back to the composer");
+	assert_eq!(p.app.ui.focused(), Some(strip(&p)));
+	key(&mut p, Key::Down);
+	assert_eq!(p.app.ui.focused(), editor, "↓ past the last row goes back to the composer");
 	bump(&mut p, 2);
 	key(&mut p, Key::Tab);
 	assert_eq!(p.app.ui.focused(), editor, "Tab goes back to the composer");
@@ -1630,6 +1600,11 @@ fn the_row_keeps_the_navigation_keys_and_gives_the_keyboard_back_on_down_and_tab
 	assert_eq!(p.app.ui.focused(), Some(strip(&p)));
 	shifted(&mut p, Key::Tab);
 	assert_eq!(p.app.ui.focused(), editor, "and ⇧Tab");
+	// One line has nothing under it but the composer.
+	room(&mut p, tray::ROW_H);
+	bump(&mut p, 4);
+	key(&mut p, Key::Down);
+	assert_eq!(p.app.ui.focused(), editor);
 }
 
 #[test]
@@ -1652,7 +1627,7 @@ fn switching_agents_keeps_the_keyboard_when_the_program_replaces_the_tray() {
 	assert_eq!(key(&mut p, Key::Enter), [
 		json!({"ev": "action", "id": "next", "act": "tray.open", "value": "first", "sf": "s1"})
 	]);
-	key(&mut p, Key::Down);
+	key(&mut p, Key::Tab);
 	assert_eq!(p.app.ui.focused(), editor);
 }
 
@@ -1669,7 +1644,7 @@ fn the_keyboard_enters_on_the_viewed_agents_card_and_reaches_main_from_the_first
 	bump(&mut p, 2);
 	assert_eq!(selected(&p).as_deref(), Some("c"), "it starts on the viewed agent's card");
 	key(&mut p, Key::Home);
-	assert_eq!(selected(&p), None, "the MAIN bar has the keyboard");
+	assert_eq!(selected(&p), None, "Main has the keyboard");
 	assert!(p.app.ui.has_class(main_bar(&p), "sel"));
 	let exit = json!({"ev": "action", "id": "n.focus.exit", "act": "focus:Main", "sf": "s1"});
 	assert_eq!(key(&mut p, Key::Enter), std::slice::from_ref(&exit), "⏎ on the bar goes back");
@@ -1680,7 +1655,7 @@ fn the_keyboard_enters_on_the_viewed_agents_card_and_reaches_main_from_the_first
 	assert_eq!(key(&mut p, Key::Left), [exit], "← again goes back");
 	unview(&mut p);
 	assert_eq!(p.app.ui.focused(), Some(strip(&p)), "the keyboard stays, to switch on");
-	assert!(p.app.ui.has_class(main_bar(&p), "sel"), "on the MAIN bar");
+	assert!(p.app.ui.has_class(main_bar(&p), "sel"), "on Main");
 	key(&mut p, Key::Right);
 	assert_eq!(selected(&p).as_deref(), Some("a"));
 	key(&mut p, Key::Left);
@@ -1699,7 +1674,7 @@ fn a_click_that_opens_a_look_takes_the_keyboard_and_esc_closes_it() {
 	p.now += tray::ESC_ECHO_MS;
 	assert!(!p.view.echoes_escape(p.now));
 	// From the composer, the host closes the look instead.
-	key(&mut p, Key::Down);
+	key(&mut p, Key::Tab);
 	assert_ne!(p.app.ui.focused(), Some(strip(&p)));
 	assert!(p.view.look_open());
 	assert!(p.view.close_look(p.now));
@@ -1958,7 +1933,8 @@ fn counted(p: &Pane) -> Vec<(String, String)> {
 				.first()
 				.and_then(|&g| ui.attr(g, "data-g"))
 				.and_then(|v| v.text());
-			(shape.map_or_default(|s| s.into_owned()), ui.text_content(el))
+			let count = ui.children(el).get(1).map(|&n| ui.text_content(n));
+			(shape.map_or_default(|s| s.into_owned()), count.unwrap_or_default())
 		})
 		.collect()
 }
@@ -2026,7 +2002,7 @@ fn a_press_the_row_scrolls_under_clicks_nothing() {
 	let s = strip(&p);
 	p.app
 		.ui
-		.scroll_to(s, 120.0, 0.0, stencil_ui::ScrollBehavior::Instant);
+		.scroll_to(s, 0.0, 120.0, stencil_ui::ScrollBehavior::Instant);
 	p.sync();
 	p.release(at);
 	p.sync();
@@ -2050,7 +2026,7 @@ fn on_one_line_the_tray_is_an_urgency_bar() {
 	assert_eq!(counted(&p), [n("failed", "2"), n("running", "2"), n("done", "1")]);
 	let (retry, log) = (p.el("x.b0").expect("drawn"), p.el("x.b1").expect("drawn"));
 	assert!(p.app.ui.rect(retry).raw().w > 0.0, "its first action on the line");
-	assert!(p.app.ui.rect(log).raw().w <= 0.0, "the rest in its menu");
+	assert!(p.app.ui.rect(log).raw().w <= 0.0, "the rest in its closer look");
 }
 
 #[test]

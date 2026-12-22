@@ -174,6 +174,9 @@ pub struct Pane {
 	pub surfaced:             bool,
 	/// The commands its shell reported ([`PaneCommands`]).
 	pub commands:             PaneCommands,
+	/// This window opened it, so [`Self::commands`] has all it ran; not set
+	/// for a pane taken over from the daemon or another window.
+	pub opened_here:          bool,
 	/// The program exited with this status (the pane stays to show it).
 	pub exited:               Option<i32>,
 	/// Why the program could not start.
@@ -1131,6 +1134,7 @@ impl Pane {
 	pub(super) fn new(id: u64, cwd: PathBuf, command: Option<String>) -> Self {
 		Self {
 			id,
+			opened_here: false,
 			agent: AgentTurn {
 				command,
 				pending: false,

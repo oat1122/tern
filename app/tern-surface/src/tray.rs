@@ -1,31 +1,28 @@
 //! The tray (host feature `tray`, `docs/src/protocol/surfaces.md#tray`).
 //!
-//! It shows omp's running subagents and background jobs as a row of live
-//! cards joined to the top of the composer, one `omp.tray.card` each, under the
-//! dock's status row (`omp.hud.activity`), which floats above it as with no
-//! tray.
+//! It shows omp's running subagents and background jobs as a list joined to
+//! the top of the composer, a row per `omp.tray.card`, under the dock's
+//! status row (`omp.hud.activity`), which floats above it as with no tray.
 //!
 //! The program sends the data, the words and the cards' order; the tray
-//! owns how they show: the cards' widths and paging, scrolling, the
+//! owns how they show: the rows' columns, how many show, scrolling, the
 //! selection and keyboard movement. `omp.tray` (a `col`) draws its own
-//! children ([`crate::kinds::Children::Own`]): the cards into its row, in
+//! children ([`crate::kinds::Children::Own`]): the cards into its list, in
 //! the document's order (a card's `acted` is not read), its closer look
 //! into the panel.
 //!
-//! DOM: `div.sf-col.sf-tray[data-role=omp.tray][.over][.more-l][.more-r]
-//! [.peek][.free][.closed][.under] > [div.sf-tray-peek (the `omp.tray.peek`
-//! child), div.sf-tray-cards > [div.sf-tray-strip[role=listbox] (the cards,
-//! each `.sf-tray-card[role=option][aria-selected][data-item][data-status]
-//! [data-waiting][.viewed][.kill]`), button.sf-tray-chev.prev,
-//! button.sf-tray-chev.next, div.sf-tray-scrub[aria-hidden] >
-//! [div.sf-tray-segs > i[data-status][data-waiting] (.sel, .out, .hov,
-//! .viewed)…, div.sf-tray-win], span.sf-tray-counts > span[data-status]…,
-//! button.sf-tray-tape, div.sf-tray-tip[.on] >
-//! [span.sf-tray-dot, b, span.sf-tray-tip-word, span]]]`. The tray is its own
-//! box from its top (the closer look's panel, else the cards or the one line):
-//! the status row right before it floats above it, as with no tray, and the
-//! context line rides the box's top edge ([`ride`]), `.under` keeping its
-//! labels' band clear of whatever shows above. The tray always joins the
+//! DOM: `div.sf-col.sf-tray[data-role=omp.tray][.over][.more-t][.more-b]
+//! [.tight][.peek][.closed][.under] > [div.sf-tray-peek (the
+//! `omp.tray.peek` child), div.sf-tray-cards > [button.sf-tray-main,
+//! div.sf-tray-strip[role=listbox] (the cards, each
+//! `.sf-tray-card[role=option][aria-selected][data-item][data-status]
+//! [data-waiting][.viewed][.kill]`), div.sf-tray-lane >
+//! [span.sf-tray-total, span.sf-tray-counts > span[data-status]…,
+//! button.sf-tray-tape]]]`. The tray is its own
+//! box from its top (the closer look's panel, else the header or the one
+//! line): the status row right before it floats above it, as with no tray,
+//! and the context line rides the box's top edge ([`ride`]), `.under` keeping
+//! its labels' band clear of whatever shows above. The tray always joins the
 //! composer: what omp docks between the tray and the composer (an older
 //! omp's queue) shows above the tray, under the status row (the tray, the
 //! composer's dock child and what follows it carry `.sf-tray-low`,
@@ -33,47 +30,45 @@
 //! composer: the tray then closes with its own bottom radius instead of
 //! tucking behind it.
 //!
-//! Widths ([`fit`]): every card is at least [`MIN_CARD`] wide, `k = ⌊row
-//! width / MIN_CARD⌋` cards a page (one under [`NARROW`]); when all fit they
-//! share the row equally (a lone card at most [`LONE`]), else the row
-//! scrolls sideways a card at a time (`.over`: CSS snaps per card, fades
-//! the side that has more and shows the chevrons there on hover, which page
-//! by `k`; a vertical wheel moves it a card per [`WHEEL_STEP`] px), and the
-//! scrubber under it maps every card: its state's color, the visible window
-//! underlined, a dot over the selection; hovering names the card, a press or
-//! drag scrolls there live and the release selects and centres it. Narrow
-//! cards keep their names whole by their first line's other parts
-//! ([`Squeeze`], decided for the whole row by the cards' width): under
-//! [`BRIEF_W`] the clock shows one unit (`2h`, [`Format::Brief`] on every
-//! card's `omp.tray.time`, [`clocks`]); only then does the name truncate.
+//! The list ([`fit`]): a [`ROW`] a card, its columns lined up from row to
+//! row: the state's glyph, the name, the state's word, what it does (or why
+//! it failed), the time in words ([`Format::Words`], [`clocks`]) and the
+//! first of the actions the program sent. The model, the tool count and the
+//! other actions are in the closer look and the menu. At most [`MAX_ROWS`]
+//! rows show, fewer when the pane has no room for them; the rest scroll
+//! (`.over`), a fade on each end that has more. Under [`TIGHT`] the time
+//! goes and the header's counts show glyphs for words.
+//!
+//! The header over the list: Main while it is the way back (below), how many
+//! agents there are, the counts per state in words (of agents and jobs: the
+//! done card counts as the `count` finished agents it stands for) and the
+//! Tape button (`button.sf-tray-tape`), which sends `fleet.tape=on` on the
+//! tray node.
 //!
 //! Selection: one card, `aria-selected` (a tint, no bar: the box's top edge
 //! is the context line's). At
 //! rest it is the first card (the viewed agent's while the user views one)
-//! and the row is scrolled home ([`Tray::home`]: its start, or that card's
-//! page); while
+//! and the list is scrolled home ([`Tray::home`]: its start, or that card in
+//! the middle); while
 //! the user interacts ([`Tray::interacting`]: the pointer over the tray or
 //! the status row and [`REST_MS`] after it leaves, a finger on it and
 //! [`TOUCH_MS`] after (a press elsewhere ends that at once), keyboard focus
-//! in the row, the closer look open, a scrubber drag) it is theirs. A click
-//! selects.
+//! in the list, the closer look open) it is theirs. A click selects.
 //!
 //! States ([`crate::fleet`]): a card's `status` is `failed`, `queued`,
 //! `running`, `done` or `stopped`, drawn as a shape and a word, color
 //! adding meaning: `i.sf-deco.sf-fg.sf-tray-g` (▲ ○ ● ✓ ■) first in its
 //! head, in place of omp's dot, and `span.sf-deco.sf-tray-word` (`failed`,
-//! `queued`, …) after the name, which takes the clock's place for every
-//! state but `running` and `done`. The scrubber's label, the dots tier's
-//! dots and the one-line tier's counts use the same glyphs; the scrubber's
-//! `failed` segments carry their shape over the bar.
+//! `running`, …) after the name. The dots tier's dots and the one-line
+//! tier's counts use the same glyphs.
 //!
 //! What a card says after the usual lines: `omp.tray.why` (why a `failed`
-//! one failed) takes the line of what it does; `omp.tray.acts`, a row of
+//! one failed) takes the place of what it does; `omp.tray.acts`, a row of
 //! `button`s whose clicks are `<act>=<ref>` (`tray.retry`, `tray.thread`:
-//! omp's Log, Output and Result),
-//! takes the model's line, its first button in the state's tint. Their clicks
-//! are the buttons' own; a press the row turned into a scroll (the strip moving
-//! under it) clicks nothing.
+//! omp's Log, Output and Result), ends the row with its first button, in the
+//! state's tint. Their clicks
+//! are the buttons' own; a press the list turned into a scroll (the strip
+//! moving under it) clicks nothing.
 //!
 //! Looking closer: a click on a card (taking the keyboard), or Space on the
 //! selection, sends `tray.peek=<ref>` on the tray node (on the selected card
@@ -86,7 +81,7 @@
 //! has nothing more to show: nothing expands for it, a click selects and
 //! opens it (closing another card's look), Space only selects it, and the
 //! selection moving onto it closes an open look (`tray.peek=`); cards with
-//! a look show a chevron-up (`span.sf-deco.sf-tray-cue`) at their top right
+//! a look show a chevron-up (`span.sf-deco.sf-tray-cue`) at their end
 //! while hovered or selected. A card's menu (a secondary press,
 //! [`Output::Menu`] on the tray node): for an agent under way, one row of
 //! icons — a red Stop (`tray.stop`) that a press held past the host's hold
@@ -97,15 +92,10 @@
 //! steering are a click on the card; the done card and a read-only tray have
 //! no menu. A menu Kill takes a second press within
 //! [`KILL_MS`]: the first draws `button.sf-deco.sf-tray-kill` ("Kill? Press
-//! again") over the card's last line, which sends it, as does the menu's item
+//! again") over the row's end, which sends it, as does the menu's item
 //! again.
 //!
-//! The lane under the cards holds the scrubber, the counts per state (of
-//! agents and jobs: the done card counts as the `count` finished agents it
-//! stands for) and the Tape button (`button.sf-tray-tape`), which sends
-//! `fleet.tape=on` on the tray node.
-//!
-//! At rest the row is scrolled home; after an interaction it glides home
+//! At rest the list is scrolled home; after an interaction it glides home
 //! first ([`tick`]).
 //!
 //! When it shows cards: while anything is live (the tray not `quiet`),
@@ -135,10 +125,10 @@
 //! whatever is live or held, and comes back as it was with the keys.
 //!
 //! The viewed agent ([`mark`]): while omp's viewing header names an agent
-//! (`omp.composer.agent`, its id) that has a card, that card and its
-//! scrubber segment carry `.viewed` (the header's amber, an eye before the
+//! (`omp.composer.agent`, its id) that has a card, that card
+//! carries `.viewed` (the header's amber, an eye before the
 //! name, a title saying what that means), the selection rests on it and
-//! the row rests on its page; viewing starting or moving selects it and
+//! the list rests with it in view; viewing starting or moving selects it and
 //! centres it, the one-line tier's line with it. While it shows as a card
 //! (the full or the one-line tier) and the header names no levels between
 //! it and the main session (no
@@ -150,8 +140,8 @@
 //!
 //! Tiers ([`Tier`], [`fit`] on every pass): from the pane's own height,
 //! `room = pane − what the dock holds from the tray down − 200` (the
-//! transcript keeps 200px). `full` (`.tier-full`, `room ≥ 116`) is the
-//! above; `row` (`room ≥ 66`) the urgency bar, one 28px line under the
+//! transcript keeps 200px). `full` (`.tier-full`, `room ≥ 144`: two rows)
+//! is the above; `row` (`room ≥ 66`) the urgency bar, one 28px line under the
 //! status row: the selected card (at rest the first, the most urgent) as
 //! its glyph, name, word, what it does or asks and its first action, then
 //! the counts per state (`span.sf-tray-counts`: `◆1 ▲2 ●4 ✓1`, [`counts`]),
@@ -162,11 +152,10 @@
 //! sizes the words to their text, so the working row's spinner always leads
 //! the line and the dots follow it), `span.sf-deco.sf-tray-dots >
 //! [i.sf-tray-pip[data-status] [data-waiting][.stack]…, button.sf-tray-more]`:
-//! a dot per card ([`sync_dots`], in the cards' order as the scrubber's
-//! segments) while any is queued, running or failed, the settled ones (done,
-//! stopped) having none; once every card has settled, those in a row that
-//! settled alike share one, as does the done card, with how many they stand for
-//! after its glyph (`.stack >
+//! a dot per card ([`sync_dots`], in the cards' order) while any is queued,
+//! running or failed, the settled ones (done, stopped) having none; once every
+//! card has settled, those in a row that settled alike share one, as does the
+//! done card, with how many they stand for after its glyph (`.stack >
 //! span.sf-tray-pip-n`, [`dot_runs`]), at most [`MAX_DOTS`] dots then a
 //! `+N` pill (its title how many more);
 //! the tray mounts them again when the status row they sat in went
@@ -181,10 +170,10 @@
 //! holding the composer lists its agents and opens the hub on the tray node
 //! ([`crate::agents`]).
 //!
-//! MAIN bar (`button.sf-tray-main[.live][.sel]` before the strip, outside
-//! it: it never scrolls and the cards' width is the strip's): `MAIN` read
-//! bottom to top in the full tier, a short `Main` chip at the one-line
-//! tier's left, nothing in the dots tier or on the phone. While the user
+//! Main (`button.sf-tray-main[.live][.sel]`, outside the list: it never
+//! scrolls): a chip at the header's start, at the one-line tier's left, only
+//! as the way back or where the keyboard went back from; nothing in the dots
+//! tier or on the phone. While the user
 //! views a subagent (`.live`, [`Tray::backable`]) a click runs the viewing
 //! header's `omp.composer.exit` click action on that node, as the header's
 //! own way back does ([`back_to_main`]); on the main session it says where
@@ -197,16 +186,17 @@
 //! [`enter_keys`]) or on a change of the tray's `focus` prop (never its
 //! first value; one while the row has the keyboard changes nothing), and
 //! on the host's glance key ([`enter_keys`], Tern's ⌘.). A
-//! click that opens a closer look or an agent, or the MAIN bar's, also
+//! click that opens a closer look or an agent, or Main's, also
 //! brings it in on what it opened. In the
-//! row the navigation keys are the tray's, never the program's: ←/→ select
-//! (Home/End the ends), the row scrolling to the selection at once
-//! ([`Reveal::Step`]: a glide would trail a held arrow), the open look
-//! following the selection; while the user views a subagent the MAIN bar is
-//! the row's first slot, ⏎ or ← on it going back to the main session with the
-//! keyboard staying on it (there it is no stop, only where the keyboard
-//! went back from). ↑ does
-//! nothing and ↓ goes back to the composer (in the done card's list they
+//! list the navigation keys are the tray's, never the program's: ↑/↓, and
+//! ←/→ alike, select (Home/End the ends), the list scrolling to the
+//! selection at once ([`Reveal::Step`]: a glide would trail a held arrow),
+//! the open look following the selection; while the user views a subagent
+//! Main is the first slot, ⏎ or ← on it going back to the main session with
+//! the keyboard staying on it (there it is no stop, only where the keyboard
+//! went back from). ↓ past the last row, and ↓ anywhere in the other tiers,
+//! goes back to the composer under it; ↑ stops at the top (in the done
+//! card's list they
 //! walk its rows); Tab and ⇧Tab go back to the composer; Space looks closer
 //! at a card that has a look the pane can show, and closes it again, never
 //! opening anything; ⏎ opens: an agent (a card, or a row of the done card's
@@ -333,20 +323,14 @@ fn call_preview(p: Props<'_>) -> Option<(&str, &str)> {
 	Some((label, subject))
 }
 
-/// Under this card width (CSS px) a card's clock shows one unit (`2h`, not
-/// `2h 10m`): a 12-character name (77px in the card's face) beside a
-/// 7-cell clock and a three-digit count with its gear needs 210.
-pub const BRIEF_W: f32 = 216.0;
-
-/// The narrowest card (CSS px): a name and a status line both read, so
-/// three share a 640px column beside the MAIN bar. A card that narrow keeps
-/// its tool gear and gives up only its clock's second unit.
-pub const MIN_CARD: f32 = 200.0;
-/// The widest lone card (CSS px).
-pub const LONE: f32 = 360.0;
-/// Under this row width (CSS px) a page holds one card.
-pub const NARROW: f32 = 420.0;
-/// The vertical wheel distance (px) that moves the row one card.
+/// A row's height in the list (CSS px), as `omp-tray.css` draws it.
+pub const ROW: f32 = 36.0;
+/// The most rows the list shows before it scrolls.
+pub const MAX_ROWS: f32 = 5.0;
+/// Under this list width (CSS px) the rows drop their clocks and the counts
+/// their words (`.tight`).
+pub const TIGHT: f32 = 480.0;
+/// The wheel distance (px) that rolls the one-line tier one card.
 pub const WHEEL_STEP: f32 = 80.0;
 /// The closer look's panel height (CSS px).
 pub const PEEK_H: f32 = 152.0;
@@ -385,12 +369,13 @@ const PRESS_SLIP: f32 = 3.0;
 pub const HOLD_MS: f64 = 600.0;
 /// What the transcript keeps under the tray (CSS px).
 pub const TRANSCRIPT: f32 = 200.0;
-/// The most the full tier takes over the composer (CSS px).
+/// What the list takes over the composer beside its rows (CSS px).
 ///
 /// The status row above the tray (26) with the labels' clear band over the
-/// tray's top edge (12), and the cards (64) with the lane under them (14:
-/// the scrubber, the counts and the Tape button).
-pub const FULL_H: f32 = 116.0;
+/// tray's top edge (12), the header (30) and the room under the last row (4).
+pub const CHROME_H: f32 = 72.0;
+/// The least room the full tier needs over the composer (CSS px): two rows.
+pub const FULL_H: f32 = CHROME_H + 2.0 * ROW;
 /// The same for the one-line tier: the status row and the band, the line
 /// (28).
 pub const ROW_H: f32 = 66.0;
@@ -403,29 +388,6 @@ const FLOAT_GRACE_MS: f64 = 280.0;
 /// The most dots the dots tier draws before its `+N`.
 pub const MAX_DOTS: usize = 8;
 
-/// How much a full-tier card's first line gives up so the name shows whole
-/// ([`size`], by the cards' width): the clock first, only then does the
-/// name truncate.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Squeeze {
-	/// The clock as omp sent it (`2h 10m`) and the count with its gear.
-	#[default]
-	Roomy,
-	/// The clock in one unit (`2h/236` and the gear).
-	Brief,
-}
-
-impl Squeeze {
-	/// What a card `cw` CSS px wide gives up.
-	fn of(cw: f32) -> Self {
-		if cw < BRIEF_W {
-			Self::Brief
-		} else {
-			Self::Roomy
-		}
-	}
-}
-
 /// Whether `node` is a tray.
 pub fn is_tray(node: &Node) -> bool {
 	node.kind() == Kind::Col && Props(node.props()).str("role") == Some(ROLE)
@@ -437,20 +399,13 @@ struct Dom {
 	root:   NodeId,
 	/// The closer look's panel.
 	peek:   NodeId,
-	/// The cards row: strip, chevrons, scrubber, label.
+	/// The header and the list.
 	cards:  NodeId,
-	/// The scrolling listbox of cards.
+	/// The scrolling listbox of rows.
 	strip:  NodeId,
-	/// The scrubber's segments' row and its window mark.
-	segs:   NodeId,
-	win:    NodeId,
-	/// The scrubber's label: dot, name, index.
-	tip:    NodeId,
-	dot:    NodeId,
-	name:   NodeId,
-	word:   NodeId,
-	index:  NodeId,
-	/// The counts per state (`◆1 ▲2 ●4 ✓1`, [`counts`]).
+	/// How many agents (and jobs) the tray holds ([`counts`]).
+	total:  NodeId,
+	/// The counts per state (`2 failed`, [`counts`]).
 	counts: NodeId,
 	/// The time explorer, unavailable on a read-only tray.
 	tape:   NodeId,
@@ -459,7 +414,7 @@ struct Dom {
 	more:   NodeId,
 	/// The dots tier's floating card: the hovered dot's card is seated in it.
 	float:  NodeId,
-	/// The MAIN bar at the left of the cards: the way back to the main
+	/// The Main button at the header's start: the way back to the main
 	/// session while the user views a subagent.
 	main:   NodeId,
 }
@@ -469,10 +424,10 @@ struct Dom {
 /// keeps 200).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tier {
-	/// The cards row (`room ≥ 114`).
+	/// The list, a row a card ([`FULL_H`]).
 	#[default]
 	Full,
-	/// One 28px line (`room ≥ 66`).
+	/// One 28px line ([`ROW_H`]).
 	Row,
 	/// A few dots in the status row, the composer as without a tray.
 	Dots,
@@ -512,7 +467,7 @@ struct Card {
 	status:       Status,
 	/// Its `waiting`: it runs, but only waits on its own agents or jobs.
 	waiting:      bool,
-	/// What the scrubber's label names it.
+	/// Its `omp.tray.name`.
 	name:         String,
 	/// Its element.
 	el:           NodeId,
@@ -555,12 +510,10 @@ pub struct Tray {
 	cards:       Vec<Card>,
 	/// Kill pressed once, waiting for its second press ([`KILL_MS`]).
 	kill:        Option<Kill>,
-	/// The row's scroll when a press in it began, while it lasts.
+	/// The list's scroll when a press in it began, while it lasts.
 	press:       Option<f32>,
 	/// The counts drawn ([`counts`]).
 	counted:     [usize; Status::ALL.len()],
-	/// The scrubber's segments, one per card.
-	segs:        Vec<NodeId>,
 	/// The selected card's node.
 	sel:         Option<String>,
 	/// Explicit pointer selection, independent of the keyboard's card.
@@ -574,11 +527,11 @@ pub struct Tray {
 	focus:       Option<Option<f64>>,
 	/// Where focus was before the row took it.
 	restore:     Option<NodeId>,
-	/// Cards a page.
+	/// Rows the list shows.
 	per:         usize,
-	/// A card's width (window px).
-	cw:          f32,
-	/// The cards overflow the row.
+	/// A row's height (window px).
+	rh:          f32,
+	/// The rows overflow the list.
 	over:        bool,
 	/// The pointer is over the tray, over the status row.
 	hover:       [bool; 2],
@@ -588,11 +541,9 @@ pub struct Tray {
 	touches:     u32,
 	/// When a finger's interaction ends after it lifted (ms).
 	touch_at:    f64,
-	/// The scrubber is being dragged.
-	drag:        bool,
-	/// The wheel's leftover distance, the card a run of steps is at and when
-	/// its last step came.
-	wheel:       (f32, Option<usize>, f64),
+	/// The wheel's leftover distance on the one line and when its last step
+	/// came.
+	wheel:       (f32, f64),
 	/// The status row hooked for hover.
 	head:        Option<NodeId>,
 	/// The selection and the row went back to rest since the last
@@ -652,15 +603,13 @@ pub struct Tray {
 	dock:        Option<NodeId>,
 	/// The viewing header's way back: its exit node and click action.
 	exit:        Option<(String, String)>,
-	/// The keyboard is on the MAIN bar instead of a card ([`Tray::backable`]).
+	/// The keyboard is on Main instead of a card ([`Tray::backable`]).
 	on_main:     bool,
 	/// When the tray last took an Escape (ms): one right after it is
 	/// dropped ([`ESC_ECHO_MS`]).
 	esc_at:      Option<f64>,
-	/// What the cards' first lines give up ([`Squeeze`]), and the clocks
-	/// shown in one unit for it ([`clocks`]).
-	squeeze:     Squeeze,
-	briefed:     Vec<String>,
+	/// The clocks shown in words ([`clocks`]).
+	worded:      Vec<String>,
 }
 
 /// Kill pressed once ([`arm_kill`]).
@@ -716,7 +665,6 @@ impl Tray {
 			|| now < self.resume_at
 			|| self.touches > 0
 			|| now < self.touch_at
-			|| self.drag
 			|| self.open.is_some()
 			|| self.focused(ui)
 	}
@@ -753,7 +701,7 @@ impl Tray {
 		}
 	}
 
-	/// Whether the MAIN bar is the way back: the user views a subagent and
+	/// Whether Main is the way back: the user views a subagent and
 	/// its header has an exit.
 	const fn backable(&self) -> bool {
 		self.viewing.is_some() && self.exit.is_some()
@@ -773,12 +721,12 @@ impl Tray {
 		Some(self.cards[i].id.clone())
 	}
 
-	/// Where the row rests (window px): its start, or the page centred on
-	/// the viewed agent's card.
+	/// Where the list rests (window px): its start, or the viewed agent's
+	/// row in its middle.
 	#[expect(clippy::cast_precision_loss, reason = "card counts")]
 	fn home(&self) -> f32 {
 		match self.viewed_card() {
-			Some(i) if self.over => centred(self, i) as f32 * self.cw,
+			Some(i) if self.over => centred(self, i) as f32 * self.rh,
 			_ => 0.0,
 		}
 	}
@@ -977,6 +925,14 @@ pub fn render(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, pass: Pass) {
 	// Whether anything is still live: the cards follow it once settled
 	// ([`tick`]); on first sight or tab return at once.
 	let quiet = p.flag("quiet");
+	if pass.first {
+		// Before the first fit, so the list doesn't grow in from one row.
+		#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a row count")]
+		let rows = t.cards.len().clamp(1, MAX_ROWS as usize);
+		if let Some(cards) = t.dom.as_ref().map(|d| d.cards) {
+			list_height(ui, cards, rows);
+		}
+	}
 	if pass.first || out_of_sight {
 		t.quiet = quiet;
 		t.wants = t.want();
@@ -1089,7 +1045,7 @@ fn role_is(ui: &UiDocument, el: NodeId, role: &str) -> bool {
 
 /// Marks the viewed agent's card (see the module docs): selected and
 /// brought into view when viewing starts or moves to it, titled, an eye
-/// before its name ([`draw`] gives it and its segment `.viewed`), and the
+/// before its name ([`draw`] gives it `.viewed`), and the
 /// dock's `.sf-tray-viewed` that hides the composer's viewing header while
 /// the card shows in its place.
 fn mark(ui: &mut UiDocument, t: &mut Tray) {
@@ -1133,7 +1089,7 @@ fn mark(ui: &mut UiDocument, t: &mut Tray) {
 }
 
 /// Gives card element `el` its closer look's cue, once: a chevron-up at its
-/// top right, which CSS shows while the card is hovered or selected, and
+/// end, which CSS shows while the card is hovered or selected, and
 /// never on a card without a look (`data-look=false`).
 fn cue(ui: &mut UiDocument, el: NodeId) {
 	if ui
@@ -1194,7 +1150,7 @@ fn seat_eye(ui: &mut UiDocument, t: &mut Tray, card: Option<NodeId>) {
 	}
 }
 
-/// What the scrubber's label calls card `node`: its `omp.tray.name`.
+/// What card `node` is called: its `omp.tray.name`.
 fn card_name(doc: &Document, node: &Node) -> String {
 	let Some(name) = find_role(doc, node, "omp.tray.name") else {
 		return String::new();
@@ -1286,14 +1242,24 @@ fn tally(t: &Tray) -> [usize; Status::ALL.len()] {
 	n
 }
 
-/// Draws the counts per state (`◆1 ▲2 ●4 ✓1`) into the lane and the one
-/// line: a `span[data-status]` with the glyph and the count for each state
-/// that has cards.
+/// Draws how many agents there are (and jobs, when it holds any) and the
+/// counts per state: a `span[data-status]` with the glyph, the count and the
+/// state's word for each state that has cards. The header shows the words,
+/// the one line and a tight header the glyphs (CSS).
 fn counts(ui: &mut UiDocument, t: &mut Tray) {
-	let Some(el) = t.dom.as_ref().map(|d| d.counts) else {
+	let Some((el, total)) = t.dom.as_ref().map(|d| (d.counts, d.total)) else {
 		return;
 	};
 	let n = tally(t);
+	let label = if t.cards.iter().all(|c| c.agent || c.r#ref == "done") {
+		tr!("tray.agents")
+	} else {
+		tr!("tray.agents_and_jobs")
+	};
+	let said = format!("{label} {}", n.iter().sum::<usize>());
+	if ui.text_content(total) != said {
+		ui.set_text(total, &said);
+	}
 	if n == t.counted && !ui.children(el).is_empty() {
 		return;
 	}
@@ -1318,11 +1284,15 @@ fn counts(ui: &mut UiDocument, t: &mut Tray) {
 			let num = ui.create(Tag::Span);
 			ui.append_text(num, &count.to_string());
 			ui.append(s, num);
+			let word = ui.create(Tag::Span);
+			ui.add_class(word, "sf-tray-count-word");
+			ui.append_text(word, &status.word());
+			ui.append(s, word);
 			ui.append(parent, s);
 			s
 		},
 		|ui, row, _, count| {
-			if let Some(&num) = ui.children(row).last() {
+			if let Some(&num) = ui.children(row).get(1) {
 				ui.set_text(num, &count.to_string());
 			}
 		},
@@ -1440,43 +1410,22 @@ fn build(cx: &mut Cx<'_>, el: NodeId, id: &str) -> Dom {
 	ui.add_class(el, Tier::Full.class());
 	let peek = div(ui, el, "sf-tray-peek", Tag::Div);
 	let cards = div(ui, el, "sf-tray-cards", Tag::Div);
-	// Before the strip, outside it: it never scrolls, and the cards' width
-	// is the strip's.
+	// Before the list, outside it: it never scrolls.
 	let main = div(ui, cards, "sf-tray-main", Tag::Button);
 	ui.set_attr(main, "tabindex", "-1");
 	ui.set_attr(main, "id", format!("sf-tray-main-{id}"));
 	ui.set_attr(main, "aria-label", tr!("tray.main_session"));
+	chips::append_icon(ui, main, Icon::ChevR);
 	let main_label = div(ui, main, "sf-tray-main-label", Tag::Span);
 	ui.append_text(main_label, &tr!("tray.main"));
 	let strip = div(ui, cards, "sf-tray-strip", Tag::Div);
 	ui.set_attr(strip, "role", "listbox");
 	ui.set_attr(strip, "tabindex", "0");
 	ui.set_attr(strip, "aria-label", tr!("tray.agents_and_jobs"));
-	ui.set_attr(strip, "aria-orientation", "horizontal");
-	let chev = |ui: &mut UiDocument, class: &str, label: &str| {
-		let b = div(ui, cards, "sf-tray-chev", Tag::Button);
-		ui.add_class(b, class);
-		ui.set_attr(b, "tabindex", "-1");
-		ui.set_attr(b, "aria-label", label.to_owned());
-		ui.set_attr(b, "title", label.to_owned());
-		chips::append_icon(ui, b, Icon::ChevR);
-		b
-	};
-	let prev = chev(ui, "prev", &tr!("tray.previous_cards"));
-	let next = chev(ui, "next", &tr!("tray.next_cards"));
-	// The lane under the cards: the scrubber, the counts, the Tape button.
+	ui.set_attr(strip, "aria-orientation", "vertical");
+	// The header (the one line's end): how many, the counts, the Tape button.
 	let lane = div(ui, cards, "sf-tray-lane", Tag::Div);
-	let scrub = div(ui, lane, "sf-tray-scrub", Tag::Div);
-	ui.set_attr(scrub, "aria-hidden", "true");
-	let segs = div(ui, scrub, "sf-tray-segs", Tag::Div);
-	let win = div(ui, scrub, "sf-tray-win", Tag::Div);
-	let tip = div(ui, cards, "sf-tray-tip", Tag::Div);
-	ui.set_attr(tip, "aria-hidden", "true");
-	let dot = fleet::glyph(ui, tip, Status::Running);
-	ui.add_class(dot, "sf-tray-dot");
-	let name = div(ui, tip, "sf-tray-tip-name", Tag::B);
-	let word = div(ui, tip, "sf-tray-tip-word", Tag::Span);
-	let index = div(ui, tip, "sf-tray-tip-index", Tag::Span);
+	let total = div(ui, lane, "sf-tray-total", Tag::Span);
 	let counts = div(ui, lane, "sf-tray-counts", Tag::Span);
 	let tape = div(ui, lane, "sf-tray-tape", Tag::Button);
 	ui.set_attr(tape, "tabindex", "-1");
@@ -1536,7 +1485,7 @@ fn build(cx: &mut Cx<'_>, el: NodeId, id: &str) -> Dom {
 		if let Some(t) = tray_mut(st, &key)
 			&& let Some(strip) = t.dom.as_ref().map(|d| d.strip)
 		{
-			t.press = Some(ui.node(strip).scroll[0]);
+			t.press = Some(ui.node(strip).scroll[1]);
 		}
 	});
 	let key = id.to_owned();
@@ -1615,9 +1564,9 @@ fn build(cx: &mut Cx<'_>, el: NodeId, id: &str) -> Dom {
 	cx.on(strip, EventKind::Scroll, move |st, ui, _ev| {
 		if let Some(t) = tray_mut(st, &key) {
 			window(ui, t);
-			let left = t.dom.as_ref().map(|d| ui.node(d.strip).scroll[0]);
-			if let (Some(at), Some(left)) = (t.press, left)
-				&& (left - at).abs() > PRESS_SLIP
+			let top = t.dom.as_ref().map(|d| ui.node(d.strip).scroll[1]);
+			if let (Some(at), Some(top)) = (t.press, top)
+				&& (top - at).abs() > PRESS_SLIP
 			{
 				t.press = None;
 				ui.deny_click();
@@ -1628,63 +1577,6 @@ fn build(cx: &mut Cx<'_>, el: NodeId, id: &str) -> Dom {
 	cx.on(cards, EventKind::Wheel, move |st, ui, ev| {
 		if let Some(t) = tray_mut(st, &key) {
 			wheel(ui, t, ev);
-		}
-	});
-	for (button, dir) in [(prev, -1), (next, 1)] {
-		let key = id.to_owned();
-		cx.on(button, EventKind::Click, move |st, ui, ev| {
-			ev.stop();
-			if let Some(t) = tray_mut(st, &key) {
-				page(ui, t, dir);
-			}
-		});
-	}
-	let key = id.to_owned();
-	cx.on(scrub, EventKind::PointerDown, move |st, ui, ev| {
-		if ev.button != stencil_ui::PointerButton::Primary {
-			return;
-		}
-		let Some(t) = tray_mut(st, &key) else { return };
-		if t.cards.is_empty() {
-			return;
-		}
-		ev.prevent();
-		ev.stop();
-		ev.keep_focus();
-		ui.set_pointer_capture(ev.current);
-		t.drag = true;
-		draw(ui, t);
-		drag_to(ui, t, ev.x);
-		show_tip(ui, t, ev.x);
-	});
-	let key = id.to_owned();
-	cx.on(scrub, EventKind::PointerMove, move |st, ui, ev| {
-		let Some(t) = tray_mut(st, &key) else { return };
-		if t.drag {
-			drag_to(ui, t, ev.x);
-		}
-		show_tip(ui, t, ev.x);
-	});
-	let key = id.to_owned();
-	cx.on(scrub, EventKind::PointerUp, move |st, ui, ev| {
-		let Some(t) = tray_mut(st, &key) else { return };
-		if !t.drag {
-			return;
-		}
-		ev.stop();
-		ui.release_pointer_capture();
-		t.drag = false;
-		if let Some(i) = scrub_index(ui, t, ev.x) {
-			select(ui, t, i, Reveal::Center);
-		}
-		draw(ui, t);
-	});
-	let key = id.to_owned();
-	cx.on(scrub, EventKind::PointerLeave, move |st, ui, _ev| {
-		if let Some(t) = tray_mut(st, &key)
-			&& !t.drag
-		{
-			hide_tip(ui, t);
 		}
 	});
 	let (dots, more) = mount_dots(cx, id);
@@ -1716,32 +1608,14 @@ fn build(cx: &mut Cx<'_>, el: NodeId, id: &str) -> Dom {
 		opening(st, ui, &key, &asks);
 		send(st, &key, asks);
 	});
-	// The MAIN bar goes back to the main session while the user views a
+	// The Main button goes back to the main session while the user views a
 	// subagent; on the main session it only says where they are.
 	let key = id.to_owned();
 	cx.on(main, EventKind::Click, move |st, ui, ev| {
 		ev.stop();
 		back_to_main(st, ui, &key, ev);
 	});
-	Dom {
-		root: el,
-		peek,
-		cards,
-		strip,
-		segs,
-		win,
-		tip,
-		dot,
-		name,
-		word,
-		index,
-		counts,
-		tape,
-		dots,
-		more,
-		float,
-		main,
-	}
+	Dom { root: el, peek, cards, strip, total, counts, tape, dots, more, float, main }
 }
 
 /// Creates the dots tier's dots (drawn into the status row by [`sync`]) and
@@ -2096,7 +1970,7 @@ enum Then {
 	HandBack,
 	/// It goes back, and cards the user opened fold ([`fold`]).
 	Fold,
-	/// The MAIN bar's way back runs ([`back_to_main`]).
+	/// Main's way back runs ([`back_to_main`]).
 	Main,
 }
 
@@ -2118,7 +1992,7 @@ fn keydown(st: &mut State, ui: &mut UiDocument, id: &str, ev: &mut Event) -> Vec
 	let n = t.cards.len();
 	let at = t.sel_index();
 	let rows = t.done_rows.len();
-	// The MAIN bar is part of the row while it is the way back, and keeps
+	// Main is part of the list while it is the way back, and keeps
 	// the keyboard once it went back.
 	let main = (t.backable() || t.on_main) && t.tier != Tier::Dots;
 	let on_main = main && t.on_main;
@@ -2154,9 +2028,14 @@ fn keydown(st: &mut State, ui: &mut UiDocument, id: &str, ev: &mut Event) -> Vec
 			let r = t.done_rows[t.done_at.unwrap_or(0)].1.clone();
 			(vec![Ask::Open(r)], Then::Stay)
 		},
-		Key::Up => (Vec::new(), Then::Stay),
-		Key::Down | Key::Tab => (Vec::new(), Then::HandBack),
-		// ← past the first card onto the bar stops there; ← again goes back.
+		// Down past the last row (and from the one line or the dots) is the
+		// composer, right under it.
+		Key::Down if t.tier != Tier::Full || (!on_main && at.is_none_or(|i| i + 1 >= n)) => {
+			(Vec::new(), Then::HandBack)
+		},
+		Key::Up if t.tier != Tier::Full => (Vec::new(), Then::Stay),
+		Key::Tab => (Vec::new(), Then::HandBack),
+		// ← past the first card onto Main stops there; ← again goes back.
 		Key::Enter | Key::Left if on_main => (Vec::new(), Then::Main),
 		// The dots tier moves along its dots, the card floating over each.
 		Key::Left | Key::Right | Key::Home | Key::End if t.tier == Tier::Dots => {
@@ -2173,13 +2052,13 @@ fn keydown(st: &mut State, ui: &mut UiDocument, id: &str, ev: &mut Event) -> Vec
 			}
 			(Vec::new(), Then::Stay)
 		},
-		Key::Left | Key::Right | Key::Home | Key::End if n > 0 => {
-			// Slots left to right, the MAIN bar first while it is in the row.
+		Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End if n > 0 => {
+			// Slots in order, Main first while it is the way back.
 			let first = usize::from(!main);
 			let slot = if on_main { 0 } else { at.unwrap_or(0) + 1 };
 			let to = match key {
-				Key::Left => slot.saturating_sub(1).max(first),
-				Key::Right => (slot + 1).min(n),
+				Key::Left | Key::Up => slot.saturating_sub(1).max(first),
+				Key::Right | Key::Down => (slot + 1).min(n),
 				Key::Home => first,
 				_ => n,
 			};
@@ -2187,7 +2066,7 @@ fn keydown(st: &mut State, ui: &mut UiDocument, id: &str, ev: &mut Event) -> Vec
 			if to == 0 {
 				t.on_main = true;
 				draw(ui, t);
-				// The bar has no look: an open one closes.
+				// Main has no look: an open one closes.
 				let asks: Vec<Ask> = look.map(|_| Ask::Peek(String::new())).into_iter().collect();
 				(asks, Then::Stay)
 			} else {
@@ -2344,115 +2223,50 @@ fn select(ui: &mut UiDocument, t: &mut Tray, i: usize, reveal: Reveal) {
 	let Some(strip) = t.dom.as_ref().map(|d| d.strip) else {
 		return;
 	};
-	if !t.over || t.cw <= 0.0 {
+	if t.tier != Tier::Full || !t.over || t.rh <= 0.0 {
 		return;
 	}
-	let s = ui.node(strip).scroll[0];
-	let w = ui.box_size(strip).w;
+	let s = ui.node(strip).scroll[1];
 	#[expect(clippy::cast_precision_loss, reason = "card counts")]
 	let to = match reveal {
 		Reveal::Nearest | Reveal::Step => {
-			let (l, r) = (i as f32 * t.cw, (i + 1) as f32 * t.cw);
-			if l < s + 1.0 {
-				l
-			} else if r > s + w - 1.0 {
-				r - w
+			let h = t.per as f32 * t.rh;
+			let (top, bottom) = (i as f32 * t.rh, (i + 1) as f32 * t.rh);
+			if top < s {
+				top
+			} else if bottom > s + h {
+				bottom - h
 			} else {
 				return;
 			}
 		},
-		Reveal::Center => centred(t, i) as f32 * t.cw,
+		Reveal::Center => centred(t, i) as f32 * t.rh,
 	};
 	if reveal == Reveal::Step {
-		ui.scroll_to(strip, to, 0.0, ScrollBehavior::Instant);
+		ui.scroll_to(strip, 0.0, to, ScrollBehavior::Instant);
 	} else {
 		scroll(ui, strip, to);
 	}
 }
 
-/// The first card of the page centred on card `i`, as far as the row's
+/// The first row shown with card `i` in the middle, as far as the list's
 /// ends let it.
 fn centred(t: &Tray, i: usize) -> usize {
 	i.saturating_sub((t.per.max(1) - 1) / 2)
 		.min(t.cards.len().saturating_sub(t.per))
 }
 
-/// Glides the row to `left` (window px).
-fn scroll(ui: &mut UiDocument, strip: NodeId, left: f32) {
-	ui.scroll_to(strip, left, 0.0, ScrollBehavior::Smooth);
+/// Glides the list to `top` (window px).
+fn scroll(ui: &mut UiDocument, strip: NodeId, top: f32) {
+	ui.scroll_to(strip, 0.0, top, ScrollBehavior::Smooth);
 }
 
-/// Pages the row by `k` cards in `dir`.
-fn page(ui: &mut UiDocument, t: &Tray, dir: i32) {
-	let Some(strip) = t.dom.as_ref().map(|d| d.strip) else {
-		return;
-	};
-	if t.cw <= 0.0 {
-		return;
-	}
-	let first = first_shown(ui, t);
-	let last = t.cards.len().saturating_sub(t.per);
-	let to = if dir < 0 {
-		first.saturating_sub(t.per)
-	} else {
-		(first + t.per).min(last)
-	};
-	#[expect(clippy::cast_precision_loss, reason = "card counts")]
-	let left = to as f32 * t.cw;
-	scroll(ui, strip, left);
-}
-
-/// The card at the row's left edge.
-fn first_shown(ui: &UiDocument, t: &Tray) -> usize {
-	let Some(strip) = t.dom.as_ref().map(|d| d.strip) else {
-		return 0;
-	};
-	if t.cw <= 0.0 {
-		return 0;
-	}
-	#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a card index")]
-	let first = (ui.node(strip).scroll[0] / t.cw).round().max(0.0) as usize;
-	first
-}
-
-/// A wheel over the cards: a vertical one moves the row sideways, a card a
-/// [`WHEEL_STEP`]; a sideways one scrolls it natively.
+/// A wheel over the cards: the list scrolls natively, the one line rolls
+/// ([`roll`]).
 fn wheel(ui: &mut UiDocument, t: &mut Tray, ev: &mut Event) {
-	let d = ev.delta;
 	if t.tier == Tier::Row {
+		let d = ev.delta;
 		roll(ui, t, ev, if d.x.abs() > d.y.abs() { d.x } else { d.y });
-		return;
-	}
-	if !t.over || d.x.abs() > d.y.abs() || t.cw <= 0.0 {
-		return;
-	}
-	ev.prevent();
-	ev.stop();
-	let now = ui.now;
-	if now - t.wheel.2 > WHEEL_RUN_MS {
-		t.wheel = (0.0, None, now);
-	}
-	t.wheel.2 = now;
-	t.wheel.0 += if ev.precise { d.y } else { d.y * 33.0 };
-	#[expect(clippy::cast_possible_truncation, reason = "whole steps")]
-	let steps = (t.wheel.0 / WHEEL_STEP).trunc() as i64;
-	if steps == 0 {
-		return;
-	}
-	#[expect(clippy::cast_precision_loss, reason = "whole steps")]
-	{
-		t.wheel.0 -= steps as f32 * WHEEL_STEP;
-	}
-	let from = t.wheel.1.unwrap_or_else(|| first_shown(ui, t));
-	let last = t.cards.len().saturating_sub(t.per);
-	let to = from
-		.saturating_add_signed(isize::try_from(steps).unwrap_or(0))
-		.min(last);
-	t.wheel.1 = Some(to);
-	if let Some(strip) = t.dom.as_ref().map(|d| d.strip) {
-		#[expect(clippy::cast_precision_loss, reason = "card counts")]
-		let left = to as f32 * t.cw;
-		scroll(ui, strip, left);
 	}
 }
 
@@ -2465,10 +2279,10 @@ fn roll(ui: &mut UiDocument, t: &mut Tray, ev: &mut Event, d: f32) {
 	ev.prevent();
 	ev.stop();
 	let now = ui.now;
-	if now - t.wheel.2 > WHEEL_RUN_MS {
-		t.wheel = (0.0, None, now);
+	if now - t.wheel.1 > WHEEL_RUN_MS {
+		t.wheel.0 = 0.0;
 	}
-	t.wheel.2 = now;
+	t.wheel.1 = now;
 	t.wheel.0 += if ev.precise { d } else { d * 33.0 };
 	#[expect(clippy::cast_possible_truncation, reason = "whole steps")]
 	let steps = (t.wheel.0 / WHEEL_STEP).trunc() as i64;
@@ -2496,98 +2310,7 @@ fn dot_at(ui: &UiDocument, t: &Tray, target: NodeId) -> Option<usize> {
 	})
 }
 
-/// Where window x `x` falls on the scrubber, in cards (`0..n`).
-fn scrub_at(ui: &UiDocument, t: &Tray, x: f32) -> Option<f32> {
-	let segs = t.dom.as_ref()?.segs;
-	let r = ui.rect_now(segs).raw();
-	if r.w <= 0.0 || t.cards.is_empty() {
-		return None;
-	}
-	#[expect(clippy::cast_precision_loss, reason = "card counts")]
-	Some(((x - r.x) / r.w).clamp(0.0, 0.99999) * t.cards.len() as f32)
-}
-
-/// The card under scrubber x `x`.
-fn scrub_index(ui: &UiDocument, t: &Tray, x: f32) -> Option<usize> {
-	#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a card index")]
-	scrub_at(ui, t, x).map(|p| p as usize)
-}
-
-/// Scrolls the row live to the scrubber's x `x`, centring what is there.
-fn drag_to(ui: &mut UiDocument, t: &Tray, x: f32) {
-	let (Some(p), Some(strip)) = (scrub_at(ui, t, x), t.dom.as_ref().map(|d| d.strip)) else {
-		return;
-	};
-	let w = ui.box_size(strip).w;
-	let max = ui.max_scroll(strip)[0];
-	ui.scroll_to(strip, (p * t.cw - w / 2.0).clamp(0.0, max), 0.0, ScrollBehavior::Instant);
-}
-
-/// Names the card under scrubber x `x` in the label over it.
-fn show_tip(ui: &mut UiDocument, t: &Tray, x: f32) {
-	let Some(i) = scrub_index(ui, t, x) else {
-		return;
-	};
-	let (Some(d), Some(c)) = (t.dom.as_ref(), t.cards.get(i)) else {
-		return;
-	};
-	mark_status(ui, d.dot, c);
-	fleet::shape(ui, d.dot, c.status);
-	ui.set_text(d.name, &c.name);
-	ui.set_text(d.word, &c.status.word());
-	ui.set_text(d.index, &format!("{}/{}", i + 1, t.cards.len()));
-	ui.add_class(d.tip, "on");
-	for (k, &seg) in t.segs.iter().enumerate() {
-		ui.toggle_class(seg, "hov", k == i);
-	}
-	let Some(&seg) = t.segs.get(i) else {
-		return;
-	};
-	// Its flush lays the label out with the text set above: the last layout's
-	// width is the previous card's, and a longer name would run off the tray.
-	let zoom = ui.zoom_of(d.tip);
-	let (box_, s) = (ui.rect_now(d.cards).raw(), ui.rect_now(seg).raw());
-	let w = ui.box_size(d.tip).w;
-	let left = (s.center().x - box_.x - w / 2.0).clamp(6.0, (box_.w - w - 6.0).max(6.0));
-	ui.style(d.tip)
-		.var("--sf-tray-tip-x", Length::Px(zoom.local(left)));
-}
-
-/// Hides the scrubber's label.
-fn hide_tip(ui: &mut UiDocument, t: &Tray) {
-	let Some(d) = t.dom.as_ref() else { return };
-	ui.remove_class(d.tip, "on");
-	for &seg in &t.segs {
-		ui.remove_class(seg, "hov");
-	}
-}
-
-/// One scrubber segment per card, in display order, in its state.
-fn sync_segs(ui: &mut UiDocument, t: &mut Tray) {
-	let Some(segs) = t.dom.as_ref().map(|d| d.segs) else {
-		return;
-	};
-	while t.segs.len() > t.cards.len() {
-		if let Some(s) = t.segs.pop() {
-			ui.remove(s);
-		}
-	}
-	while t.segs.len() < t.cards.len() {
-		let s = ui.create(Tag::I);
-		// Its state's shape over it (CSS shows those that ask for the user).
-		fleet::glyph(ui, s, Status::Running);
-		ui.append(segs, s);
-		t.segs.push(s);
-	}
-	for (seg, c) in t.segs.iter().zip(&t.cards) {
-		mark_status(ui, *seg, c);
-		if let Some(&g) = ui.children(*seg).first() {
-			fleet::shape(ui, g, c.status);
-		}
-	}
-}
-
-/// Gives `el` (the card, its segment, dot or closer look) card `c`'s state:
+/// Gives `el` (the card, its dot or closer look) card `c`'s state:
 /// `data-status`, and `data-waiting` while it only waits.
 fn mark_status(ui: &mut UiDocument, el: NodeId, c: &Card) {
 	ui.set_attr(el, "data-status", c.status.name());
@@ -2634,17 +2357,12 @@ fn draw(ui: &mut UiDocument, t: &Tray) {
 	}
 	ui.toggle_class(d.root, "peek", t.open.is_some());
 	ui.toggle_class(d.root, "over", t.over);
-	ui.toggle_class(d.root, "free", t.drag);
 	ui.toggle_class(d.root, "empty", t.cards.is_empty());
-	for (i, &seg) in t.segs.iter().enumerate() {
-		ui.toggle_class(seg, "sel", Some(i) == sel);
-		ui.toggle_class(seg, "viewed", Some(i) == viewed);
-	}
 	seat(ui, t, sel);
 	window(ui, t);
 }
 
-/// The MAIN bar `main` (see the module docs): the way back while the user
+/// The Main button `main` (see the module docs): the way back while the user
 /// views a subagent (`.live`, titled; `.sel` while the keyboard is on it,
 /// `on_main`), else where they are (`aria-current`, disabled).
 fn main_bar(ui: &mut UiDocument, t: &Tray, main: NodeId, on_main: bool) {
@@ -2665,7 +2383,7 @@ fn main_bar(ui: &mut UiDocument, t: &Tray, main: NodeId, on_main: bool) {
 /// Goes back to the main session from the subagent the user views, as the
 /// viewing header's exit does: its own click action, run on it (`ev` the
 /// press). Nothing on the main session. The keyboard stays in the row (a
-/// click brings it there), on the MAIN bar, to switch on from there.
+/// click brings it there), on Main, to switch on from there.
 fn back_to_main(st: &mut State, ui: &mut UiDocument, id: &str, ev: &Event) -> bool {
 	let Some(t) = tray_mut(st, id) else {
 		return false;
@@ -2731,7 +2449,7 @@ fn seat(ui: &mut UiDocument, t: &Tray, sel: Option<usize>) {
 }
 
 /// The dots tier's dots ([`dot_runs`]), in the cards' order (the program's,
-/// as the cards and the scrubber show them). At most [`MAX_DOTS`], then `+N`
+/// as the list shows them). At most [`MAX_DOTS`], then `+N`
 /// naming how many more. Nothing at all without cards, or in another tier.
 fn sync_dots(ui: &mut UiDocument, t: &mut Tray) {
 	let Some((root, dots, more)) = t.dom.as_ref().map(|d| (d.root, d.dots, d.more)) else {
@@ -2851,31 +2569,14 @@ fn stack(ui: &mut UiDocument, el: NodeId, n: usize) {
 	}
 }
 
-/// Follows the row's scroll: the fades and chevrons on the sides that have
-/// more, the scrubber's window.
+/// Follows the list's scroll: the fades on the ends that have more.
 fn window(ui: &mut UiDocument, t: &Tray) {
 	let Some(d) = t.dom.as_ref() else { return };
-	let s = ui.node(d.strip).scroll[0];
-	let max = ui.max_scroll(d.strip)[0];
-	ui.toggle_class(d.root, "more-l", t.over && s > 1.0);
-	ui.toggle_class(d.root, "more-r", t.over && s < max - 1.0);
-	let n = t.cards.len();
-	if n == 0 || t.cw <= 0.0 {
-		return;
-	}
-	let w = ui.box_size(d.strip).w;
-	#[expect(clippy::cast_precision_loss, reason = "card counts")]
-	let nf = n as f32;
-	let a = s / t.cw;
-	let b = (s + w) / t.cw;
-	ui.style(d.win)
-		.var("--sf-tray-win-l", Length::Percent(a / nf * 100.0))
-		.var("--sf-tray-win-w", Length::Percent((b.min(nf) - a) / nf * 100.0));
-	for (i, &seg) in t.segs.iter().enumerate() {
-		#[expect(clippy::cast_precision_loss, reason = "card counts")]
-		let i = i as f32;
-		ui.toggle_class(seg, "out", i + 1.0 <= a + 0.05 || i >= b - 0.05);
-	}
+	let s = ui.node(d.strip).scroll[1];
+	let max = ui.max_scroll(d.strip)[1];
+	let over = t.over && t.tier == Tier::Full;
+	ui.toggle_class(d.root, "more-t", over && s > 1.0);
+	ui.toggle_class(d.root, "more-b", over && s < max - 1.0);
 }
 
 /// The keyboard comes into the row (←←, omp's `focus` bump, the dots'
@@ -2926,16 +2627,15 @@ fn give_back(ui: &mut UiDocument, t: &mut Tray) {
 	}
 }
 
-/// Fits the row to its width (see the module docs): cards a page, the
-/// cards' width and the overflow, the tier the pane has room for, and how
-/// much the cards' first lines give up for their names ([`clocks`]).
+/// Fits the tray to its pane (see the module docs): the tier it has room
+/// for, the rows the list shows and the overflow, and the cards' clocks in
+/// words ([`clocks`]).
 pub fn fit(cx: &mut Cx<'_>, _node: &Node, m: &mut Mounted) {
 	size(cx, m);
 	clocks(cx, m);
 }
 
-/// [`fit`]'s measures: cards a page, their width, the overflow, the tier and
-/// the [`Squeeze`] their width asks for.
+/// [`fit`]'s measures: the tier, the rows the list shows and the overflow.
 fn size(cx: &mut Cx<'_>, m: &mut Mounted) {
 	let regions = cx.st.regions;
 	let editor = crate::view::composer(cx);
@@ -2950,89 +2650,73 @@ fn size(cx: &mut Cx<'_>, m: &mut Mounted) {
 		ui.inclusive_ancestors(el)
 			.find(|&a| ui.parent(a) == Some(regions[1]))
 	});
-	t.room = if t.phone {
-		Tier::Full
+	let room = if t.phone {
+		f32::INFINITY
 	} else {
-		tier(ui, regions, root, floor)
+		room(ui, regions, root, floor)
 	};
+	t.room = Tier::of(room);
 	apply(ui, t);
 	ride(ui, t, regions[1], editor);
 	let zoom = ui.zoom_of(strip).at_least(0.01);
-	let w = ui.box_size(strip).w;
-	let local = zoom.local(w);
+	let tight = zoom.local(ui.box_size(root).w) < TIGHT;
+	ui.toggle_class(root, "tight", tight);
 	let n = t.cards.len();
-	#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "cards a page")]
-	let per = if local < NARROW {
-		1
-	} else {
-		((local / MIN_CARD).floor() as usize).max(1)
-	};
+	#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a row count")]
+	let fitting = ((room.max(FULL_H) - CHROME_H) / ROW).min(MAX_ROWS) as usize;
+	let per = n.clamp(1, fitting);
 	let over = n > per;
-	#[expect(clippy::cast_precision_loss, reason = "card counts")]
-	let cw = if over {
-		w / per as f32
-	} else if n <= 1 {
-		w.min(LONE * zoom.factor())
-	} else {
-		w / n as f32
-	};
+	let rh = ROW * zoom.factor();
 	// The status row gives way by the tray's width: the todo's label under
 	// 640px.
 	if let Some(head) = t.head.filter(|&h| ui.contains(h)) {
 		let width = zoom.local(ui.box_size(head).w);
 		ui.toggle_class(head, "sf-tray-n640", width < 640.0);
 	}
-	// Decided once for the row by the cards' width, so neighbours read alike
-	// whatever their names; the one-line tier and the floating card have room.
-	let squeeze = if t.tier == Tier::Full {
-		Squeeze::of(zoom.local(cw))
-	} else {
-		Squeeze::Roomy
-	};
-	t.squeeze = squeeze;
-	if (t.per, t.over, t.cw) == (per, over, cw) {
+	if (t.per, t.over, t.rh) == (per, over, rh) {
 		return;
 	}
 	t.per = per;
 	t.over = over;
-	t.cw = cw;
-	ui.style(strip)
-		.var("--sf-tray-cw", Length::Px(zoom.local(cw)));
+	t.rh = rh;
+	if let Some(cards) = t.dom.as_ref().map(|d| d.cards) {
+		list_height(ui, cards, per);
+	}
 	draw(ui, t);
 }
 
-/// The cards' clocks in the form the row's [`Squeeze`] allows: one unit
-/// ([`Format::Brief`]) on every card's `omp.tray.time` while squeezed, as
-/// omp sent them otherwise.
+/// Gives the list in `cards` the height of `rows` rows.
+#[expect(clippy::cast_precision_loss, reason = "a row count")]
+fn list_height(ui: &mut UiDocument, cards: NodeId, rows: usize) {
+	ui.style(cards)
+		.var("--sf-tray-list", Length::Px(rows as f32 * ROW));
+}
+
+/// The cards' clocks (`omp.tray.time`) in words ([`Format::Words`]).
 fn clocks(cx: &mut Cx<'_>, m: &mut Mounted) {
 	let doc = cx.doc();
 	let Some(t) = m.state.as_mut().and_then(|s| s.downcast_mut::<Tray>()) else {
 		return;
 	};
-	let brief = t.squeeze != Squeeze::Roomy;
-	if !brief && t.briefed.is_empty() {
-		return;
-	}
 	let times = t
 		.cards
 		.iter()
-		.filter(|_| brief)
 		.filter_map(|c| doc.get(&c.id))
 		.filter_map(|card| find_role(doc, card, "omp.tray.time"))
 		.map(Node::id);
-	if times.clone().eq(t.briefed.iter().map(String::as_str)) {
+	if times.clone().eq(t.worded.iter().map(String::as_str)) {
 		return;
 	}
 	let want: Vec<String> = times.map(str::to_owned).collect();
-	for id in &t.briefed {
+	for id in &t.worded {
 		if !want.contains(id) {
 			reformat(cx, id, None);
 		}
 	}
 	for id in &want {
-		reformat(cx, id, Some(Format::Brief));
+		reformat(cx, id, Some(Format::Words));
 	}
-	t.briefed = want;
+	t.worded = want;
 }
 
 /// The composer's context line rides the tray while it shows: it lies along
@@ -3145,16 +2829,16 @@ fn unride(ui: &mut UiDocument, dock: NodeId) -> bool {
 	true
 }
 
-/// The tier the pane has room for (see [`Tier`]): the pane is what the
-/// layer covers; the composer's dock child (`floor`) and what follows it
+/// The room (CSS px) the pane leaves the tray (see [`Tier`]): the pane is what
+/// the layer covers; the composer's dock child (`floor`) and what follows it
 /// take it from the composer's top to the pane's bottom, and what omp docks
 /// between the tray and the composer (an older omp's queue), which shows
 /// above the tray's header ([`sync`]), takes its own height and the dock's
 /// gap too.
-fn tier(ui: &mut UiDocument, regions: [NodeId; 3], root: NodeId, floor: Option<NodeId>) -> Tier {
+fn room(ui: &mut UiDocument, regions: [NodeId; 3], root: NodeId, floor: Option<NodeId>) -> f32 {
 	let pane = ui.box_size(regions[2]).h;
 	let (Some(parent), Some(after), true) = (ui.parent(root), floor, pane > 0.0) else {
-		return Tier::Full;
+		return f32::INFINITY;
 	};
 	let kids = ui.children(parent).to_vec();
 	let between: f32 = kids
@@ -3189,7 +2873,7 @@ fn tier(ui: &mut UiDocument, regions: [NodeId; 3], root: NodeId, floor: Option<N
 	};
 	let rest = d.y + d.h - ui.rect_now(after).raw().y + 2.0 * inset + between;
 	let zoom = ui.zoom_of(root).at_least(0.01);
-	Tier::of(zoom.local(pane - rest) - TRANSCRIPT)
+	zoom.local(pane - rest) - TRANSCRIPT
 }
 
 /// The cards come in for the user (←←, the dots' `+N` or a dot) and take
@@ -3256,6 +2940,16 @@ fn set_tier(ui: &mut UiDocument, t: &mut Tray, tier: Tier) {
 		for each in [Tier::Full, Tier::Row, Tier::Dots] {
 			ui.toggle_class(root, each.class(), each == tier);
 		}
+	}
+	if let Some(strip) = t.dom.as_ref().map(|d| d.strip) {
+		let along = if tier == Tier::Full {
+			"vertical"
+		} else {
+			// The one line shows its card from the top.
+			ui.scroll_to(strip, 0.0, 0.0, ScrollBehavior::Instant);
+			"horizontal"
+		};
+		ui.set_attr(strip, "aria-orientation", along);
 	}
 	style_head(ui, t);
 	sync_dots(ui, t);
@@ -3364,7 +3058,7 @@ pub(crate) fn sync(cx: &mut Cx<'_>, keyboard: Option<Keyboard>) -> bool {
 		t.viewing = agent;
 		t.nested = nested;
 		t.exit = exit;
-		// Back on the main session the keyboard stays on the MAIN bar if
+		// Back on the main session the keyboard stays on Main if
 		// it went back from there.
 		if !t.backable() && !t.focused(cx.ui) {
 			t.on_main = false;
@@ -3497,9 +3191,8 @@ pub(crate) fn sync(cx: &mut Cx<'_>, keyboard: Option<Keyboard>) -> bool {
 	changed
 }
 
-/// Places the cards in the strip in display order, numbers them for
-/// assistive technology and gives the scrubber's segments their states, in
-/// the same order.
+/// Places the cards in the strip in display order and numbers them for
+/// assistive technology.
 fn arrange(ui: &mut UiDocument, t: &mut Tray, strip: NodeId) {
 	let els: Vec<NodeId> = t.cards.iter().map(|c| c.el).collect();
 	place(ui, strip, &els);
@@ -3508,17 +3201,20 @@ fn arrange(ui: &mut UiDocument, t: &mut Tray, strip: NodeId) {
 		ui.set_attr(c.el, "aria-posinset", (i + 1).to_string());
 		ui.set_attr(c.el, "aria-setsize", n.clone());
 	}
-	sync_segs(ui, t);
 	sync_dots(ui, t);
 	counts(ui, t);
 }
 
-/// The row at rest: it glides home ([`Tray::home`]) once the user left it.
+/// The list at rest: it glides home ([`Tray::home`]) once the user left it.
 /// Returns when it next needs a call.
 fn rest(ui: &mut UiDocument, t: &mut Tray, now: f64) -> Option<f64> {
 	let strip = t.dom.as_ref()?.strip;
-	let home = t.home().min(ui.max_scroll(strip)[0]);
-	if (ui.node(strip).scroll[0] - home).abs() > 0.5 {
+	let home = if t.tier == Tier::Full {
+		t.home().min(ui.max_scroll(strip)[1])
+	} else {
+		0.0
+	};
+	if (ui.node(strip).scroll[1] - home).abs() > 0.5 {
 		if !t.gliding {
 			t.gliding = true;
 			scroll(ui, strip, home);
@@ -3602,8 +3298,8 @@ pub fn tick(ui: &mut UiDocument, st: &mut State, now: f64) -> Option<f64> {
 			// The user took the row over: the glide home stops where it is.
 			t.gliding = false;
 			if let Some(strip) = t.dom.as_ref().map(|d| d.strip) {
-				let left = ui.node(strip).scroll[0];
-				ui.scroll_to(strip, left, 0.0, ScrollBehavior::Instant);
+				let top = ui.node(strip).scroll[1];
+				ui.scroll_to(strip, 0.0, top, ScrollBehavior::Instant);
 			}
 		}
 		due(t.rest_at(now));

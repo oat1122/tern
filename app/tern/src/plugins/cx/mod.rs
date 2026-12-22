@@ -314,7 +314,7 @@ fn borrow<'b, 'a>(app: &'b Shared<'a>) -> mlua::Result<RefMut<'b, &'a mut Tern>>
 /// `cx` hands out, `tern ls`'s ids on this machine), else what
 /// [`Session::resolve`](crate::session::Session::resolve) makes of it
 /// (`@focused`, a title, a program name).
-fn resolve_spec(session: &crate::session::Session, spec: &str) -> Option<u64> {
+pub(crate) fn resolve_spec(session: &crate::session::Session, spec: &str) -> Option<u64> {
 	spec
 		.trim()
 		.parse::<i64>()

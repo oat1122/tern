@@ -1683,6 +1683,26 @@ en = "a window's agents, as its plugins see them"
 [daemon.cli.agents_details]
 en = "`tern agents` prints a line for each agent of the window: its block, its state (working, waiting_input, idle or exited), its model and its title. --json prints all of each agent, as `cx.agents:list()` gives it to a plugin, with its last message; --all-windows asks every native window that accepts control commands. `transcript` prints the last N messages of AGENT's conversation (50, at most 1000). `wait` returns once AGENT is idle and prints its last message; if a chat prompt was queued, it waits for the new reply. It fails when the agent closes, exits or could not take its prompt. The SECONDS limit (30) includes time spent waiting for the window to reply; expiry exits with 124. AGENT is a block id, @focused, a title or a program name. List and transcript give each window 10 seconds to answer."
 
+[daemon.cli.team_summary]
+en = "the agent team of the window: its members and tasks"
+th = "ทีม agent ของหน้าต่าง: สมาชิกและงาน"
+
+[daemon.cli.team_ready_summary]
+en = "hand the proposed tasks to the user"
+th = "ส่งแผนงานให้ผู้ใช้อนุมัติ"
+
+[daemon.cli.team_none]
+en = "this window has no agent team; the user starts one with the Agent team button"
+th = "หน้าต่างนี้ยังไม่มีทีม agent ผู้ใช้เริ่มทีมได้จากปุ่มทีม agent"
+
+[daemon.cli.team_wrong_call]
+en = "that is not a team command, or its text is missing"
+th = "ไม่ใช่คำสั่งของทีม หรือยังไม่ได้ใส่ข้อความ"
+
+[daemon.cli.team_outside]
+en = "only an agent running in a block of the team can do that"
+th = "ทำได้เฉพาะ agent ที่รันอยู่ในบล็อกของทีม"
+
 [daemon.cli.last_takes_a_count]
 en = "--last takes a count of messages, not {n}"
 

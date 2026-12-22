@@ -2430,6 +2430,10 @@ vi = "Mở notebook…"
 zh-Hans = "打开笔记本…"
 zh-Hant = "開啟筆記本…"
 
+[core.commands.agent_team]
+en = "Agent team"
+th = "ทีม agent"
+
 [core.commands.new_board_block]
 en = "New board block"
 ar = "كتلة لوحة جديدة"

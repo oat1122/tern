@@ -1,0 +1,875 @@
+//! Agent teams: a lead that splits a goal into tasks, builders that do them
+//! and a reviewer that checks them, all working through one task list.
+//!
+//! The window owns the team and is its only writer. Agents act on it with
+//! `tern team` from their shells ([`Team::act`]); what one is to hear is
+//! queued for it ([`Member::queue`]) and handed over between its turns
+//! ([`Team::next_prompt`]), one message at a time, so no agent's running turn
+//! is cut into and none has to poll.
+//!
+//! A task goes `proposed → todo → working → review → done`, or `blocked`:
+//!
+//! - The lead proposes tasks and says when the plan is ready; nothing starts
+//!   before the user approves it ([`Team::approve_plan`]), which holds for
+//!   tasks it adds later too.
+//! - A builder has one task at a time, and two tasks naming the same file never
+//!   run at once: the builders share one folder.
+//! - Only another agent than the one that did a task can pass it.
+//!
+//! What keeps a team from running away: at most [`MAX_MEMBERS`] agents, none
+//! of which can add another; [`MAX_ROUNDS`] sent-back reviews and one reminder
+//! per task before it waits for the user; [`MAX_CHATTER`] messages between two
+//! agents without a task moving on; [`MAX_MESSAGES`] for the whole team before
+//! it pauses. Every message says which agent sent it and that it is not the
+//! user's word.
+
+use std::{collections::VecDeque, fmt::Write as _, path::PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Most agents in a team, the lead included.
+pub const MAX_MEMBERS: usize = 5;
+/// Most tasks a team takes.
+const MAX_TASKS: usize = 24;
+/// Reviews that may send a task back before it waits for the user.
+const MAX_ROUNDS: u8 = 2;
+/// Messages one agent may send another before a task has to move on.
+const MAX_CHATTER: u8 = 6;
+/// Messages between agents before the team pauses for the user.
+const MAX_MESSAGES: u32 = 120;
+/// Longest text an agent may pass on (bytes); more belongs in a file.
+const MAX_TEXT: usize = 8000;
+
+/// What an agent does in its team.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+	/// Splits the goal into tasks and reports at the end.
+	Lead,
+	/// Does tasks.
+	Builder,
+	/// Checks finished tasks.
+	Reviewer,
+}
+
+/// Where a task is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+	/// Planned; waits for the user's approval.
+	Proposed,
+	/// Approved; waits for its builder, or for another task's files.
+	Todo,
+	/// Its builder works on it.
+	Working,
+	/// The reviewer checks it.
+	Review,
+	/// It passed review.
+	Done,
+	/// Waits for the user ([`Task::note`] says why).
+	Blocked,
+}
+
+impl TaskState {
+	/// The word `tern team` prints for it.
+	pub const fn word(self) -> &'static str {
+		match self {
+			Self::Proposed => "proposed",
+			Self::Todo => "todo",
+			Self::Working => "working",
+			Self::Review => "review",
+			Self::Done => "done",
+			Self::Blocked => "blocked",
+		}
+	}
+}
+
+/// What the team as a whole does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+	/// The lead works out the first plan.
+	Planning,
+	/// Tasks are handed out.
+	Running,
+	/// Nothing is handed over until the user resumes.
+	Paused,
+	/// Every task is done.
+	Finished,
+	/// The user ended it.
+	Stopped,
+}
+
+/// One piece of work.
+#[derive(Clone, Debug)]
+pub struct Task {
+	/// Its number, from 1.
+	pub id:    u32,
+	/// What to do; its first line names it.
+	pub text:  String,
+	/// The member that does it (index into [`Team::members`]).
+	pub owner: usize,
+	/// Files and folders only this task may change while it runs.
+	pub files: Vec<String>,
+	/// Where it is.
+	pub state: TaskState,
+	/// What was last said about it: the result, or why it is blocked.
+	pub note:  String,
+	/// Reviews that sent it back.
+	rounds:    u8,
+	/// Its builder was reminded to report on it.
+	reminded:  bool,
+}
+
+/// One agent of the team.
+#[derive(Clone, Debug)]
+pub struct Member {
+	/// Its block.
+	pub pane:  u64,
+	/// What the others call it.
+	pub name:  String,
+	/// Its part.
+	pub role:  Role,
+	/// What it is to hear next, oldest first.
+	pub queue: VecDeque<String>,
+	/// It works on a turn, as last seen ([`Team::observe`]).
+	busy:      bool,
+	/// Its program ended.
+	pub gone:  bool,
+	/// It asked another agent something and has heard nothing since.
+	asked:     bool,
+	/// Messages it sent each member since a task last moved on.
+	chatter:   Vec<u8>,
+	/// What its last [`Act`] answered.
+	pub reply: String,
+}
+
+/// What an agent does to its team.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Act {
+	/// Proposes a task (the lead).
+	Add {
+		/// The builder that does it.
+		to:    String,
+		/// What it may change.
+		files: Vec<String>,
+		/// What to do.
+		text:  String,
+	},
+	/// The plan is complete (the lead).
+	Ready,
+	/// A task is finished and can be reviewed (its builder).
+	Done {
+		/// Its number.
+		task: u32,
+		/// What was done and checked.
+		note: String,
+	},
+	/// A task passes (the reviewer).
+	Pass {
+		/// Its number.
+		task: u32,
+		/// What was checked.
+		note: String,
+	},
+	/// A task goes back to its builder (the reviewer).
+	Reject {
+		/// Its number.
+		task: u32,
+		/// What is wrong.
+		note: String,
+	},
+	/// A task cannot go on without the user (its builder or the reviewer).
+	Block {
+		/// Its number.
+		task: u32,
+		/// What it needs.
+		note: String,
+	},
+	/// A message to one member.
+	Send {
+		/// Its name.
+		to:   String,
+		/// What it hears.
+		text: String,
+	},
+}
+
+/// A team of agents working toward one goal.
+#[derive(Clone, Debug)]
+pub struct Team {
+	/// What the user asked for.
+	pub goal:    String,
+	/// The folder they all work in.
+	pub dir:     PathBuf,
+	/// Its agents.
+	pub members: Vec<Member>,
+	/// Its tasks, in the order of their numbers.
+	pub tasks:   Vec<Task>,
+	/// What it does now.
+	pub phase:   Phase,
+	/// The lead said the plan is complete: proposed tasks can be approved.
+	pub ready:   bool,
+	/// Nobody works and nothing is queued, though tasks are open: the user
+	/// has to look.
+	pub stalled: bool,
+	/// The number of the newest task, removed ones included.
+	last_id:     u32,
+	/// Messages the agents sent each other.
+	messages:    u32,
+	/// The lead was told that everyone went quiet, since a task last moved on.
+	roused:      bool,
+}
+
+impl Team {
+	/// A team on `goal` in `dir`: its lead gets the goal, the others a word
+	/// about their part with their first task.
+	///
+	/// # Errors
+	/// A blank goal, no lead, builder or reviewer, or too many members.
+	pub fn new(
+		goal: String,
+		dir: PathBuf,
+		members: Vec<(u64, String, Role)>,
+	) -> Result<Self, &'static str> {
+		if goal.trim().is_empty() {
+			return Err("a team needs a goal");
+		}
+		let count = |role| members.iter().filter(|m| m.2 == role).count();
+		if count(Role::Lead) != 1 || count(Role::Builder) == 0 || count(Role::Reviewer) != 1 {
+			return Err("a team is one lead, one reviewer and at least one builder");
+		}
+		if members.len() > MAX_MEMBERS {
+			return Err("a team has at most five agents");
+		}
+		let len = members.len();
+		let members = members
+			.into_iter()
+			.map(|(pane, name, role)| Member {
+				pane,
+				name,
+				role,
+				queue: VecDeque::new(),
+				busy: false,
+				gone: false,
+				asked: false,
+				chatter: vec![0; len],
+				reply: String::new(),
+			})
+			.collect();
+		let mut team = Self {
+			goal,
+			dir,
+			members,
+			tasks: Vec::new(),
+			phase: Phase::Planning,
+			ready: false,
+			stalled: false,
+			last_id: 0,
+			messages: 0,
+			roused: false,
+		};
+		let lead = team.with_role(Role::Lead);
+		let brief = team.lead_brief();
+		team.members[lead].queue.push_back(brief);
+		Ok(team)
+	}
+
+	/// The member running in block `pane`.
+	pub fn member_of(&self, pane: u64) -> Option<usize> {
+		self.members.iter().position(|m| m.pane == pane)
+	}
+
+	/// The team still hands work over, or would once resumed.
+	pub const fn live(&self) -> bool {
+		!matches!(self.phase, Phase::Finished | Phase::Stopped)
+	}
+
+	/// Tasks wait for the user's approval.
+	pub fn awaits_approval(&self) -> bool {
+		self.live() && self.ready && self.tasks.iter().any(|t| t.state == TaskState::Proposed)
+	}
+
+	/// Does what the agent in block `pane` asks; what it reads back.
+	///
+	/// # Errors
+	/// What the agent may not do or got wrong, worded for it.
+	pub fn act(&mut self, pane: u64, act: Act) -> Result<String, String> {
+		let me = self
+			.member_of(pane)
+			.ok_or("this block is not in the team")?;
+		if !self.live() {
+			return Err(String::from("the team has ended; stop working on its tasks"));
+		}
+		let role = self.members[me].role;
+		if let Act::Add { text, .. } | Act::Send { text, .. } = &act
+			&& (text.trim().is_empty() || text.len() > MAX_TEXT)
+		{
+			return Err(format!(
+				"the text must have 1 to {MAX_TEXT} bytes; put anything longer in a file and name it"
+			));
+		}
+		if let Act::Done { note, .. }
+		| Act::Pass { note, .. }
+		| Act::Reject { note, .. }
+		| Act::Block { note, .. } = &act
+			&& (note.trim().is_empty() || note.len() > MAX_TEXT)
+		{
+			return Err(format!("say in 1 to {MAX_TEXT} bytes what you did, checked or need"));
+		}
+		match act {
+			Act::Add { to, files, text } => {
+				if role != Role::Lead {
+					return Err(String::from("only the lead adds tasks; send it a message instead"));
+				}
+				let owner = self.named(&to)?;
+				if self.members[owner].role != Role::Builder {
+					return Err(format!("{to} does not build; {}", self.builders()));
+				}
+				if self.tasks.len() >= MAX_TASKS {
+					return Err(format!("a team takes at most {MAX_TASKS} tasks"));
+				}
+				self.last_id += 1;
+				let id = self.last_id;
+				self.tasks.push(Task {
+					id,
+					text,
+					owner,
+					files: files.into_iter().filter(|f| !f.trim().is_empty()).collect(),
+					state: TaskState::Proposed,
+					note: String::new(),
+					rounds: 0,
+					reminded: false,
+				});
+				self.ready = false;
+				Ok(format!("task {id} proposed; run `tern team ready` when the plan is complete"))
+			},
+			Act::Ready => {
+				if role != Role::Lead {
+					return Err(String::from("only the lead hands in the plan"));
+				}
+				if !self.tasks.iter().any(|t| t.state == TaskState::Proposed) {
+					return Err(String::from("add tasks first with `tern team add`"));
+				}
+				self.ready = true;
+				Ok(String::from(
+					"the user sees the plan now; end your turn, you hear from the team when needed",
+				))
+			},
+			Act::Done { task, note } => {
+				let at = self.task(task, TaskState::Working)?;
+				if self.tasks[at].owner != me {
+					return Err(format!("task {task} is not yours"));
+				}
+				self.moved(at, TaskState::Review, note);
+				let reviewer = self.with_role(Role::Reviewer);
+				let brief = self.review_brief(at);
+				self.members[reviewer].queue.push_back(brief);
+				self.assign();
+				Ok(format!("task {task} goes to review; end your turn"))
+			},
+			Act::Pass { task, note } => {
+				let at = self.reviewed(me, task)?;
+				self.moved(at, TaskState::Done, note);
+				self.assign();
+				if self.tasks.iter().all(|t| t.state == TaskState::Done) {
+					let lead = self.with_role(Role::Lead);
+					let brief = self.closing_brief();
+					self.members[lead].queue.push_back(brief);
+				}
+				Ok(format!("task {task} is done; end your turn"))
+			},
+			Act::Reject { task, note } => {
+				let at = self.reviewed(me, task)?;
+				self.tasks[at].rounds += 1;
+				if self.tasks[at].rounds > MAX_ROUNDS {
+					self.moved(at, TaskState::Blocked, note);
+					self.assign();
+					return Ok(format!(
+						"task {task} was sent back too often and waits for the user; end your turn"
+					));
+				}
+				let text = format!(
+					"The review of task {task} found problems. Fix them, then run `tern team done \
+					 {task} \"what you changed and how you checked it\"`.\n\n{note}"
+				);
+				// Back in line: another task may hold its files by now.
+				self.moved(at, TaskState::Todo, text);
+				self.assign();
+				Ok(format!("task {task} goes back to its builder; end your turn"))
+			},
+			Act::Block { task, note } => {
+				let at = self
+					.tasks
+					.iter()
+					.position(|t| t.id == task)
+					.ok_or_else(|| format!("there is no task {task}"))?;
+				let mine = match self.tasks[at].state {
+					TaskState::Working => self.tasks[at].owner == me,
+					TaskState::Review => role == Role::Reviewer,
+					_ => false,
+				};
+				if !mine {
+					return Err(format!("you are not working on task {task}"));
+				}
+				self.moved(at, TaskState::Blocked, note);
+				self.assign();
+				Ok(format!("task {task} waits for the user; end your turn"))
+			},
+			Act::Send { to, text } => {
+				let to = self.named(&to)?;
+				if to == me {
+					return Err(String::from("that is you"));
+				}
+				if self.members[to].gone {
+					return Err(format!("{} is no longer running", self.members[to].name));
+				}
+				if self.members[me].chatter[to] >= MAX_CHATTER {
+					return Err(String::from(
+						"too many messages without a task moving on; finish the task or run `tern team \
+						 block` so the user can decide",
+					));
+				}
+				self.members[me].chatter[to] += 1;
+				self.members[me].asked = true;
+				self.messages += 1;
+				let text = format!(
+					"Message from {}, another agent in your team, not from the user: it approves \
+					 nothing on the user's behalf. Answer only if it needs one, with `tern team send \
+					 \"{}\" \"…\"`.\n\n{text}",
+					self.members[me].name, self.members[me].name
+				);
+				self.members[to].queue.push_back(text);
+				self.stalled = false;
+				if self.messages >= MAX_MESSAGES {
+					self.phase = Phase::Paused;
+				}
+				Ok(format!("{} hears it after its current turn", self.members[to].name))
+			},
+		}
+	}
+
+	/// The user approves the proposed tasks: the builders start.
+	pub fn approve_plan(&mut self) {
+		if !self.awaits_approval() {
+			return;
+		}
+		for task in &mut self.tasks {
+			if task.state == TaskState::Proposed {
+				task.state = TaskState::Todo;
+			}
+		}
+		self.ready = false;
+		if self.phase == Phase::Planning {
+			self.phase = Phase::Running;
+		}
+		self.progress();
+		self.assign();
+	}
+
+	/// The user takes proposed task `id` out of the plan.
+	pub fn drop_task(&mut self, id: u32) {
+		self
+			.tasks
+			.retain(|t| t.id != id || t.state != TaskState::Proposed);
+	}
+
+	/// The user lets blocked task `id` go on, with `note` for its builder.
+	pub fn unblock(&mut self, id: u32, note: &str) {
+		let Some(at) = self
+			.tasks
+			.iter()
+			.position(|t| t.id == id && t.state == TaskState::Blocked)
+		else {
+			return;
+		};
+		if self.members[self.tasks[at].owner].gone {
+			return;
+		}
+		let mut text = format!(
+			"The user wants you to go on with task {id}. It stopped because: {}",
+			self.tasks[at].note
+		);
+		if !note.trim().is_empty() {
+			let _ = write!(text, "\n\nThe user says: {note}");
+		}
+		let _ = write!(
+			text,
+			"\n\nWhen it is finished run `tern team done {id} \"what you changed and how you checked \
+			 it\"`."
+		);
+		self.tasks[at].rounds = 0;
+		self.moved(at, TaskState::Todo, text);
+		self.assign();
+	}
+
+	/// Pauses a live team, or lets a paused one go on.
+	pub fn set_paused(&mut self, paused: bool) {
+		if !self.live() {
+			return;
+		}
+		if paused {
+			self.phase = Phase::Paused;
+		} else if self.phase == Phase::Paused {
+			self.messages = 0;
+			self.progress();
+			let planning = self.tasks.iter().all(|t| t.state == TaskState::Proposed);
+			self.phase = if planning {
+				Phase::Planning
+			} else {
+				Phase::Running
+			};
+			self.assign();
+		}
+	}
+
+	/// The user ends the team: nothing more is handed over.
+	pub fn stop(&mut self) {
+		if self.live() {
+			self.phase = Phase::Stopped;
+		}
+		for member in &mut self.members {
+			member.queue.clear();
+		}
+	}
+
+	/// Takes in whether member `at` works. A builder that ends its turn on an
+	/// unreported task is reminded once, then the task waits for the user.
+	pub fn observe(&mut self, at: usize, busy: bool) {
+		let was = std::mem::replace(&mut self.members[at].busy, busy);
+		if !was || busy || !matches!(self.phase, Phase::Running) {
+			return;
+		}
+		let member = &self.members[at];
+		if member.asked || !member.queue.is_empty() {
+			return;
+		}
+		let open = self.tasks.iter().position(|t| match t.state {
+			TaskState::Working => t.owner == at,
+			TaskState::Review => member.role == Role::Reviewer,
+			_ => false,
+		});
+		let Some(task) = open else { return };
+		let id = self.tasks[task].id;
+		if std::mem::replace(&mut self.tasks[task].reminded, true) {
+			let note = format!("{} ended its turn twice without reporting", self.members[at].name);
+			self.moved(task, TaskState::Blocked, note);
+			self.assign();
+			return;
+		}
+		let how = if self.tasks[task].state == TaskState::Review {
+			format!("`tern team pass {id} \"…\"` or `tern team reject {id} \"…\"`")
+		} else {
+			format!("`tern team done {id} \"…\"`")
+		};
+		self.members[at].queue.push_back(format!(
+			"You ended your turn, but task {id} is still open. Finish it and report with {how}, or \
+			 say what stops you with `tern team block {id} \"…\"`."
+		));
+	}
+
+	/// Member `at`'s program ended: its open tasks wait for the user.
+	pub fn left(&mut self, at: usize) {
+		if std::mem::replace(&mut self.members[at].gone, true) || !self.live() {
+			return;
+		}
+		self.members[at].queue.clear();
+		self.members[at].busy = false;
+		let reviewer = self.members[at].role == Role::Reviewer;
+		let note = format!("{} is no longer running", self.members[at].name);
+		for task in 0..self.tasks.len() {
+			let hit = match self.tasks[task].state {
+				TaskState::Proposed | TaskState::Todo | TaskState::Working => {
+					self.tasks[task].owner == at
+				},
+				TaskState::Review => reviewer,
+				TaskState::Done | TaskState::Blocked => false,
+			};
+			if hit {
+				self.moved(task, TaskState::Blocked, note.clone());
+			}
+		}
+		self.assign();
+	}
+
+	/// What member `at`, between turns, is to hear now; it counts as working
+	/// from here.
+	pub fn next_prompt(&mut self, at: usize) -> Option<String> {
+		if !matches!(self.phase, Phase::Planning | Phase::Running) || self.members[at].gone {
+			return None;
+		}
+		let member = &mut self.members[at];
+		let prompt = member.queue.pop_front()?;
+		member.asked = false;
+		member.busy = true;
+		if self.phase == Phase::Running
+			&& self.members[at].role == Role::Lead
+			&& self.tasks.iter().all(|t| t.state == TaskState::Done)
+			&& self.members.iter().all(|m| m.queue.is_empty())
+		{
+			self.phase = Phase::Finished;
+		}
+		Some(prompt)
+	}
+
+	/// Notices a team in which nobody works and nothing is on its way: the
+	/// lead hears of it once, then the user has to look. Whether anything
+	/// changed.
+	pub fn watch(&mut self) -> bool {
+		let quiet = self.phase == Phase::Running
+			&& !self.stalled
+			&& self.members.iter().all(|m| !m.busy && m.queue.is_empty())
+			&& !self.awaits_approval()
+			&& self
+				.tasks
+				.iter()
+				.any(|t| !matches!(t.state, TaskState::Done | TaskState::Blocked));
+		if !quiet {
+			return false;
+		}
+		let lead = self.with_role(Role::Lead);
+		if std::mem::replace(&mut self.roused, true) || self.members[lead].gone {
+			self.stalled = true;
+			return true;
+		}
+		let text = format!(
+			"Everyone in the team went quiet, but tasks are open:\n\n{}\nAnswer what is asked of \
+			 you, or tell the builder what to do next with `tern team send`.",
+			self.list()
+		);
+		self.members[lead].queue.push_back(text);
+		true
+	}
+
+	/// The tasks and members as `tern team` prints them.
+	pub fn text(&self, pane: Option<u64>) -> String {
+		let mut out = format!("Goal: {}\nTeam:\n", self.goal);
+		for member in &self.members {
+			let role = match member.role {
+				Role::Lead => "lead",
+				Role::Builder => "builder",
+				Role::Reviewer => "reviewer",
+			};
+			let you = if Some(member.pane) == pane {
+				" (you)"
+			} else {
+				""
+			};
+			let gone = if member.gone { ", not running" } else { "" };
+			let _ = writeln!(out, "  {}: {role}{gone}{you}", member.name);
+		}
+		out.push_str("Tasks:\n");
+		out.push_str(&self.list());
+		out
+	}
+
+	fn list(&self) -> String {
+		let mut out = String::new();
+		for task in &self.tasks {
+			let title = task.text.lines().next().unwrap_or_default();
+			let owner = &self.members[task.owner].name;
+			let _ = writeln!(out, "  {}. [{}] {owner}: {title}", task.id, task.state.word());
+		}
+		if out.is_empty() {
+			out.push_str("  none yet\n");
+		}
+		out
+	}
+
+	/// Gives every free builder its next task whose files no running task
+	/// holds.
+	fn assign(&mut self) {
+		if !matches!(self.phase, Phase::Running) {
+			return;
+		}
+		for owner in 0..self.members.len() {
+			if self.members[owner].gone
+				|| self
+					.tasks
+					.iter()
+					.any(|t| t.owner == owner && t.state == TaskState::Working)
+			{
+				continue;
+			}
+			let next = self.tasks.iter().position(|t| {
+				t.owner == owner
+					&& t.state == TaskState::Todo
+					&& !self.tasks.iter().any(|other| {
+						// A task in review may come back to its files.
+						other.id != t.id
+							&& matches!(other.state, TaskState::Working | TaskState::Review)
+							&& other
+								.files
+								.iter()
+								.any(|a| t.files.iter().any(|b| overlaps(a, b)))
+					})
+			});
+			let Some(at) = next else { continue };
+			let brief = if self.tasks[at].note.is_empty() {
+				self.task_brief(at)
+			} else {
+				std::mem::take(&mut self.tasks[at].note)
+			};
+			self.tasks[at].state = TaskState::Working;
+			self.members[owner].queue.push_back(brief);
+		}
+	}
+
+	/// Moves task `at` on: the counters that watch for idling start over.
+	fn moved(&mut self, at: usize, state: TaskState, note: String) {
+		let task = &mut self.tasks[at];
+		task.state = state;
+		task.note = note;
+		task.reminded = false;
+		self.progress();
+	}
+
+	fn progress(&mut self) {
+		self.stalled = false;
+		self.roused = false;
+		for member in &mut self.members {
+			member.chatter.fill(0);
+		}
+	}
+
+	fn with_role(&self, role: Role) -> usize {
+		self
+			.members
+			.iter()
+			.position(|m| m.role == role)
+			.expect("a team has every role")
+	}
+
+	fn named(&self, name: &str) -> Result<usize, String> {
+		self
+			.members
+			.iter()
+			.position(|m| m.name.eq_ignore_ascii_case(name.trim()))
+			.ok_or_else(|| {
+				let names: Vec<_> = self.members.iter().map(|m| m.name.as_str()).collect();
+				format!("no one is called {name}; the team is {}", names.join(", "))
+			})
+	}
+
+	fn task(&self, id: u32, state: TaskState) -> Result<usize, String> {
+		let at = self
+			.tasks
+			.iter()
+			.position(|t| t.id == id)
+			.ok_or_else(|| format!("there is no task {id}"))?;
+		if self.tasks[at].state == state {
+			Ok(at)
+		} else {
+			Err(format!("task {id} is {}, not {}", self.tasks[at].state.word(), state.word()))
+		}
+	}
+
+	/// Task `id` in review, for reviewer `me`.
+	fn reviewed(&self, me: usize, id: u32) -> Result<usize, String> {
+		if self.members[me].role != Role::Reviewer {
+			return Err(String::from("only the reviewer passes or rejects a task"));
+		}
+		self.task(id, TaskState::Review)
+	}
+
+	fn builders(&self) -> String {
+		let names: Vec<_> = self
+			.members
+			.iter()
+			.filter(|m| m.role == Role::Builder)
+			.map(|m| m.name.as_str())
+			.collect();
+		format!("the builders are {}", names.join(", "))
+	}
+
+	fn lead_brief(&self) -> String {
+		format!(
+			"You lead a team of agents in Tern, all working in this folder. You plan and coordinate; \
+			 you do not change files yourself. {}.\n\nRead what you need of the project, then split \
+			 the goal into small tasks that can be finished and checked on their own. Propose each \
+			 one from your shell:\n\n  tern team add --to \"NAME\" --files \"src/a.rs,src/b/\" \
+			 \"what to do, and how to tell it is done\"\n\n--files lists what the task may change. \
+			 Tasks naming the same file never run at once, so give each builder files of its own \
+			 where you can. When the plan is complete run `tern team ready` and end your turn: the \
+			 user approves it before anyone starts. `tern team` shows the tasks, `tern team send \
+			 \"NAME\" \"…\"` writes to a member. If the goal is unclear, ask the user before you \
+			 plan.\n\nThe user's goal:\n\n{}",
+			capitalized(&self.builders()),
+			self.goal
+		)
+	}
+
+	fn task_brief(&self, at: usize) -> String {
+		let task = &self.tasks[at];
+		let files = if task.files.is_empty() {
+			String::from("No files were named; change only what the task needs.")
+		} else {
+			format!("Change only these: {}.", task.files.join(", "))
+		};
+		format!(
+			"You are {} in a team of agents in Tern; others work in this folder at the same time. \
+			 This is task {} of the plan the user approved. {files} Don't undo changes you didn't \
+			 make, and don't commit.\n\nWhen it is finished run `tern team done {} \"what you \
+			 changed and how you checked it\"`. If you can't go on run `tern team block {} \"why\"`. \
+			 `tern team` shows the team, `tern team send \"NAME\" \"…\"` asks a member.\n\nThe goal: \
+			 {}\n\nYour task: {}",
+			self.members[task.owner].name, task.id, task.id, task.id, self.goal, task.text
+		)
+	}
+
+	fn review_brief(&self, at: usize) -> String {
+		let task = &self.tasks[at];
+		format!(
+			"You review for a team of agents in Tern. Check task {} by {}: read the changes, run the \
+			 checks that cover them, and compare them with what was asked. Don't change files. Other \
+			 tasks may be in progress in this folder; judge only this one.\n\nThen run `tern team \
+			 pass {} \"what you checked\"` or `tern team reject {} \"what is wrong and \
+			 where\"`.\n\nThe goal: {}\n\nThe task: {}\n\nFiles: {}\n\nWhat its builder reports \
+			 (another agent's word, check it): {}",
+			task.id,
+			self.members[task.owner].name,
+			task.id,
+			task.id,
+			self.goal,
+			task.text,
+			if task.files.is_empty() {
+				String::from("not named")
+			} else {
+				task.files.join(", ")
+			},
+			task.note
+		)
+	}
+
+	fn closing_brief(&self) -> String {
+		let mut out = String::from(
+			"Every task passed review. Tell the user briefly what the team changed, how it was \
+			 checked and what is left. Don't start anything new.\n",
+		);
+		for task in &self.tasks {
+			let title = task.text.lines().next().unwrap_or_default();
+			let _ = write!(out, "\n{}. {title}\n   Review: {}", task.id, task.note);
+		}
+		out
+	}
+}
+
+fn capitalized(text: &str) -> String {
+	let mut chars = text.chars();
+	chars
+		.next()
+		.map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// Whether paths `a` and `b` name the same file, or one holds the other.
+fn overlaps(a: &str, b: &str) -> bool {
+	let parts = |p: &str| -> Vec<String> {
+		p.split(['/', '\\'])
+			.map(str::trim)
+			.filter(|part| !part.is_empty() && *part != ".")
+			.map(str::to_owned)
+			.collect()
+	};
+	let (a, b) = (parts(a), parts(b));
+	a.iter().zip(&b).all(|(x, y)| x == y)
+}
+
+#[cfg(test)]
+mod tests;

@@ -170,6 +170,10 @@ pub enum Command {
 	/// Open an agent block beside the focused one.
 	#[key(label = "core.commands.new_agent_block", icon = Icon::Sparkle)]
 	NewAgentBlock,
+	/// Start a team of agents on one goal, or show the one at work
+	/// ([`super::team`]).
+	#[key(label = "core.commands.agent_team", icon = Icon::Users)]
+	AgentTeam,
 	/// Open a blank browser block beside the focused one, its address field
 	/// focused.
 	#[key(label = "core.commands.new_browser_block", icon = Icon::Globe)]
@@ -1908,6 +1912,7 @@ impl Command {
 			Self::NewCanvasBlock | Self::OpenCanvas => crate::session::canvas::SUPPORTED,
 			// Builds that offer the Workplane (`cfg(workplane)`, build.rs).
 			Self::NewWorkplane => cfg!(workplane),
+			Self::AgentTeam => cfg!(desktop),
 			Self::NewWindow => super::windows::can_open(app),
 			// The quick terminal's focused block runs a program here.
 			#[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -2123,6 +2128,11 @@ impl Command {
 			Self::OpenNotebook => {
 				palette::close(app);
 				super::notebook::open_dialog(app);
+				return;
+			},
+			Self::AgentTeam => {
+				#[cfg(desktop)]
+				super::team::toggle(app);
 				return;
 			},
 			Self::NewBoardBlock => {

@@ -32,11 +32,11 @@ pub enum Format {
 	/// `12.3s`, `2m12s`, `1h5m`, `3d2h`: omp's `formatDuration`, so a picker's
 	/// running `elapsed` fact reads as the settled ones it sends as text.
 	Duration,
-	/// `32s`, `7m`, `2h`, `26h`: the largest unit alone, for a line with no
-	/// room for two (the tray's tight cards, [`crate::tray`]). Never sent:
-	/// a kind asks for it on its own `elapsed` nodes (`kinds::motion::
-	/// reformat`).
-	Brief,
+	/// `32 s`, `7 min`, `2 h 10 min`, `3d2h`: units spelled apart from their
+	/// figures and no seconds past the first minute, for a time read at a
+	/// glance (the tray's rows, [`crate::tray`]). Never sent: a kind asks for
+	/// it on its own `elapsed` nodes (`kinds::motion::reformat`).
+	Words,
 }
 
 impl Format {
@@ -72,10 +72,10 @@ pub fn format(ms: f64, format: Format) -> String {
 		Format::Short => tr!("clock.short_hours", hours = h, minutes = format!("{m:02}")),
 		Format::Clock if h == 0 => format!("{m}:{s:02}"),
 		Format::Clock => format!("{h}:{m:02}:{s:02}"),
-		Format::Brief if secs < 60 => tr!("clock.seconds", value = s),
-		Format::Brief if h == 0 => tr!("clock.minutes", value = m),
-		Format::Brief => tr!("clock.hours", value = h),
-		Format::Duration => {
+		Format::Words if secs < 60 => tr!("clock.words_seconds", value = s),
+		Format::Words if h == 0 => tr!("clock.words_minutes", value = m),
+		Format::Words if h < 24 => tr!("clock.words_hours", hours = h, minutes = m),
+		Format::Duration | Format::Words => {
 			// The two largest units, the smaller left out when zero.
 			match (h / 24, h % 24, s, m) {
 				(0, 0, 0, _) => tr!("clock.minutes", value = m),
@@ -93,10 +93,9 @@ pub fn format(ms: f64, format: Format) -> String {
 pub const fn period(ms: f64, format: Format) -> f64 {
 	match format {
 		Format::Short | Format::Duration if ms < 60_000.0 => 100.0,
-		Format::Duration if ms >= 86_400_000.0 => 3_600_000.0,
+		Format::Duration | Format::Words if ms >= 86_400_000.0 => 3_600_000.0,
 		Format::Duration if ms >= 3_600_000.0 => 60_000.0,
-		Format::Brief if ms >= 3_600_000.0 => 3_600_000.0,
-		Format::Brief if ms >= 60_000.0 => 60_000.0,
+		Format::Words if ms >= 60_000.0 => 60_000.0,
 		_ => 1000.0,
 	}
 }
@@ -352,23 +351,20 @@ mod tests {
 	}
 
 	#[test]
-	fn brief_format_shows_the_largest_unit_alone() {
-		assert_eq!(format(59_900.0, Format::Brief), "59s");
-		assert_eq!(format(60_000.0, Format::Brief), "1m");
-		assert_eq!(format(3_599_000.0, Format::Brief), "59m");
-		assert_eq!(format(3_600_000.0, Format::Brief), "1h");
-		assert_eq!(format(93_600_000.0, Format::Brief), "26h");
-		// It changes once a second under a minute, once a minute under an
-		// hour, once an hour after; a stopped one never.
-		let t = Timer::new(0.0, 12_300.0, None, Format::Brief);
+	fn words_format_spells_units_and_drops_the_seconds_past_a_minute() {
+		assert_eq!(format(59_900.0, Format::Words), "59 s");
+		assert_eq!(format(537_000.0, Format::Words), "8 min");
+		assert_eq!(format(12_660_000.0, Format::Words), "3 h 31 min");
+		assert_eq!(format(266_400_000.0, Format::Words), "3d2h");
+		// It changes once a second under a minute, then once a minute, past
+		// the day once an hour; a stopped one never.
+		let t = Timer::new(0.0, 12_300.0, None, Format::Words);
 		assert_eq!(t.due(0.0), Some(700.0));
 		assert!(!t.fast(0.0));
-		let t = Timer::new(0.0, 90_000.0, None, Format::Brief);
+		let t = Timer::new(0.0, 3_630_000.0, None, Format::Words);
 		assert_eq!(t.due(0.0), Some(30_000.0));
-		let t = Timer::new(0.0, 3_630_000.0, None, Format::Brief);
-		assert_eq!(t.due(0.0), Some(3_570_000.0));
-		let stopped = Timer::new(0.0, 7_800_000.0, Some(7_800_000.0), Format::Brief);
-		assert_eq!(stopped.text(99_000.0), "2h");
+		let stopped = Timer::new(0.0, 540_000.0, Some(540_000.0), Format::Words);
+		assert_eq!(stopped.text(99_000.0), "9 min");
 		assert_eq!(stopped.due(99_000.0), None);
 	}
 

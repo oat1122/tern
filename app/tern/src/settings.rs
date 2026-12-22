@@ -944,6 +944,10 @@ pub struct Settings {
 	pub new_splits:              SplitDir,
 	/// Where New agent block opens the agent.
 	pub agent_placement:         AgentPlacement,
+	/// A terminal showing only its first prompt offers the agents installed
+	/// as tiles (Settings › Agents › Show agents in new terminals;
+	/// `view::agent_tiles`).
+	pub agent_tiles:             bool = true,
 	/// What a press on another session's tab does.
 	pub cross_session_click:     CrossSessionClick,
 	/// This user's sessions may be served to other machines and browsers:

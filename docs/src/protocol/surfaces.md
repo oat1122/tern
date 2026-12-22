@@ -314,9 +314,9 @@ Closing the node or the surface gives the width back.
 ## Tray
 
 With the `tray` feature, a `col` in the `dock` with `role:"omp.tray"` is a
-row of cards joined to the top of the composer, one per piece of running
+list joined to the top of the composer, a row per card, one per piece of running
 work (omp's subagents and background jobs). You send the data and the
-words; Tern owns how they show: the cards' widths and paging, scrolling,
+words; Tern owns how they show: the rows' columns, how many show, scrolling,
 the selection and keyboard movement; the cards show in the order you send
 them. Send it right after the dock's status row (`role:"omp.hud.activity"`),
 which floats above the tray as it does with no tray, and give it
@@ -330,8 +330,11 @@ whatever your main agent does: `main` is not read. Tern draws each card's
 `status` as a shape and a word (▲ failed, ○ queued, ● running, ✓ done,
 ■ stopped), color adding meaning, and keeps your order (send it most
 urgent first: `failed`, `running` and `queued`, `done`, `stopped`). Your
-subagents and jobs never wait on the user: there is no such status. Under the cards a lane holds the segmented bar (one segment
-per card in its state's color), the counts per state and a Tape button.
+subagents and jobs never wait on the user: there is no such status. A row shows the state,
+the name, what the card does (or why it failed), its time and its first
+action; the model, the tool count and further actions show in the closer look
+and the menu. At most five rows show, the rest scroll. Over the list a header
+holds how many agents there are, the counts per state and a Tape button.
 Send the status row whenever the tray has cards, empty when you have
 nothing to say: the dots of a folded tray live in it. Tern lets the tray
 settle before it switches (a quarter second before the cards come in,
@@ -357,10 +360,10 @@ the agent in `omp.composer.agent`), the tray holds its cards up as if the
 user were in it, opening them when viewing starts. The viewed agent's card
 (the card whose `ref` is that name) is selected and marked, and while it
 shows as a card Tern hides the header, unless the header names levels
-above the agent (`omp.composer.crumb`). A MAIN bar at the cards' left
-end is then the way back: a click on it sends the header's
-`omp.composer.exit` click action from that node, as the header does. On
-the main session the bar only says where the user is.
+above the agent (`omp.composer.crumb`). Main, at the header's start,
+is then the way back: a click on it sends the header's
+`omp.composer.exit` click action from that node, as the header does. It
+shows only while an agent is viewed.
 
 The keyboard is in the composer or in the tray, never both, and the
 tray's selection shows its ring only while the tray has it. Tern detects
@@ -368,12 +371,12 @@ tray's selection shows its ring only while the tray has it. Tern detects
 with the composer's draft empty or blank, while the tray has cards, bring
 the keyboard into the tray on the viewed agent's card, else the first, on
 the main session and in an agent's view alike; the first ← reaches you,
-the second does not. In the tray ←/→/Home/End select (while the user views
-a subagent the MAIN bar is the first stop, ⏎ on it going back), ↑ does
-nothing, ↓, Tab and ⇧Tab give the keyboard back to the composer, Space
+the second does not. In the tray ↑/↓, ←/→, Home and End select (while the user
+views a subagent Main is the first stop, ⏎ on it going back), ↓ past the
+last row, Tab and ⇧Tab give the keyboard back to the composer, Space
 looks closer at a card that has a look, and ⏎ opens the selected card. An
-agent (or the MAIN bar's way back) opens with the keyboard staying in the
-tray on it, so ←/→ and ⏎ switch between agents and the main session; a
+agent (or Main, the way back) opens with the keyboard staying in the
+tray on it, so ↑/↓ and ⏎ switch between agents and the main session; a
 job gives the keyboard back to the composer, for the sheet you open and
 focus. None of these keys reaches you; letters, as always, go to the
 composer. A click that opens a closer look or an agent brings the keyboard
@@ -401,7 +404,7 @@ What the user does arrives as actions on the `omp.tray` node
 
 | `act` | `value` | When |
 | --- | --- | --- |
-| `tray.peek` | a card's `ref`, or empty | A click on a card, Space on the selection, ←/→ while a closer look is open; empty: Esc (from anywhere while it shows), Space again, its close button, or the selection moving onto a card with `look:false` or the MAIN bar. |
+| `tray.peek` | a card's `ref`, or empty | A click on a card, Space on the selection, an arrow key while a closer look is open; empty: Esc (from anywhere while it shows), Space again, its close button, or the selection moving onto a card with `look:false` or Main. |
 | `tray.open` | a card's `ref` | A double click, ⏎ (on the done card ⏎ asks for its closer look instead), a click on a card with `look:false` or when the pane has no room for the closer look, a click on the one-line tier, or a click on a dot when there is no room for cards: the agent's own view, a job's sheet. |
 | `tray.thread` | a card's `ref` | The card's own buttons that say so (Log, Output, Result). |
 | `tray.stop` | a card's `ref` | Stop turn (an agent) or Cancel (a job) in the menu of a card that is queued or runs. |

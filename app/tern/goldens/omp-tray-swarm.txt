@@ -1,4 +1,4 @@
-# 64 agents and 3 jobs: 56 cards, four a page, the scrubber mapping all of them in their states' colors with the visible window underlined. A vertical wheel over the cards moves the row to a middle page (the fades and chevrons on both sides, the scrubber's window moved); hovering the scrubber names the card under it; then the closer look at the third card opens its panel, the tray growing upward over the transcript.
+# 64 agents and 3 jobs: 56 rows, five in sight, the header counting them per state. A wheel over the rows scrolls the list to its middle (a fade at both ends); then the closer look at the third row opens its panel, the tray growing upward over the transcript.
 size 1280 800
 ready
 surface-play "goldens/fixtures/omp-tray-swarm.jsonl" until 1
@@ -8,9 +8,6 @@ hover .sf-tray-strip
 wheel 0 1600
 wait 1600
 shot omp-tray-swarm-scrolled
-hover .sf-tray-scrub
-wait 300
-shot omp-tray-swarm-scrub
 move 640 120
 surface-play "goldens/fixtures/omp-tray-swarm.jsonl" from 1 until 2
 wait 700

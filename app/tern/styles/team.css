@@ -1,0 +1,281 @@
+/* The Agent team panel (view/team.rs); its tab bar button's dot is in
+   layouts.css. One surface: rows are parted by
+   hairlines, a row's state is its glyph and its word. */
+@layer defaults;
+
+:host(.tn-team) {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	box-sizing: border-box;
+	width: 520px;
+	max-width: calc(100vw - 24px);
+	max-height: min(640px, calc(100vh - 80px));
+	padding: 16px;
+	overflow: hidden;
+	border-radius: var(--r-card);
+	background: var(--pop-fill);
+	backdrop-filter: var(--pop-filter);
+	box-shadow: 0 12px 32px -8px rgb(0 0 0/30%);
+	color: var(--t1);
+	font: 13px/18px var(--sans);
+	zoom: var(--tn-zoom, 1);
+}
+
+:host {
+	.tn-team-h {
+		display: flex;
+		align-items: baseline;
+		gap: 16px;
+	}
+	.tn-team-t {
+		flex: 1;
+		min-width: 0;
+		margin: 0;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		font: 600 17px/24px var(--sans);
+	}
+	.tn-team-c {
+		flex: none;
+		color: var(--t2);
+		font-variant-numeric: tabular-nums;
+	}
+	.tn-team-s,
+	.tn-team-note {
+		margin: 0;
+		color: var(--t2);
+	}
+	.tn-team-s {
+		font-size: 14px;
+		line-height: 20px;
+		text-align: center;
+	}
+	/* the start form's rows */
+	.tn-team-f {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.tn-team-q {
+		color: var(--t2);
+	}
+	.btn.dis {
+		opacity: 0.45;
+		pointer-events: none;
+	}
+	/* the path the work takes: lead, builders, reviewer */
+	.tn-team-p {
+		display: flex;
+		padding: 4px 0;
+	}
+	.tn-team-g {
+		display: flex;
+		& + .tn-team-g {
+			flex: 1;
+			min-width: 0;
+		}
+	}
+	.tn-team-l {
+		flex: 1;
+		min-width: 8px;
+		height: 2px;
+		/* level with the middle of the 52px icons */
+		margin-top: 29px;
+		border-radius: 1px;
+		background: var(--l2);
+		&.past {
+			background: var(--ok);
+		}
+	}
+	.tn-team-m {
+		flex: none;
+		width: 112px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 4px 0;
+		border: 0;
+		border-radius: var(--r-card);
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: center;
+		cursor: default;
+		&:hover {
+			background: var(--fill-2);
+		}
+	}
+	/* the ring of the one at work leaves air around its tile */
+	.tn-team-i {
+		display: grid;
+		place-items: center;
+		box-sizing: border-box;
+		width: 52px;
+		height: 52px;
+		border: 2px solid transparent;
+		border-radius: 14px;
+		svg {
+			width: 40px;
+			height: 40px;
+		}
+	}
+	.tn-team-n {
+		margin-top: 4px;
+		font-weight: 600;
+	}
+	.tn-team-w {
+		max-width: 100%;
+		color: var(--t2);
+		font-size: 12px;
+	}
+	.tn-team-list {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow: auto;
+		scrollbar-width: thin;
+		border-top: 1px solid var(--l1);
+		&:empty {
+			display: none;
+		}
+	}
+	.tn-team-r {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: 52px;
+		padding: 10px 0;
+		box-sizing: border-box;
+		& + .tn-team-r {
+			border-top: 1px solid var(--l1);
+		}
+		> .btn,
+		> .icon-btn {
+			flex: none;
+		}
+	}
+	/* a task's number in a ring: turning at work, a check once done */
+	.tn-team-k {
+		position: relative;
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		color: var(--t2);
+		font-size: 12px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			box-sizing: border-box;
+			border: 2px solid var(--l2);
+			border-radius: 50%;
+		}
+		svg {
+			width: 14px;
+			height: 14px;
+		}
+	}
+	.tn-team-x {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.tn-team-d {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		overflow: hidden;
+		font-size: 14px;
+		line-height: 20px;
+		overflow-wrap: anywhere;
+	}
+	.tn-team-why {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--t2);
+		font-size: 12px;
+	}
+	.tn-team-v {
+		flex: none;
+		color: var(--t2);
+	}
+	/* whose turn it is */
+	.tn-team-m.on {
+		.tn-team-i {
+			border-color: var(--accent);
+		}
+		.tn-team-w {
+			color: var(--accent-ink);
+		}
+	}
+	.tn-team-m.idle svg {
+		opacity: 0.5;
+	}
+	/* where a task is */
+	.tn-team-r.run {
+		.tn-team-k,
+		.tn-team-v {
+			color: var(--accent-ink);
+		}
+		.tn-team-k::before {
+			border-top-color: var(--accent);
+			border-right-color: var(--accent);
+			animation: tnTeamSpin 1.2s linear infinite;
+		}
+		.tn-team-d {
+			font-weight: 600;
+		}
+	}
+	.tn-team-r.done {
+		.tn-team-k,
+		.tn-team-v {
+			color: var(--ok-ink);
+		}
+		.tn-team-k::before {
+			border-color: var(--ok);
+		}
+		.tn-team-d {
+			color: var(--t2);
+		}
+	}
+	.tn-team-r.ask {
+		.tn-team-k,
+		.tn-team-v {
+			color: var(--warn-ink);
+		}
+		.tn-team-k::before {
+			border-color: var(--warn-ink);
+		}
+	}
+	.tn-team-a {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+		&:empty {
+			display: none;
+		}
+	}
+	/* ending the team stands apart from the rest */
+	.tn-team-end {
+		margin-right: auto;
+	}
+}
+
+@keyframes tnTeamSpin {
+	to {
+		transform: rotate(360deg);
+	}
+}

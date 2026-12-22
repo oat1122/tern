@@ -680,6 +680,11 @@ impl Script {
 		self.client.relay_open(request)
 	}
 
+	/// The block this runs in, when it is one of this script's daemon.
+	pub fn pane_here(&self) -> Option<u64> {
+		pane_here(&self.socket)
+	}
+
 	/// The daemon's plugin catalog (JSON) as it was when this connected.
 	pub fn plugins(&self) -> Option<&str> {
 		self.plugins.as_deref()

@@ -453,6 +453,42 @@ fn replace_placement_takes_an_idle_lone_shells_place_and_splits_otherwise() {
 }
 
 #[test]
+fn an_agent_takes_a_fresh_shells_place_in_a_split_until_the_shell_is_used() {
+	const PROMPT: &str = "\x1b]133;A\x07$ \x1b]133;B\x07";
+	let mut s = session();
+	s.split(Axis::Row);
+	let before = s.tab().map_or_default(|t| t.root.leaves());
+	let (left, right) = (before[0], before[1]);
+
+	let ran = format!("{PROMPT}ls\r\n\x1b]133;C\x07a\r\n\x1b]133;D;0\x07{PROMPT}");
+	let homed = format!("{PROMPT}ls\x1b[2D");
+	let banner = format!("welcome\r\n{PROMPT}");
+	for used in [String::from("$ "), format!("{PROMPT}l"), ran, homed, banner] {
+		showing(&mut s, right, &used);
+		assert_eq!(s.agent_over_shell(right, String::from("omp")), None, "{used:?}");
+	}
+	assert_eq!(s.tab().map(|t| t.root.leaves()), Some(before), "a used shell stays");
+
+	showing(&mut s, left, PROMPT);
+	s.pane_mut(left).expect("the pane").opened_here = false;
+	assert_eq!(
+		s.agent_over_shell(left, String::from("omp")),
+		None,
+		"taken over: its past is unknown"
+	);
+	s.pane_mut(left).expect("the pane").opened_here = true;
+
+	// A right prompt is no input.
+	showing(&mut s, left, &format!("{PROMPT}\x1b[s\x1b[30C12:00\x1b[u"));
+	let agent = s
+		.agent_over_shell(left, String::from("omp"))
+		.expect("the fresh shell gives way");
+	assert!(s.pane(left).is_none(), "the shell ended");
+	assert_eq!(s.focus_id(), Some(agent));
+	assert_eq!(s.tab().map(|t| t.root.leaves()), Some(vec![agent, right]), "in its slot");
+}
+
+#[test]
 fn closing_the_last_pane_closes_its_tab_and_keeps_a_valid_active_index() {
 	let mut s = session();
 	s.new_tab();

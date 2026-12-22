@@ -21,7 +21,8 @@ use super::{
 	events::{owner, turn_is_ours},
 	input::{Escape, Shortcut, escape, plan_outcome, shortcut},
 	prompts::{
-		Gate, Lane, decoded_len, enqueue, limit_images, preempted_end, run_status, settled_of, taken,
+		Gate, Lane, decoded_len, enqueue, limit_images, preempted_end, preview_images, run_status,
+		settled_of, taken,
 	},
 	render::{legacy_current, placeholder},
 	requests::{Cancel, Pending, Scope, Sheet, withdrawn_error},
@@ -339,6 +340,34 @@ fn auth_errors_and_gooses_missing_provider_open_the_sign_in_sheet() {
 	);
 	assert_eq!(auth_need(&err(-32603, "Internal error")), AuthNeed::None);
 	assert_eq!(auth_need(&err(-32602, "Failed to resolve provider")), AuthNeed::None);
+}
+
+#[test]
+fn an_image_sent_by_its_path_gets_a_thumbnail() {
+	let dir = std::env::temp_dir().join(format!("tern-typed-image-{}", std::process::id()));
+	std::fs::create_dir_all(&dir).expect("scratch");
+	let path = dir.join("Screenshot at 15.55.png");
+	let png = stencil_encoding::base64::decode_forgiving(
+		b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	)
+	.expect("a png");
+	std::fs::write(&path, &png).expect("written");
+	let text = format!("{} look", path.display().to_string().replace(' ', "\\ "));
+	let caps = acp::PromptCapabilities::new().image(true);
+	let pasted = crate::composer::Attachment::Image {
+		data:    png.clone(),
+		mime:    "image/png".into(),
+		preview: Some(crate::composer::Preview { blob: "pasted".into(), size: None }),
+	};
+	let mut prompt = crate::prompt::build(&text, &dir, vec![pasted], &caps);
+	let mut uploads = Vec::new();
+	preview_images(&mut prompt, &mut |bytes, mime| {
+		uploads.push((bytes, mime.to_owned()));
+		Some("typed".into())
+	});
+	std::fs::remove_dir_all(&dir).expect("removed");
+	assert_eq!(prompt.images, [Some("typed".to_owned()), Some("pasted".to_owned())]);
+	assert_eq!(uploads, [(png, "image/png".to_owned())], "a pasted one is up already");
 }
 
 #[test]

@@ -306,23 +306,23 @@ impl Sides {
 #[derive(Default)]
 pub struct Tabbar {
 	/// `#tabbar`.
-	bar:            NodeId,
+	bar:             NodeId,
 	/// `.tb-tabs`, the strip's focus, drag and layout owner.
-	tabs:           NodeId,
+	pub(super) tabs: NodeId,
 	/// Where the pointer last moved to (viewport px): a move to the same
 	/// place is no move ([`moved`]).
-	pointer:        Option<Vec2>,
+	pointer:         Option<Vec2>,
 	/// The strip's motion under way.
-	motion:         Option<Motion>,
+	motion:          Option<Motion>,
 	/// ⌥'s tab numbers ([`hold_numbers`]).
-	nums:           Numbers,
+	nums:            Numbers,
 	/// The tabs picked together by Shift- and ⌘-clicks (Ctrl on PCs), by
 	/// id, as last picked ([`picked`] says which still hold).
-	picked:         Vec<u64>,
+	picked:          Vec<u64>,
 	/// The New tab button's block strip.
-	pub(super) add: super::addstrip::AddStrip,
+	pub(super) add:  super::addstrip::AddStrip,
 	/// A request for the next layout pass, consumed by [`follow`].
-	reveal:         Option<Reveal>,
+	reveal:          Option<Reveal>,
 }
 
 enum Reveal {
@@ -898,6 +898,7 @@ pub fn mount(app: &mut Tern) {
 	let mut add = None;
 	let mut add_icon = None;
 	let mut blocks = None;
+	let mut team = None;
 	let bar = ui!(retain ui, body =>
 		<nav id="tabbar" aria-label={stencil_i18n::tr!("core.tabbar.tabs")}>
 			<div ref={&mut inner} class="tb-in" retain="fragment">
@@ -945,6 +946,9 @@ pub fn mount(app: &mut Tern) {
 					<button class="icon-btn tb-prefs" title={Command::Preferences.title()}
 						aria-label={stencil_i18n::tr!("core.tabbar.settings")} aria-pressed="false"
 						on:click={|doc, _| super::defer(doc, toggle_prefs)}><i:gear/></button>
+					<button ref={&mut team} class="icon-btn tb-team" title={Command::AgentTeam.title()}
+						aria-label={stencil_i18n::tr!("stage.team.agent_team")} aria-haspopup="dialog" aria-expanded="false"
+						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><i class="tb-team-dot"/></button>
 				</div>
 			</div>
 		</nav>
@@ -996,6 +1000,8 @@ pub fn mount(app: &mut Tern) {
 		super::defer_tracked(doc, sync_find);
 	});
 	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
+	#[cfg(desktop)]
+	super::team::install(app, team.expect("mounted tabbar team"));
 	super::inbox::badge(app, inner, None);
 }
 

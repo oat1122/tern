@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The commands, as `tern <command>` (`crate::completion` completes each).
-pub(crate) const COMMANDS: [&str; 35] = [
+pub(crate) const COMMANDS: [&str; 36] = [
 	"ls",
 	"inspect",
 	"new",
@@ -56,6 +56,7 @@ pub(crate) const COMMANDS: [&str; 35] = [
 	"capture",
 	"process",
 	"agents",
+	"team",
 	"events",
 	"open",
 	"db",
@@ -73,7 +74,7 @@ pub(crate) const COMMANDS: [&str; 35] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 53] = [
+pub(crate) const SYNTAX: [(&str, &str); 59] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -103,6 +104,12 @@ pub(crate) const SYNTAX: [(&str, &str); 53] = [
 	("agents", "tern agents [--all-windows] [--json]      "),
 	("agents", "tern agents transcript AGENT [--last N] [--json]"),
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
+	("team", "tern team                                 "),
+	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
+	("team", "tern team ready                           "),
+	("team", "tern team done|block TASK TEXT|-"),
+	("team", "tern team pass|reject TASK TEXT|-"),
+	("team", "tern team send NAME TEXT|-"),
 	("events", "tern events [--filter KIND,...]           "),
 	("open", "tern open [--split right|down|--tab|--preview] [--wait] PATH[:LINE[:COL]]..."),
 	(
@@ -162,6 +169,12 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	Some("daemon.cli.agents_summary"),
+	None,
+	None,
+	Some("daemon.cli.team_summary"),
+	None,
+	Some("daemon.cli.team_ready_summary"),
+	None,
 	None,
 	None,
 	Some("daemon.cli.events_summary"),
@@ -284,7 +297,7 @@ fn usage(name: &str) -> String {
 }
 
 /// Flags that take a value.
-const VALUED: [&str; 16] = [
+const VALUED: [&str; 18] = [
 	"--window",
 	"--cwd",
 	"--until",
@@ -301,9 +314,73 @@ const VALUED: [&str; 16] = [
 	"--project",
 	"--last",
 	"--out",
+	"--to",
+	"--files",
 ];
 /// The flags of a block's launch.
 const LAUNCH: [&str; 3] = ["--cwd", "--keep-open", "--end-on-success"];
+
+/// `tern team`: the team of the window, or what the agent this runs in does
+/// to it ([`crate::team::Act`]). A text of `-` is read from standard input,
+/// which spares it the shell's quoting.
+fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
+	use crate::team::Act;
+	let wrong = || Fail::Usage(stencil_i18n::tr!("daemon.cli.team_wrong_call").into_owned());
+	args.allow(match words {
+		["add", ..] => &["--to", "--files"],
+		_ => &[],
+	})?;
+	let text = |words: &[&str]| -> Result<String, Fail> {
+		match words {
+			[] => Err(wrong()),
+			["-"] => Ok(io::read_to_string(io::stdin())?),
+			words => Ok(words.join(" ")),
+		}
+	};
+	let task = |task: &str| {
+		task
+			.trim_start_matches('#')
+			.parse::<u32>()
+			.map_err(|_| wrong())
+	};
+	let act = match words {
+		[] => None,
+		["add", rest @ ..] => Some(Act::Add {
+			to:    args.value("--to").ok_or_else(wrong)?.to_owned(),
+			files: args
+				.value("--files")
+				.unwrap_or_default()
+				.split(',')
+				.map(|file| file.trim().to_owned())
+				.collect(),
+			text:  text(rest)?,
+		}),
+		["ready"] => Some(Act::Ready),
+		["done", id, rest @ ..] => Some(Act::Done { task: task(id)?, note: text(rest)? }),
+		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
+		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),
+		["block", id, rest @ ..] => Some(Act::Block { task: task(id)?, note: text(rest)? }),
+		["send", to, rest @ ..] => Some(Act::Send { to: (*to).to_owned(), text: text(rest)? }),
+		_ => return Err(wrong()),
+	};
+	let script = args.script()?;
+	let me = script.pane_here();
+	let reply = match act {
+		Some(act) => {
+			let me = me.ok_or_else(|| {
+				Fail::Usage(stencil_i18n::tr!("daemon.cli.team_outside").into_owned())
+			})?;
+			agents::team_act(&script, me, &act)?
+		},
+		None => agents::team(&script, me)?,
+	};
+	if json {
+		print_json(&reply)?;
+	} else {
+		out(reply.trim_end());
+	}
+	Ok(ExitCode::SUCCESS)
+}
 
 /// Whether `tern <name>` is one of these commands.
 pub fn handles(name: &str) -> bool {
@@ -1150,6 +1227,7 @@ fn run(name: &str, args: &Args) -> Result<ExitCode, Fail> {
 			}
 			Ok(ExitCode::SUCCESS)
 		},
+		("team", rest) => team(args, rest, json),
 		("events", []) => {
 			args.allow(&["--filter"])?;
 			let events = match args.value("--filter") {

@@ -139,6 +139,7 @@ pub mod snippet;
 pub mod ssh;
 #[cfg(native)]
 pub mod syntaxes;
+pub mod team;
 pub mod themes;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod tray;

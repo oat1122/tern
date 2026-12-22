@@ -9720,6 +9720,10 @@ vi = "Đưa {label} lên trước"
 zh-Hans = "将 {label} 置前"
 zh-Hant = "將 {label} 移到前面"
 
+[stage.agent_tiles.open_an_agent]
+en = "Open an agent"
+th = "เปิดเอเจนต์"
+
 [stage.chooser.agent]
 en = "Agent"
 ar = "وكيل"
@@ -57125,3 +57129,167 @@ ur = "یہ پین جگایا نہیں جا سکا"
 vi = "Không thể đánh thức khung này"
 zh-Hans = "无法唤醒此窗格"
 zh-Hant = "無法喚醒此窗格"
+
+[stage.team.agent_team]
+en = "Agent team"
+th = "ทีม agent"
+
+[stage.team.goal]
+en = "Goal"
+th = "เป้าหมาย"
+
+[stage.team.goal_placeholder]
+en = "What should the team get done?"
+th = "อยากให้ทีมทำอะไรให้เสร็จ"
+
+[stage.team.lead]
+en = "Lead: plans and hands out work"
+th = "หัวหน้า: วางแผนและแจกงาน"
+
+[stage.team.builder]
+en = "Builder"
+th = "คนทำ"
+
+[stage.team.second_builder]
+en = "Second builder"
+th = "คนทำคนที่สอง"
+
+[stage.team.reviewer]
+en = "Reviewer: checks every task"
+th = "ผู้ตรวจ: ตรวจทุกงาน"
+
+[stage.team.nobody]
+en = "Nobody"
+th = "ไม่ใช้"
+
+[stage.team.how_it_starts]
+en = "The agents work in this folder. Nobody changes a file before you approve the plan."
+th = "ทุกตัวทำงานในโฟลเดอร์นี้ และจะเริ่มแก้ไฟล์หลังคุณอนุมัติแผนแล้ว"
+
+[stage.team.start]
+en = "Start team"
+th = "เริ่มทีม"
+
+[stage.team.cannot_start]
+en = "The team can't start"
+th = "เริ่มทีมไม่ได้"
+
+[stage.team.no_agents]
+en = "Install an agent in Settings › Agents first."
+th = "ติดตั้ง agent ใน การตั้งค่า › Agents ก่อน"
+
+[stage.team.not_on_a_remote_host]
+en = "A team runs on this computer. Switch to a local session first."
+th = "ทีมทำงานบนเครื่องนี้เท่านั้น สลับไปเซสชันในเครื่องก่อน"
+
+[stage.team.lead_name]
+en = "Lead"
+th = "หัวหน้า"
+
+[stage.team.reviewer_name]
+en = "Reviewer"
+th = "ผู้ตรวจ"
+
+[stage.team.plans]
+en = "Planning"
+th = "กำลังวางแผน"
+
+[stage.team.planned]
+en = "Plan made"
+th = "วางแผนแล้ว"
+
+[stage.team.works_on]
+en = "On task {task}"
+th = "กำลังทำงานที่ {task}"
+
+[stage.team.checks]
+en = "Checking task {task}"
+th = "กำลังตรวจงานที่ {task}"
+
+[stage.team.waits]
+en = "Waiting"
+th = "รองาน"
+
+[stage.team.closed]
+en = "Closed"
+th = "ปิดไปแล้ว"
+
+[stage.team.proposed]
+en = "Planned"
+th = "รออนุมัติ"
+
+[stage.team.todo]
+en = "Up next"
+th = "รอคิว"
+
+[stage.team.working]
+en = "Working"
+th = "กำลังทำ"
+
+[stage.team.review]
+en = "In review"
+th = "กำลังตรวจ"
+
+[stage.team.done]
+en = "Done"
+th = "เสร็จแล้ว"
+
+[stage.team.blocked]
+en = "Needs you"
+th = "รอคุณ"
+
+[stage.team.plan_ready]
+en = "The plan is ready. Approve it to start."
+th = "แผนพร้อมแล้ว อนุมัติเพื่อเริ่มงาน"
+
+[stage.team.paused]
+en = "Paused"
+th = "หยุดชั่วคราว"
+
+[stage.team.finished]
+en = "All tasks are done"
+th = "เสร็จครบทุกงาน"
+
+[stage.team.stopped]
+en = "Stopped"
+th = "หยุดแล้ว"
+
+[stage.team.stalled]
+en = "Everyone went quiet. Open an agent to see why."
+th = "ทุกตัวเงียบไป เปิดดู agent เพื่อหาสาเหตุ"
+
+[stage.team.done_of]
+en = "{done} of {count} tasks done"
+th = "เสร็จ {done} จาก {count} งาน"
+
+[stage.team.a_task_waits]
+en = "A task needs you to go on"
+th = "มีงานที่ต้องให้คุณตัดสินใจ"
+
+[stage.team.go_on]
+en = "Continue"
+th = "ทำต่อ"
+
+[stage.team.drop]
+en = "Remove"
+th = "เอาออก"
+
+[stage.team.stop]
+en = "Stop team"
+th = "หยุดทีม"
+
+[stage.team.pause]
+en = "Pause"
+th = "พักทีม"
+
+[stage.team.resume]
+en = "Resume"
+th = "ทำต่อ"
+
+[stage.team.approve]
+en = "Approve plan"
+th = "อนุมัติแผน"
+
+[stage.team.new_team]
+en = "New team"
+th = "เริ่มทีมใหม่"

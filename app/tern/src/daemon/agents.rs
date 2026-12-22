@@ -108,6 +108,35 @@ pub fn transcript(script: &Script, agent: &str, last: Option<u16>) -> io::Result
 	object_rows(ask(script, &line, READ_TIMEOUT)?, "messages")
 }
 
+/// The team of `script`'s window in words, as the agent in block `me` reads
+/// it.
+///
+/// # Errors
+/// When the window has no team or cannot answer.
+pub fn team(script: &Script, me: Option<u64>) -> io::Result<String> {
+	let line = me.map_or_else(|| String::from("team show"), |me| format!("team show \"{me}\""));
+	said(ask(script, &line, READ_TIMEOUT)?, "team")
+}
+
+/// Has the agent in block `me` do `act` to its team; what it reads back.
+///
+/// # Errors
+/// When the agent may not (the error says why, for it), or the window cannot
+/// answer.
+pub fn team_act(script: &Script, me: u64, act: &crate::team::Act) -> io::Result<String> {
+	let act = serde_json::to_string(act).map_err(io::Error::other)?;
+	let line = format!("team act \"{me}\" {}", fmt::from_fn(|f| quoted(f, &act)));
+	said(ask(script, &line, READ_TIMEOUT)?, "reply")
+}
+
+/// The text in a successful reply's `field`.
+fn said(reply: Value, field: &str) -> io::Result<String> {
+	reply[field]
+		.as_str()
+		.map(str::to_owned)
+		.ok_or_else(invalid_reply)
+}
+
 /// The agent's id, row and queued-turn facts from a successful `agents get`.
 fn wait_reply(mut reply: Value) -> io::Result<(i64, Value, WaitFacts<String>)> {
 	let row = reply

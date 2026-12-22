@@ -135,6 +135,32 @@ It keeps waiting for the same block if its title changes, and fails if the
 block closes. If the agent has a queued chat prompt, an idle snapshot with
 the previous reply does not finish the wait. If Tern reports an old daemon,
 run **Restart session daemon** from the command palette.
+
+## Agent teams from a shell
+
+The Agent team button starts a lead, one or two builders and a reviewer on one
+goal, each in a block of its own. The agents work through one task list with
+`tern team`, run from their own shells; you read it from any block with a bare
+`tern team`.
+
+```text
+tern team                                              the members and tasks
+tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
+tern team ready                                        hand the plan to you (lead)
+tern team done 1 "TEXT"                                finished, review it (builder)
+tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
+tern team block 1 "TEXT"                               it needs you
+tern team send Builder "TEXT"                          a message to a member
+```
+
+A TEXT of `-` is read from standard input. Nothing starts before you approve
+the plan, tasks the lead adds later included. Tasks that name the same file
+never run at once. An agent hears a message between its turns, with its
+sender's name and a note that it is not from you. A task sent back three
+times, one whose builder ends its turn twice without reporting, and one whose
+agent quit wait for you; so does the whole team after 120 messages. A team
+lives in its window: it ends when the window closes, while its blocks stay.
+
 ## Parking blocks from a shell
 
 `tern park BLOCK` parks a block as Park pane does: it leaves its tab, its

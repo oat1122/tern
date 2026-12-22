@@ -47,6 +47,8 @@
 
 pub mod account;
 pub mod addstrip;
+#[cfg(desktop)]
+mod agent_tiles;
 pub mod annotate;
 pub mod app;
 pub mod ask;
@@ -215,6 +217,8 @@ pub mod tabcard;
 pub mod tabdrag;
 mod tabrow;
 pub mod tabswipe;
+#[cfg(desktop)]
+mod team;
 pub mod term_actions;
 pub mod term_blocks;
 pub mod term_history;
@@ -701,6 +705,8 @@ pub struct Desktop {
 	pub cloud:         cloud::View,
 	/// The Cloud environment… sheet, while it is open.
 	pub cloud_env:     cloud_env::Sheet,
+	/// The Agent team panel and its button ([`team`]).
+	pub team:          team::Panel,
 	/// The Connect from mobile sheet ([`pair`]).
 	pub pair:          pair::Sheet,
 	/// Session links being looked up in the daemon ([`session_link`]).

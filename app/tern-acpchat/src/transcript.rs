@@ -2028,7 +2028,7 @@ fn local_image(path: &Path) -> Option<(Vec<u8>, &'static str)> {
 /// Whether Tern draws `bytes` of type `mime`: any raster format
 /// `stencil-image` decodes at most [`DRAWN_SIDE_MAX`] px a side, or an SVG
 /// of at most [`DRAWN_SVG_MAX`] bytes.
-fn drawable(bytes: &[u8], mime: &str) -> bool {
+pub(crate) fn drawable(bytes: &[u8], mime: &str) -> bool {
 	if mime == FileType::Svg.mime() {
 		return bytes.len() <= DRAWN_SVG_MAX;
 	}

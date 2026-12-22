@@ -458,6 +458,7 @@ impl Session {
 					.push(crate::plugins::Event::AgentFinished { pane, end });
 			}
 		}
+		changed |= self.poll_team();
 		changed |= crate::plugins::ops::agents::poll(self);
 		self.hook_here(heard, &exits);
 		screens |= self.retry_lens_views(Instant::now());

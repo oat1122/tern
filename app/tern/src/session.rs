@@ -269,6 +269,8 @@ pub struct Session {
 	/// The ACP agents this machine can open chats with ([`crate::agents`]).
 	#[cfg(desktop)]
 	pub agents:            crate::agents::Agents,
+	/// The window's agent team, the last one once it ended ([`team`]).
+	pub team:              Option<crate::team::Team>,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -803,6 +805,7 @@ impl Session {
 			repos,
 			#[cfg(desktop)]
 			agents: crate::agents::Agents::default(),
+			team: None,
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),
@@ -1567,7 +1570,7 @@ impl Session {
 	) -> u64 {
 		let id = self.id_on(host);
 		tracing::debug!(id, host, path = %cwd.display(), "pane created");
-		self.push_pane(Pane { plugin, ..Pane::new(id, cwd, command) });
+		self.push_pane(Pane { plugin, opened_here: true, ..Pane::new(id, cwd, command) });
 		if self.wakes.ready {
 			let limits = into.and_then(|at| self.tab_limits(at));
 			self.start_in(id, limits, false);
@@ -2483,6 +2486,37 @@ impl Session {
 					&& p.term.as_ref().is_some_and(|t| t.screen().at_prompt())
 			})
 			.map(|p| p.id)
+	}
+
+	/// Whether pane `id` is a shell this window opened that ran no command
+	/// and shows nothing but its first prompt, the input line empty (shell
+	/// integration's marks; a shell without them never counts). One the
+	/// window took over from the daemon never counts: what it ran before is
+	/// unknown.
+	pub fn fresh_shell(&self, id: u64) -> bool {
+		self.pane(id).is_some_and(|p| {
+			p.body.is_program()
+				&& p.agent.command.is_none()
+				&& p.alive()
+				&& p.opened_here
+				&& p.commands.generation == 0
+				&& p.term.as_ref().is_some_and(|t| t.screen().only_prompt())
+		})
+	}
+
+	/// Opens an agent running `command` in the place, directory and host of
+	/// fresh shell `id` ([`Self::fresh_shell`]), which ends; the agent, or
+	/// `None` when the shell is no longer fresh and stays.
+	pub fn agent_over_shell(&mut self, id: u64, command: String) -> Option<u64> {
+		if !self.fresh_shell(id) {
+			return None;
+		}
+		let cwd = self.pane(id)?.dir.path.clone();
+		let into = self.tab_of(id);
+		let agent = self.add_block_on(hosts::host_of(id), cwd, Some(command), into);
+		self.swap_pane(id, agent);
+		self.touch();
+		Some(agent)
 	}
 
 	/// Places new pane `pane` in pane `focus`'s tab where automatic
@@ -4568,6 +4602,7 @@ pub mod screen;
 pub mod shell_events;
 pub mod sqlite;
 mod summon;
+mod team;
 pub mod tmux;
 mod tmux_cc;
 mod web;

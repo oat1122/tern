@@ -1,0 +1,152 @@
+//! The agents a fresh shell offers (`styles/agent-tiles.css`).
+//!
+//! A row of tiles in the middle of a terminal that shows nothing but its
+//! first prompt ([`Session::fresh_shell`]), one per agent that can start
+//! now, as in the palette: omp while it is installed, then each available
+//! ACP agent. A click opens the agent in the shell's place
+//! ([`Session::agent_over_shell`]). The first character typed puts the row
+//! away, and it comes back while the line is empty again; a command run
+//! ends it. Only the tiles take the pointer, and none takes keyboard focus,
+//! so the terminal under them works as ever. Settings › Agents › Show agents
+//! in new terminals ([`crate::settings::Settings::agent_tiles`]) turns it
+//! off.
+
+use stencil_i18n::tr;
+use stencil_math::Size;
+use stencil_ui::{Document, NodeId, ui};
+use tern_icons::Icon;
+
+use crate::{agents::Agents, program::Program, session::Session};
+
+/// An agent offered.
+pub(super) struct Offer {
+	/// Its id (`claude`).
+	pub id:      String,
+	/// Its name on the tile.
+	pub name:    String,
+	/// Its tile icon.
+	pub icon:    Icon,
+	/// What its block runs.
+	pub command: String,
+}
+
+/// The tile icon of the agent `command` starts ([`Offer::command`]).
+pub(super) fn icon_of(command: &str) -> Icon {
+	let id = command.split_whitespace().last().unwrap_or(command);
+	Program::named(id).icon()
+}
+
+/// Every agent that can start now, in the palette's order.
+pub(super) fn offers(agents: &Agents) -> Vec<Offer> {
+	let offer = |id: &str, name: &str, command: String| Offer {
+		id: id.to_owned(),
+		name: name.to_owned(),
+		icon: Program::named(id).icon(),
+		command,
+	};
+	let omp = agents
+		.omp()
+		.then(|| offer("omp", "omp", String::from(crate::settings::DEFAULT_AGENT)));
+	let acp = agents
+		.list()
+		.iter()
+		.filter(|a| a.available)
+		.map(|a| offer(&a.id, &a.name, crate::agents::acp_command(&a.id)));
+	omp.into_iter().chain(acp).collect()
+}
+
+/// A tile with the gap after it (`.tn-agent`, `.tn-agents`' gap).
+const TILE: Size = Size { w: 112.0, h: 100.0 };
+/// What the tiles leave free around them, the prompt's lines at the top
+/// included (`.tn-agents`' padding, the same at the top and the foot for the
+/// centered row).
+const MARGIN: Size = Size { w: 32.0, h: 128.0 };
+
+/// Whether `count` tiles fit a terminal of `room` clear of its prompt.
+fn fits(count: usize, room: Size) -> bool {
+	let across = ((room.w - MARGIN.w) / TILE.w).floor();
+	across >= 1.0 && (count as f32 / across).ceil() * TILE.h <= room.h - MARGIN.h
+}
+
+/// One terminal's row of agents.
+pub(super) struct AgentTiles {
+	/// `.tn-agents`.
+	root:  NodeId,
+	/// The terminal's body they lie over.
+	body:  NodeId,
+	/// The [`Agents::rev`] its tiles show; `None` while it is away.
+	shown: Option<u64>,
+}
+
+impl AgentTiles {
+	/// Mounts an empty row in terminal body `parent`.
+	pub(super) fn mount(ui: &mut Document, parent: NodeId) -> Self {
+		let root = ui!(retain ui, parent => <div class="tn-agents"/>);
+		Self { root, body: parent, shown: None }
+	}
+
+	/// Shows the agents found over pane `id`'s shell, or none unless `show`
+	/// and they fit.
+	pub(super) fn sync(&mut self, ui: &mut Document, id: u64, agents: &Agents, show: bool) {
+		if !show && self.shown.is_none() {
+			return;
+		}
+		let mut offers = if show { offers(agents) } else { Vec::new() };
+		let zoom = ui
+			.context::<super::zoom::UiZoom>(ui.root())
+			.map_or(1.0, |z| z.0);
+		let body = ui.box_size(self.body);
+		if !fits(offers.len(), Size::new(body.w / zoom, body.h / zoom)) {
+			offers.clear();
+		}
+		let want = (!offers.is_empty()).then(|| agents.rev());
+		if self.shown == want {
+			return;
+		}
+		self.shown = want;
+		ui!(patch ui, self.root =>
+			<div class="tn-agents" role="group" aria-label={tr!("stage.agent_tiles.open_an_agent")}>
+				for offer in offers, key = offer.id.clone() {
+					<span class="tn-agent" role="button" aria-label={offer.name.as_str()}
+						data-key={offer.id.as_str()}
+						on:pointerdown={|_, ev| {
+							ev.keep_focus();
+							ev.stop();
+						}}
+						on:click={move |doc, _| {
+							let command = offer.command.clone();
+							super::defer(doc, move |app| {
+								app.session.agent_over_shell(id, command);
+								app.render();
+							});
+						}}>
+						<i:{offer.icon} aria-hidden="true"/>
+						<span class="tn-agent-n">{offer.name.as_str()}</span>
+					</span>
+				}
+			</div>
+		);
+	}
+}
+
+/// Whether pane `id` shows its agents: a fresh shell on this machine, whose
+/// agents they are.
+pub(super) fn wanted(session: &Session, id: u64) -> bool {
+	session.settings.agent_tiles
+		&& crate::session::hosts::host_of(id) == crate::session::hosts::LOCAL
+		&& session.fresh_shell(id)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn tiles_wrap_and_stay_away_from_panes_too_small_to_clear_the_prompt() {
+		assert!(fits(4, Size::new(1200.0, 700.0)));
+		assert!(fits(4, Size::new(300.0, 400.0)), "two rows of two");
+		assert!(!fits(4, Size::new(300.0, 300.0)), "no room for the second row");
+		assert!(!fits(1, Size::new(900.0, 150.0)), "it would cover the prompt");
+		assert!(!fits(1, Size::new(0.0, 0.0)), "not laid out yet");
+	}
+}

@@ -1277,6 +1277,7 @@ const fn topic(command: Command) -> usize {
 		| Command::SetUpCloudEnvironment => 0,
 		Command::NewShellBlock
 		| Command::NewAgentBlock
+		| Command::AgentTeam
 		| Command::NewBrowserBlock
 		| Command::NewTaskManagerBlock
 		| Command::ProfileProcess

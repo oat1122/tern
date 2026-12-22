@@ -242,6 +242,17 @@ fn default(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 		|s| s.agent_placement,
 		|s, v| s.agent_placement = v,
 	);
+	#[cfg(desktop)]
+	switch(
+		doc,
+		prefs,
+		model,
+		sec,
+		&stencil_i18n::tr!("prefs.agents.agent_tiles"),
+		&stencil_i18n::tr!("prefs.agents.agent_tiles_hint"),
+		|s| s.agent_tiles,
+		|s, v| s.agent_tiles = v,
+	);
 }
 
 /// Live voice: the microphone and speaker this window hosts an omp's
