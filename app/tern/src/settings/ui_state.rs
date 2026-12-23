@@ -22,6 +22,8 @@ use super::{FILE, Settings};
 
 type Object = Map<String, Value>;
 
+/// Where a `settings.json` that doesn't parse is kept ([`set_aside`]).
+const BAD: &str = "settings.json.bad";
 /// The state file's name.
 const STATE: &str = "state.json";
 
@@ -119,6 +121,28 @@ fn read(path: &Path) -> io::Result<Object> {
 	}
 }
 
+/// Copies a `settings.json` in `dir` that is no JSON object (a typo in an edit
+/// by hand) beside it as [`BAD`], as the next save writes over it. Why it
+/// doesn't parse; `None` when it does, is blank or isn't there.
+pub(super) fn set_aside(dir: &Path) -> io::Result<Option<serde_json::Error>> {
+	let bytes = match fs::read(dir.join(FILE)) {
+		Ok(bytes) => bytes,
+		Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+		Err(e) => return Err(e),
+	};
+	if bytes.trim_ascii().is_empty() {
+		return Ok(None);
+	}
+	let Err(error) = serde_json::from_slice::<Object>(&bytes) else {
+		return Ok(None);
+	};
+	let kept = dir.join(BAD);
+	if fs::read(&kept).ok().as_ref() != Some(&bytes) {
+		crate::files::disk::save(&kept, [Cow::Owned(bytes)])?;
+	}
+	Ok(Some(error))
+}
+
 /// Writes `values` to `path` atomically, through a symlink to the file it
 /// names (a dotfiles manager's link stays a link).
 fn replace(path: &Path, values: &Object) -> io::Result<()> {
@@ -151,7 +175,8 @@ pub(super) fn restore(dir: &Path, values: &mut Object) -> io::Result<()> {
 /// `state.json`, the rest to `settings.json` with what that file held that
 /// the settings did not read ([`super::keep_unread`]). A file whose content
 /// would not change is not written, so moving a pane neither rewrites nor
-/// reformats a hand-edited `settings.json`.
+/// reformats a hand-edited `settings.json`, and one that doesn't parse is
+/// kept first ([`set_aside`]).
 pub(super) fn save(dir: &Path, mut changes: Object) -> io::Result<()> {
 	let local = take(&mut changes);
 	let state_path = path(dir);
@@ -166,6 +191,7 @@ pub(super) fn save(dir: &Path, mut changes: Object) -> io::Result<()> {
 	take(&mut old);
 	super::keep_unread(&mut changes, old, &[], &Settings::default());
 	if previous != changes {
+		set_aside(dir)?;
 		replace(&config, &changes)?;
 	}
 	Ok(())
