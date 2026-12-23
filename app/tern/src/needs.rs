@@ -331,16 +331,14 @@ struct Fresh {
 #[derive(Debug, Default)]
 pub struct Needs {
 	/// Every item, live or saying it was answered.
-	items:    Vec<Item>,
+	items:   Vec<Item>,
 	/// The programs reporting no status that wait on a notification.
-	notices:  Vec<Notice>,
+	notices: Vec<Notice>,
 	/// Inbox entries numbered below it were read already.
-	next:     u64,
-	/// The team's room shows, as of the coming sync.
-	pub room: bool,
+	next:    u64,
 	/// The structured prompt each waiting pane's live surface held when last
 	/// read: a sync reads a surface again only once its document changed.
-	asked:    stencil_hash::HashMap<u64, Asked>,
+	asked:   stencil_hash::HashMap<u64, Asked>,
 }
 
 /// The prompt a pane's live surface `surface` asked at one revision of its
@@ -488,7 +486,7 @@ impl Needs {
 			seen.push(fresh.key);
 			changed |= self.put(fresh, false, now);
 		}
-		for team in &s.team {
+		for team in &s.teams {
 			let Some(need) = team.calls_user() else {
 				continue;
 			};
@@ -513,7 +511,7 @@ impl Needs {
 				at:       None,
 				// The next stuck task asks anew once this one is answered.
 				seq:      Some(team.calls() << 32 | stuck.map_or(0, |task| u64::from(task.id))),
-				in_sight: self.room,
+				in_sight: s.shows_room(team.id),
 			};
 			seen.push(fresh.key);
 			changed |= self.put(fresh, false, now);
@@ -765,10 +763,9 @@ impl Needs {
 		if !self.item(key).is_some_and(|i| i.live) {
 			return false;
 		}
-		let Some(team) = s
-			.team
-			.iter_mut()
-			.find(|team| team.member_of(key.pane()).is_some())
+		let team = s.team_of(key.pane()).map(|team| team.id);
+		let Some(team) = team
+			.and_then(|id| s.team_mut(id))
 			.filter(|team| team.awaits_approval())
 		else {
 			return false;
@@ -786,11 +783,8 @@ impl Needs {
 			return false;
 		}
 		if let Key::Team(pane, _) = key {
-			let Some(team) = s
-				.team
-				.iter_mut()
-				.find(|team| team.member_of(pane).is_some())
-			else {
+			let team = s.team_of(pane).map(|team| team.id);
+			let Some(team) = team.and_then(|id| s.team_mut(id)) else {
 				return false;
 			};
 			let Some(task) = team
@@ -1267,16 +1261,16 @@ mod tests {
 			(pane(1), String::from("Builder"), Role::Builder),
 			(pane(2), String::from("Reviewer"), Role::Reviewer),
 		];
-		s.team = Team::new("ship it".into(), members).ok();
+		s.teams = vec![Team::new("ship it".into(), members).expect("a team")];
 		plan(&mut s, pane(0), "the first");
-		s.team.as_mut().expect("a team").approve_plan();
+		s.teams[0].approve_plan();
 		(s, pane(0))
 	}
 
 	/// The lead in pane `lead` adds a task and hands the plan in.
 	fn plan(s: &mut Session, lead: u64, text: &str) {
 		let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: text.into() };
-		let team = s.team.as_mut().expect("a team");
+		let team = &mut s.teams[0];
 		team.act(lead, add).expect("the lead adds");
 		team.act(lead, Act::Ready).expect("a plan");
 	}
@@ -1298,20 +1292,21 @@ mod tests {
 		needs.sync(&s, 2.0);
 		assert_eq!(shows(&needs, Shelf::Stage), []);
 		assert_eq!(shows(&needs, Shelf::Center).len(), 1);
-		let team = s.team.as_mut().expect("a team");
-		team.act(lead, Act::Ready).expect("a plan");
+		s.teams[0].act(lead, Act::Ready).expect("a plan");
 		needs.sync(&s, 3.0);
 		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![lead]])]);
 
 		// The room offers the same button.
-		needs.room = true;
+		let before = s.focus_id().expect("a block");
+		let room = s.show_room(s.teams[0].id);
 		needs.sync(&s, 4.0);
 		assert_eq!(shows(&needs, Shelf::Stage), []);
-		needs.room = false;
+		s.close_pane(room);
+		s.focus(before);
 		needs.sync(&s, 5.0);
 
 		assert!(needs.approve(&mut s, key, 6.0));
-		let team = s.team.as_ref().expect("a team");
+		let team = &s.teams[0];
 		assert_eq!(team.tasks[1].state, TaskState::Todo, "its builder is at the first");
 		needs.sync(&s, 6.0);
 		let said = needs.item(key).and_then(|i| i.answered);
@@ -1326,12 +1321,11 @@ mod tests {
 	fn a_stuck_task_calls_the_user_and_a_team_they_paused_does_not() {
 		let (mut s, lead) = teamed();
 		let mut needs = Needs::default();
-		let team = s.team.as_mut().expect("a team");
-		team.set_paused(true);
+		s.teams[0].set_paused(true);
 		needs.sync(&s, 0.0);
 		assert_eq!(shows(&needs, Shelf::Center), []);
 
-		let team = s.team.as_mut().expect("a team");
+		let team = &mut s.teams[0];
 		team.set_paused(false);
 		let builder = team.members[1].pane;
 		let stuck = Act::Block { task: 1, note: "which one?".into() };
@@ -1343,10 +1337,37 @@ mod tests {
 
 		// What the user types on its card reaches the builder that asked.
 		assert!(needs.reply(&mut s, key, "the blue one", 2.0));
-		let team = s.team.as_mut().expect("a team");
+		let team = &mut s.teams[0];
 		assert_eq!(team.tasks[0].state, TaskState::Working);
 		let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(1)).collect();
 		let answered = |text: &String| text.contains("which one?") && text.contains("the blue one");
 		assert!(heard.iter().any(answered), "{heard:?}");
+	}
+
+	#[test]
+	fn a_room_on_screen_hides_the_card_of_its_own_team_only() {
+		let (mut s, one) = teamed();
+		plan(&mut s, one, "one more");
+		s.new_tab();
+		let two = s.focus_id().expect("a block");
+		let members = vec![
+			(two, String::from("Lead"), Role::Lead),
+			(one + 1000, String::from("Builder"), Role::Builder),
+			(one + 1001, String::from("Reviewer"), Role::Reviewer),
+		];
+		let mut team = Team::new("the other".into(), members).expect("a team");
+		team.id = s.teams[0].id + 1;
+		s.teams.insert(0, team);
+		plan(&mut s, two, "its first");
+
+		let mut needs = Needs::default();
+		needs.sync(&s, 0.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![one], vec![two]])]);
+		s.show_room(s.teams[0].id);
+		needs.sync(&s, 1.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![one]])]);
+
+		assert!(needs.approve(&mut s, Key::Team(one, Need::Approval), 2.0));
+		assert!(s.teams[0].awaits_approval() && !s.teams[1].awaits_approval());
 	}
 }

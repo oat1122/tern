@@ -1190,6 +1190,7 @@ fn kind(pane: &Pane) -> &'static str {
 		Body::Profile(_) => "profile",
 		Body::Disasm(_) => "disassembler",
 		Body::Carly => "Carly chat",
+		Body::Team(_) => "agent team's room",
 		Body::Workplane(_) => "Workplane",
 		Body::Chooser => "block chooser",
 		Body::Explorer(_) => "files",

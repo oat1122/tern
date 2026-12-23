@@ -2887,6 +2887,7 @@ fn sync(app: &mut Tern, change: Change) {
 			}
 		});
 		let wait = wait_of(session, view.id);
+		let part = super::team::part_of(session, view.id);
 		#[cfg(desktop)]
 		if let Some(tiles) = &mut view.agents {
 			let show = !one && !floating && super::agent_tiles::wanted(session, me);
@@ -2930,7 +2931,7 @@ fn sync(app: &mut Tern, change: Change) {
 		let float = session_pip.then_some(pip.expanded_is(me));
 		let zoomed = worn.zoomed && on && !session_pip;
 		let lone = worn.lone && lying.is_none();
-		sync_head(ui, view, pane, &place, git, zoomed, lone, studio, float);
+		sync_head(ui, view, pane, &place, git, part.as_deref(), zoomed, lone, studio, float);
 		sync_card(ui, view, pane, &place, one);
 		sync_wait(ui, view.inner, wait);
 		// A program drawing a live surface shows its own progress (omp's
@@ -4117,13 +4118,15 @@ fn composer_place<P>(shown: bool, place: impl FnOnce() -> P) -> Option<P> {
 /// Syncs a pane's header (`studio`: titled as a window title, like the
 /// studio layout's tabs, [`Pane::caption`]): the title, the directory as
 /// `place` names it unless the title already says it (a `lone` pane's
-/// hidden title says nothing), and the directory's `git` part.
+/// hidden title says nothing), and the directory's `git` part. A team's agent
+/// goes by its `part` in it first.
 fn sync_head(
 	ui: &mut Document,
 	view: &mut PaneView,
 	pane: &Pane,
 	place: &Place,
 	git: Option<Summary>,
+	part: Option<&str>,
 	zoomed: bool,
 	lone: bool,
 	studio: bool,
@@ -4146,14 +4149,15 @@ fn sync_head(
 		saving,
 		icon: b.glyph().icon(),
 	});
-	// The process table and Carly have no directory to name; a file block's
-	// toolbar names its location, a git block's its branch, a SQLite block's
-	// its database.
+	// The process table, Carly and a team's room have no directory to name; a
+	// file block's toolbar names its location, a git block's its branch, a
+	// SQLite block's its database.
 	let site = web.map(|page| page.site());
 	let (cwd, path) = if pane.file().is_some()
 		|| pane.procs().is_some()
 		|| pane.screen().is_some()
 		|| pane.is_carly()
+		|| pane.team().is_some()
 		|| pane.git().is_some()
 		|| pane.sqlite().is_some()
 		|| pane.notebook().is_some()
@@ -4166,11 +4170,15 @@ fn sync_head(
 	} else {
 		(place.label.as_str(), place.path.as_str())
 	};
+	let title = if studio {
+		pane.caption(&place.label)
+	} else {
+		pane.label()
+	};
 	let head = Head {
-		title: if studio {
-			pane.caption(&place.label)
-		} else {
-			pane.label()
+		title: match part {
+			Some(part) => format!("{part} · {title}"),
+			None => title,
 		},
 		cwd,
 		path,
@@ -4209,6 +4217,7 @@ fn sync_head(
 		None if pane.disasm().is_some() => format!("Disassembler: {}", head.title),
 		None if pane.is_carly() => tr!("stage.stage.carly_block").into_owned(),
 		None if pane.is_workplane() => tr!("stage.stage.workplane").into_owned(),
+		None if pane.team().is_some() => tr!("stage.team.room").into_owned(),
 		None if pane.is_chooser() => tr!("stage.stage.block_chooser").into_owned(),
 		None if head.agent => tr!("stage.stage.agent_block").into_owned(),
 		None => tr!("stage.stage.shell_block").into_owned(),

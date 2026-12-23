@@ -16,6 +16,8 @@ pub const THINKERS: [&str; 3] = ["claude", "omp", "codex"];
 pub const MAKERS: [&str; 3] = ["codex", "claude", "omp"];
 /// What Tern itself calls the members a lead doesn't name.
 const TAKEN: [&str; 3] = ["Lead", "Reviewer", USER];
+/// What it calls a builder, numbered when there are several.
+const BUILDER: &str = "Builder";
 /// The words agents use for a thinking level, for an agent that never said
 /// which it has.
 const EFFORTS: [&str; 8] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
@@ -81,6 +83,19 @@ fn good_at(id: &str) -> Option<&'static str> {
 		"omp" => "code, with whichever model the user set it to",
 		_ => return None,
 	})
+}
+
+/// Whether agent `id` makes images ([`good_at`] says so too).
+pub fn makes_images(id: &str) -> bool {
+	matches!(id, "codex" | "agy")
+}
+
+/// Whether a builder is called `name` for want of one the lead gave it
+/// ([`seats`]).
+pub fn unnamed(name: &str) -> bool {
+	name
+		.strip_prefix(BUILDER)
+		.is_some_and(|nth| nth.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// The installed agents, each with its models and thinking levels and what it
@@ -168,10 +183,10 @@ pub fn seats(chosen: Vec<(Option<String>, Role, String)>) -> Result<Vec<Seat>, S
 			(Role::Lead, _) => String::from("Lead"),
 			(Role::Reviewer, _) => String::from("Reviewer"),
 			(Role::Builder, Some(name)) => name,
-			(Role::Builder, None) if unnamed == 1 => String::from("Builder"),
+			(Role::Builder, None) if unnamed == 1 => BUILDER.into(),
 			(Role::Builder, None) => {
 				nth += 1;
-				format!("Builder{nth}")
+				format!("{BUILDER}{nth}")
 			},
 		};
 		if seats

@@ -225,6 +225,22 @@
 			display: block;
 		}
 	}
+	/* with several teams it says how many instead */
+	.tb-team-n {
+		display: none;
+	}
+	#tabbar .tb-team.many {
+		width: auto;
+		padding: 0 8px;
+		color: var(--t2);
+		font: 500 13px/18px var(--sans);
+		.ico {
+			display: none;
+		}
+		.tb-team-n {
+			display: block;
+		}
+	}
 	/* the button of the problems agents found shows only while the project has
 	   open ones, their number over its corner (view/problems.rs) */
 	.tb-tools > .tb-problems:not(.tn-problems-open) {

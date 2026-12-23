@@ -229,6 +229,9 @@ mod tabrow;
 pub mod tabswipe;
 #[cfg(desktop)]
 mod team;
+#[cfg(not(desktop))]
+#[path = "team_away.rs"]
+mod team;
 pub mod term_actions;
 pub mod term_blocks;
 pub mod term_history;
@@ -1174,7 +1177,6 @@ impl Tern {
 		if full {
 			reactive::through(self, Phase::Layout);
 			bundled::pump(&mut self.ui, &self.session);
-			self.needs.model.room = team::shown(self);
 			self.needs.model.sync(&self.session, self.ui.now);
 		}
 		inbox::acknowledge_in_sight(self);

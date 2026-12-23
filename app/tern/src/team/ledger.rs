@@ -91,26 +91,16 @@ impl Ledger {
 	}
 
 	/// The teams of the window `window` under `root` to take up, oldest first:
-	/// all that are at work, or else the last one that ended. Those another
-	/// window holds or a later Tern wrote stay as they are.
-	pub fn load(root: &Path, window: &str) -> Vec<(Self, Team)> {
+	/// all that are at work, and those that ended whose number is `shown`. Those
+	/// another window holds or a later Tern wrote stay as they are.
+	pub fn load(root: &Path, window: &str, shown: impl Fn(u64) -> bool) -> Vec<(Self, Team)> {
 		let mut dirs: Vec<(u64, PathBuf)> = folders(root).flat_map(|dir| teams_in(&dir)).collect();
 		dirs.sort_unstable_by_key(|(id, _)| *id);
-		let (mut live, mut ended) = (Vec::new(), None);
-		for (ledger, team) in dirs
+		dirs
 			.into_iter()
 			.filter_map(|(_, dir)| Self::take_up(dir, window))
-		{
-			if team.live() {
-				live.push((ledger, team));
-			} else {
-				ended = Some((ledger, team));
-			}
-		}
-		if live.is_empty() {
-			live.extend(ended);
-		}
-		live
+			.filter(|(_, team)| team.live() || shown(team.id))
+			.collect()
 	}
 
 	/// The team in `dir`, if it is one of the window `window` and free.
@@ -268,11 +258,13 @@ mod tests {
 			.act(2, Act::Done { task: 1, note: "done".into() })
 			.expect("Ann's");
 		ledger.save(&team).expect("written");
-		assert!(Ledger::load(root.path(), "2").is_empty(), "its window still holds it");
+		assert!(Ledger::load(root.path(), "2", |_| false).is_empty(), "its window still holds it");
 		drop(ledger);
 
-		assert!(Ledger::load(root.path(), "").is_empty(), "another window's");
-		let (mut ledger, back) = Ledger::load(root.path(), "2").pop().expect("the team");
+		assert!(Ledger::load(root.path(), "", |_| false).is_empty(), "another window's");
+		let (mut ledger, back) = Ledger::load(root.path(), "2", |_| false)
+			.pop()
+			.expect("the team");
 		assert_eq!(
 			(back.id, &back.goal, &back.dir, back.phase),
 			(team.id, &team.goal, &team.dir, Phase::Running)
@@ -291,7 +283,9 @@ mod tests {
 			.expect("in review");
 		ledger.save(&team).expect("written");
 		drop(ledger);
-		let (_, back) = Ledger::load(root.path(), "2").pop().expect("the team");
+		let (_, back) = Ledger::load(root.path(), "2", |_| false)
+			.pop()
+			.expect("the team");
 		assert_eq!(
 			back
 				.log
@@ -314,14 +308,14 @@ mod tests {
 
 		let later = r#"{"v":99,"window":"","team":{"other":true}}"#;
 		fs::write(&path, later).expect("written");
-		assert!(Ledger::load(root.path(), "").is_empty());
+		assert!(Ledger::load(root.path(), "", |_| false).is_empty());
 		assert_eq!(fs::read_to_string(&path).expect("still there"), later);
 
 		// A task of a member that is not there would panic later.
 		team.tasks[0].owner = 7;
 		let state = State { v: VERSION, window: "", team: &team };
 		fs::write(&path, serde_json::to_vec(&state).expect("json")).expect("written");
-		assert!(Ledger::load(root.path(), "").is_empty());
+		assert!(Ledger::load(root.path(), "", |_| false).is_empty());
 		assert!(!path.exists() && path.with_extension("json.bad").exists());
 	}
 
@@ -351,7 +345,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_window_gets_back_every_team_at_work_or_else_the_last_one() {
+	fn a_window_gets_back_every_team_at_work_and_the_ended_ones_it_shows() {
 		let root = tempfile::tempdir().expect("a directory");
 		let mut ids = Vec::new();
 		for stopped in [true, false, true, false] {
@@ -363,15 +357,12 @@ mod tests {
 			ledger.save(&team).expect("written");
 			ids.push(team.id);
 		}
-		let teams = Ledger::load(root.path(), "");
-		let found: Vec<u64> = teams.iter().map(|(_, team)| team.id).collect();
-		assert_eq!(found, [ids[1], ids[3]], "both in the same folder");
-		for (mut ledger, mut team) in teams {
-			team.stop();
-			ledger.save(&team).expect("written");
-		}
-		let last = Ledger::load(root.path(), "");
-		assert_eq!(last.iter().map(|(_, team)| team.id).collect::<Vec<_>>(), [ids[3]]);
+		let found = |shown: Option<u64>| -> Vec<u64> {
+			let teams = Ledger::load(root.path(), "", |id| Some(id) == shown);
+			teams.iter().map(|(_, team)| team.id).collect()
+		};
+		assert_eq!(found(None), [ids[1], ids[3]], "both in the same folder");
+		assert_eq!(found(Some(ids[2])), [ids[1], ids[2], ids[3]]);
 	}
 
 	#[test]

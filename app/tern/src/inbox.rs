@@ -169,8 +169,8 @@ pub enum Kind {
 	Finished,
 	/// A program failed.
 	Failed,
-	/// The window's agent team waits on the user.
-	Team,
+	/// The agent team of this number waits on the user.
+	Team(u64),
 }
 
 impl Kind {
@@ -429,14 +429,14 @@ impl Session {
 		self.remark(std::iter::once(pane));
 	}
 
-	/// Keeps one entry while the window's agent team waits on the user, `said`
+	/// Keeps one entry while agent team number `team` waits on the user, `said`
 	/// for what; `None` once it doesn't. It is the lead's, or once that is gone
 	/// another member's, or at last the focused pane's.
-	pub(crate) fn team_waits(&mut self, said: Option<String>) {
+	pub(crate) fn team_waits(&mut self, team: u64, said: Option<String>) {
 		let old: Vec<u64> = self
 			.inbox
 			.entries
-			.extract_if(.., |e| e.kind == Kind::Team)
+			.extract_if(.., |e| e.kind == Kind::Team(team))
 			.map(|e| e.pane)
 			.collect();
 		if !old.is_empty() {
@@ -445,13 +445,13 @@ impl Session {
 		let Some(said) = said else {
 			return;
 		};
-		let members = self.team.as_ref().into_iter().flat_map(|t| &t.members);
+		let members = self.team(team).into_iter().flat_map(|t| &t.members);
 		let pane = members
 			.map(|m| m.pane)
 			.find(|&id| self.pane(id).is_some())
 			.or_else(|| self.focus_id());
 		if let Some(pane) = pane {
-			self.record_as(pane, Alert::Waiting, Kind::Team, Some(said));
+			self.record_as(pane, Alert::Waiting, Kind::Team(team), Some(said));
 		}
 	}
 
@@ -509,7 +509,7 @@ impl Session {
 			.filter(|e| {
 				self.pane(e.pane).is_some_and(|p| match e.kind {
 					Kind::StatusWait => p.state() == Some(State::Blocked),
-					Kind::Team => self.team.as_ref().is_some_and(|t| t.needs_user().is_some()),
+					Kind::Team(id) => self.team(id).is_some_and(|t| t.needs_user().is_some()),
 					_ => true,
 				})
 			})

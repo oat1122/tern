@@ -32,15 +32,21 @@ pub(super) struct Offer {
 	pub command: String,
 }
 
-/// The tile icon of the agent `command` starts ([`Offer::command`], with or
-/// without flags after it).
-pub(super) fn icon_of(command: &str) -> Icon {
+/// The id of the agent `command` starts ([`Offer::command`], with or without
+/// flags after it), or whose chat it takes up again (`--resume codex:…`).
+pub(super) fn id_of(command: &str) -> &str {
 	let mut words = command.split_whitespace();
 	let program = words.next().unwrap_or(command);
-	let id = words
-		.find(|word| *word != "acp")
-		.filter(|word| !word.starts_with('-'));
-	Program::named(id.unwrap_or(program)).icon()
+	let id = match words.find(|word| *word != "acp") {
+		Some("--resume") => words.next().and_then(|chat| Some(chat.split_once(':')?.0)),
+		word => word.filter(|word| !word.starts_with('-')),
+	};
+	id.unwrap_or(program)
+}
+
+/// The tile icon of the agent `command` starts ([`id_of`]).
+pub(super) fn icon_of(command: &str) -> Icon {
+	Program::named(id_of(command)).icon()
 }
 
 /// Every agent that can start now, omp first, as the palette lists them.
@@ -151,6 +157,13 @@ pub(super) fn wanted(session: &Session, id: u64) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_command_names_its_agent_with_flags_and_when_it_takes_a_chat_up_again() {
+		assert_eq!(id_of("tern acp codex --model gpt-5.5"), "codex");
+		assert_eq!(id_of("tern acp --resume codex:01a"), "codex");
+		assert_eq!(id_of("omp --resume 01a"), "omp");
+	}
 
 	#[test]
 	fn tiles_wrap_and_stay_away_from_panes_too_small_to_clear_the_prompt() {

@@ -16,7 +16,8 @@
 //! ([`Program::Board`]), a screen block its host's display
 //! ([`Program::Screen`]), a Carly block the conversation with Carly
 //! ([`Program::Carly`]), a Workplane its plane
-//! ([`Program::Workplane`]). [`tidy`] is Tidy tab title's label
+//! ([`Program::Workplane`]), a team's room its robots ([`Program::Team`]).
+//! [`tidy`] is Tidy tab title's label
 //! (`user@host:` gone, paths down to their last component, the program and
 //! its first argument).
 
@@ -145,6 +146,8 @@ pub enum Program {
 	Carly,
 	/// A Workplane: the plane its agents lie on.
 	Workplane,
+	/// An agent team's room: its robots, its tasks and its chat.
+	Team,
 	/// A GitHub block, by the kind of page it shows.
 	GitHub(crate::github::Page),
 }
@@ -184,6 +187,9 @@ impl Program {
 		}
 		if pane.is_workplane() {
 			return Self::Workplane;
+		}
+		if pane.team().is_some() {
+			return Self::Team;
 		}
 		if let Some(block) = pane.github() {
 			return Self::GitHub(block.target.page());
@@ -315,6 +321,7 @@ impl Program {
 			Self::Board => Icon::TileBoard,
 			Self::Carly => Icon::TileCarly,
 			Self::Workplane => Icon::TileWorkplane,
+			Self::Team => Icon::TileTeam,
 			Self::GitHub(_) => Icon::TileGithub,
 		}
 	}
@@ -372,6 +379,7 @@ impl Program {
 			Self::Board => Icon::Kanban,
 			Self::Carly => Icon::Message,
 			Self::Workplane => Icon::Diagram,
+			Self::Team => Icon::Users,
 			Self::GitHub(page) => match page {
 				crate::github::Page::Pulls | crate::github::Page::Pull => Icon::PullRequest,
 				crate::github::Page::Issues | crate::github::Page::Issue => Icon::Issue,
@@ -546,6 +554,7 @@ impl Program {
 			Self::Board => "Board",
 			Self::Carly => "Carly",
 			Self::Workplane => "Workplane",
+			Self::Team => "Team",
 			Self::GitHub(_) => "GitHub",
 		}
 	}
@@ -608,6 +617,7 @@ impl Program {
 			Self::Board => "board",
 			Self::Carly => "carly",
 			Self::Workplane => "workplane",
+			Self::Team => "team",
 			Self::GitHub(_) => "github",
 		}
 	}

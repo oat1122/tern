@@ -59,7 +59,7 @@ pub(super) fn install(app: &mut Tern, owner: NodeId) {
 /// Flies an envelope from block `from` to block `to`, unless neither shows or
 /// both stand behind the same tab.
 fn fly(app: &mut Tern, from: u64, to: u64) {
-	// In the open team room it goes from robot to robot, and the chat there
+	// In an open team room it goes from robot to robot, and the chat there
 	// says what it is.
 	let seats = super::team::seat(app, from).zip(super::team::seat(app, to));
 	let (start, end, at_tab) = if let Some((start, end)) = seats {
@@ -78,7 +78,7 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 	if start.distance(end) < 1.0 {
 		return;
 	}
-	let member = app.session.team.as_ref().and_then(|team| {
+	let member = app.session.team_of(from).and_then(|team| {
 		let sender = team.members.iter().find(|m| m.pane == from)?;
 		Some(sender.name.clone())
 	});
@@ -172,12 +172,12 @@ mod tests {
 			(panes[1], "Builder".into(), Role::Builder),
 			(panes[2], "Reviewer".into(), Role::Reviewer),
 		]);
-		session.team = team.ok();
+		session.teams.extend(team.ok());
 		let mut app = Tern::new(session);
 		app.ui.set_viewport(1280.0, 800.0, 1.0);
 		app.render();
 		app.ui.update(16.0);
-		let team = app.session.team.as_mut().expect("a team");
+		let team = &mut app.session.teams[0];
 		team.letters = vec![(panes[0], panes[1]), (panes[0], panes[2])];
 		app.render();
 		let flying = app.ui.query_all_in(app.ui.root(), ".tn-letter-e");

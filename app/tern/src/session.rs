@@ -270,8 +270,9 @@ pub struct Session {
 	/// The ACP agents this machine can open chats with ([`crate::agents`]).
 	#[cfg(desktop)]
 	pub agents:            crate::agents::Agents,
-	/// The window's agent team, the last one once it ended ([`team`]).
-	pub team:              Option<crate::team::Team>,
+	/// The window's agent teams, oldest first ([`team`]): those at work, and
+	/// those that ended until their room closes or their lead starts another.
+	pub teams:             Vec<crate::team::Team>,
 	/// The sign each chat wears ([`crate::signs`]).
 	signs:                 crate::signs::Signs,
 	/// The block whose `@` list is open and the chat (`<agent>:<session>`) it
@@ -814,7 +815,7 @@ impl Session {
 			repos,
 			#[cfg(desktop)]
 			agents: crate::agents::Agents::default(),
-			team: None,
+			teams: Vec::new(),
 			signs: crate::signs::Signs::open(ephemeral),
 			pointed: None,
 			#[cfg(native)]
@@ -1494,7 +1495,7 @@ impl Session {
 	/// [`Pane::label`], with the pull request its checkout is on. The rename
 	/// field shows it as what a blank name gives.
 	pub fn auto_title(&self, tab: &Tab) -> String {
-		let leaf = tab.focused_leaf();
+		let leaf = self.named_by(tab);
 		let Some(label) = self.pane(leaf).map(Pane::label) else {
 			return String::new();
 		};
@@ -1504,6 +1505,18 @@ impl Session {
 		}
 	}
 
+	/// The block that names `tab`: its focused leaf, but the lead's chat when
+	/// that is the room of the team it leads there.
+	fn named_by(&self, tab: &Tab) -> u64 {
+		let leaf = tab.focused_leaf();
+		let team = self.pane(leaf).and_then(Pane::team);
+		team
+			.and_then(|id| self.team(id))
+			.map(|team| team.members[0].pane)
+			.filter(|lead| tab.root.leaves().contains(lead))
+			.unwrap_or(leaf)
+	}
+
 	/// [`Self::tab_title`] as a window title puts it: its name, else its
 	/// focused leaf's [`Pane::caption`] (the studio layout).
 	pub fn tab_caption(&self, tab: &Tab) -> String {
@@ -1511,7 +1524,7 @@ impl Session {
 			.clone()
 			.or_else(|| {
 				self
-					.pane(tab.focused_leaf())
+					.pane(self.named_by(tab))
 					.map(|p| p.caption(&self.place(p).label))
 			})
 			.unwrap_or_default()
@@ -4712,6 +4725,7 @@ pub mod shell_events;
 pub mod sqlite;
 mod summon;
 mod team;
+pub mod team_room;
 pub mod tmux;
 mod tmux_cc;
 mod web;
