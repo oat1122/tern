@@ -125,6 +125,8 @@ versions (`src/changelog.rs`).
 - Word documents could drop Chinese and Japanese text with reading aids (ruby), and Word, ODT and EPUB files could show stray asterisks
 - 3D models in PLY files with 16-bit colors looked washed out
 - The Binary Ninja disassembly backend could not open binaries or show operands as enumerations
+- Backspace deleted a whole Thai or Lao letter with its vowel and tone mark; it now takes one mark at a time
+- A typo in `settings.json` lost all your settings at the next change; Tern now says so and keeps your file as `settings.json.bad`
 
 #### omp & agent chats
 

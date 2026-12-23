@@ -1631,7 +1631,7 @@ pub fn keep(ui: &mut Document, m: &mut Mounted, op: Op<'_>) -> bool {
 	match op {
 		Op::Insert(text) => ahead.kept.push_str(text),
 		Op::Command(_) => {
-			let at = segment::prev_grapheme(ahead.kept.as_str(), ahead.kept.len());
+			let at = segment::backspace(ahead.kept.as_str(), ahead.kept.len());
 			ahead.kept.truncate(at);
 		},
 	}
