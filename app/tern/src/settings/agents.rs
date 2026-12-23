@@ -15,6 +15,10 @@ use stencil_settings::settings;
 /// table, which the wasm and iOS builds lack.
 const BUILT_IN: &[&str] = &["claude", "codex", "copilot", "agy", "vibe"];
 
+/// The least and the most of [`AgentSettings::team_compact_tokens`]: Claude
+/// Code takes no less, and no agent's context holds more.
+pub const COMPACT_TOKENS: (u32, u32) = (100_000, 1_000_000);
+
 /// The agents section of `settings.json`: the agents run on the host whose
 /// shell they are typed in, which reads these from its own file, all but the
 /// notifications the window posts.
@@ -47,6 +51,10 @@ pub struct AgentSettings {
 	/// Claude's chat shows its (summarized) thinking.
 	#[side(host)]
 	pub show_claude_thinking:   bool = true,
+	/// How many tokens the chat of an Agent team's member holds before its
+	/// agent compacts it, within [`COMPACT_TOKENS`].
+	#[side(host)]
+	pub team_compact_tokens:    u32 = 200_000,
 	/// Agent ids that use their own file and terminal tools instead of
 	/// Tern's.
 	#[side(host)]
@@ -432,6 +440,8 @@ impl AgentSettings {
 	/// or an id an earlier one already took, and MCP servers with a
 	/// [`McpServer::problem`] or a name an earlier one already took.
 	pub fn clamp(&mut self) {
+		let (least, most) = COMPACT_TOKENS;
+		self.team_compact_tokens = self.team_compact_tokens.clamp(least, most);
 		let mut seen = HashSet::new();
 		self.custom.retain(|agent| {
 			let id = agent.id.as_str();
@@ -568,6 +578,7 @@ mod tests {
 	fn thinking_and_own_tools_default_and_round_trip() {
 		let empty: AgentSettings = serde_json::from_str("{}").unwrap();
 		assert!(empty.show_claude_thinking);
+		assert_eq!(empty.team_compact_tokens, 200_000);
 		assert!(empty.own_tools.is_empty());
 		assert!(empty.notify_needs_attention);
 		assert!(!empty.notify_turn_finished);

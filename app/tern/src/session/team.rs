@@ -331,6 +331,16 @@ pub(super) fn acp(pane: &Pane) -> Option<String> {
 	}
 }
 
+/// `command` as a member of a team runs it: an ACP chat that compacts at the
+/// size set for teams and has its agent read up after (`tern acp --member`).
+fn as_member(mut command: String) -> String {
+	const FLAG: &str = " --member";
+	if command.starts_with("tern acp ") && !command.contains(FLAG) {
+		command.push_str(FLAG);
+	}
+	command
+}
+
 /// `members`, `(name, role, command)`, before their blocks open.
 fn unseated(members: &[(String, Role, String)]) -> impl Iterator<Item = (u64, String, Role)> {
 	members
@@ -390,7 +400,7 @@ impl Session {
 		let dir = self.start_dir();
 		team.dir.clone_from(&dir);
 		for (member, (_, _, command)) in team.members.iter_mut().zip(members) {
-			member.command = command;
+			member.command = as_member(command);
 		}
 		self.number(&mut team);
 		#[cfg(native)]
@@ -421,7 +431,7 @@ impl Session {
 		let mut team = Team::new(goal, unseated(&members).collect())?.by_itself(alone);
 		team.dir = dir;
 		for (member, (_, _, command)) in team.members.iter_mut().zip(members) {
-			member.command = command;
+			member.command = as_member(command);
 		}
 		self.number(&mut team);
 		self.kept.open(&self.window_key, &mut team)?;
@@ -464,9 +474,12 @@ impl Session {
 		let members = std::iter::once(leader).chain(unseated(&others));
 		let mut team = Team::new(goal, members.collect())?;
 		team.dir = dir;
-		let commands =
-			std::iter::once(command).chain(others.into_iter().map(|(.., command)| command));
-		for (member, command) in team.members.iter_mut().zip(commands) {
+		let commands = others.into_iter().map(|(.., command)| as_member(command));
+		for (member, command) in team
+			.members
+			.iter_mut()
+			.zip(std::iter::once(command).chain(commands))
+		{
 			member.command = command;
 		}
 		self.number(&mut team);
@@ -665,6 +678,9 @@ impl Session {
 						|| p.exited.is_some_and(|status| !command_was_quit(status))
 				},
 			};
+			// How a chat nobody watches ends whose agent would act without asking
+			// (`--alone`), or cannot begin: it would again.
+			let refused = team.alone.is_some() && pane.as_ref().is_some_and(|p| p.exited == Some(1));
 			let here = |p: &&mut Pane| {
 				// Once the daemon crashed it may be a shell.
 				let agent = settled || p.term.is_none() || p.is_agent();
@@ -686,13 +702,17 @@ impl Session {
 						seen.map(|seen| seen.is_gone(&team.members[at]))
 					},
 				};
-				if sure != Some(false) && team.can_return(at) {
+				if sure != Some(false) && !refused && team.can_return(at) {
 					lost = true;
 					coming |= sure.is_none();
 					if sure.is_some() {
 						fallen.push(at);
 					}
 					continue;
+				}
+				#[cfg(desktop)]
+				if refused {
+					self.rounds.refused(team, at);
 				}
 				#[cfg(desktop)]
 				if sure == Some(true)
@@ -850,6 +870,7 @@ impl Session {
 	/// Runs `command` for member `at` of `team`, whose program is gone: in its
 	/// block, or in a new one where that was ([`Self::seat`]).
 	fn start_again(&mut self, team: &mut Team, at: usize, command: String) {
+		let command = as_member(command);
 		let id = team.members[at].pane;
 		if let Some(pane) = self.pane_mut(id) {
 			pane.agent.command = Some(command);

@@ -1042,16 +1042,33 @@ mod alone {
 	}
 
 	#[test]
+	fn a_member_that_forgot_its_task_reads_it_with_its_record() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		hears(&mut team, ANN, "do it");
+		let tried = Act::Note { task: 1, kind: Kind::Failed, text: "a cache".into() };
+		team.act(ANN, tried).expect("its task");
+		let reads = |pane| team.text(Some(pane));
+		assert!(reads(ANN).contains("src/a") && reads(ANN).contains("a cache"));
+		assert!(!reads(LEAD).contains("a cache"), "another's task");
+	}
+
+	#[test]
 	fn another_agent_goes_on_from_what_is_on_record() {
 		let mut team = alone(&[("Ann", "src/a")]);
 		hears(&mut team, ANN, "do it");
 		let decided = Act::Note { task: 1, kind: Kind::Decided, text: "tabs".into() };
 		team.act(ANN, decided).expect("its task");
+		let (cmd, tail) = (String::from("npm test"), String::from("2 of 9 fail\n"));
+		let log = Some("/elsewhere/1-0.log".into());
+		let checked = Act::Checked { task: 1, cmd, code: 1, tail, log };
+		team.act(ANN, checked).expect("its task");
 		team.members[1].session = Some("claude:1".into());
 		team.hand_over(1, "tern acp codex --alone=src".into(), "codex");
 		assert_eq!(team.members[1].session, None, "a new chat");
 		team.settled(1, true, false, &Tree::default());
-		hears(&mut team, ANN, "tabs");
+		let said = team.next_prompt(1).expect("something to hear");
+		assert!(said.contains("tabs") && said.contains("2 of 9 fail"), "{said}");
+		assert!(!said.contains("/elsewhere"), "it may read nothing there: {said}");
 	}
 
 	#[test]

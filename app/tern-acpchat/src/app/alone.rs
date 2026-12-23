@@ -91,11 +91,7 @@ pub struct Alone {
 /// it; for one Tern does not know, the mode its launch names. `None`: nobody
 /// can say.
 pub(super) fn asking<'a>(agent: &str, named: Option<&'a str>) -> Option<&'a str> {
-	match agent {
-		"claude" => Some("default"),
-		"codex" => Some("read-only"),
-		_ => named,
-	}
+	crate::asking_mode(agent).or(named)
 }
 
 /// Has Tern's program `exe` write `text` in the room of the team this chat is

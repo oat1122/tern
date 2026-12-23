@@ -112,7 +112,7 @@ fn a_chat_whose_agent_ended_is_started_again_once_then_it_is_no_member_until_it_
 		says(&mut session, panes[1], var.as_bytes());
 		assert_eq!(session.teams[0].members[1].gone, gone, "turn {at}");
 		let command = session.pane(panes[1]).unwrap().agent.command.as_deref();
-		let again = command == Some("tern acp --resume claude:b");
+		let again = command == Some("tern acp --resume claude:b --member");
 		assert_eq!(again, at > 0, "turn {at}");
 	}
 }
@@ -541,7 +541,7 @@ fn a_member_whose_block_is_gone_is_opened_again_only_if_it_runs_nowhere() {
 	let team = &session.teams[0];
 	let pane = session.pane(team.members[1].pane).expect("a new block");
 	assert_ne!(pane.id, was);
-	assert_eq!(pane.agent.command.as_deref(), Some("tern acp --resume claude:b"));
+	assert_eq!(pane.agent.command.as_deref(), Some("tern acp --resume claude:b --member"));
 	assert_eq!(team.tasks[0].state, TaskState::Working);
 
 	let elsewhere = "tern acp --resume claude:b";
@@ -581,7 +581,7 @@ fn an_agent_that_crashes_takes_its_chat_up_again_once_until_its_task_gets_on() {
 
 	ends(&mut session, panes[1], 1);
 	let pane = session.pane(panes[1]).unwrap();
-	assert_eq!(pane.agent.command.as_deref(), Some("tern acp --resume claude:b"));
+	assert_eq!(pane.agent.command.as_deref(), Some("tern acp --resume claude:b --member"));
 	assert_eq!(on_disk(root.path())["team"]["members"][1]["dropped"], true);
 	assert_eq!(state(&session), TaskState::Working);
 

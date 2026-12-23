@@ -71,6 +71,7 @@ pub(super) fn parse(args: Vec<String>) -> Result<Invocation, String> {
 				let paths = value()?;
 				chat.alone = Some(paths.split(',').map(str::to_owned).collect());
 			},
+			"--member" if inline.is_none() => chat.member = true,
 			"--handoff" => {
 				let token = value()?;
 				if handoff_token(&token).is_none() {
@@ -190,10 +191,14 @@ mod tests {
 				}),
 			),
 			(
-				&["claude", "--alone=src,docs/a"],
+				&["claude", "--alone=src,docs/a", "--member"],
 				Some(Invocation::Direct {
 					agent: "claude".into(),
-					chat:  Chat { alone: Some(vec!["src".into(), "docs/a".into()]), ..Chat::default() },
+					chat:  Chat {
+						alone: Some(vec!["src".into(), "docs/a".into()]),
+						member: true,
+						..Chat::default()
+					},
 				}),
 			),
 			(&["claude", "--alone="], None),

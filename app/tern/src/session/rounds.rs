@@ -169,6 +169,15 @@ impl Rounds {
 		over
 	}
 
+	/// The agent of member `at` of `team` can't work with nobody there: it has
+	/// no other try in this round.
+	pub(super) fn refused(&mut self, team: &Team, at: usize) {
+		let now = stencil_time::clock::now();
+		self
+			.plans
+			.ran_out(agent_of(team, at), Some(now + LONGEST), now);
+	}
+
 	/// What is to happen with member `at` of `team`, which runs in `pane`;
 	/// `None`: its program ended and does not come back. `agents` are those
 	/// installed that can answer for the user, with their commands.

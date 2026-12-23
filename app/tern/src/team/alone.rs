@@ -795,15 +795,15 @@ impl Team {
 				);
 				let back = match &alone.branch {
 					Some(branch) => format!("go back to `{branch}`"),
-					None => String::from("go back to the commit the folder was at"),
+					None => String::from("stay on it, as the folder was on no branch"),
 				};
 				out.push_str(&back);
 				if let Some((main, _)) = main {
 					let _ = write!(
 						out,
 						" and merge that branch into `{main}` with `--no-ff`: the user wants it there. \
-						 If git refuses or it conflicts, undo the merge and leave the work on its \
-						 branch."
+						 If git refuses or it conflicts, run `git merge --abort` and leave the work on \
+						 its branch."
 					);
 				} else {
 					out.push_str(". Do NOT merge it into any branch: ");
@@ -818,7 +818,11 @@ impl Team {
 					};
 					out.push_str(" Say which branch the work is on and why.");
 				}
-				out.push_str(" Stash, reset and delete nothing.");
+				out.push_str(
+					" Use `git switch -c NAME`, `git add` and `git commit -m '…'` with the names of \
+					 the files, `git switch NAME` and `git merge --no-ff NAME`. Stash, reset and \
+					 delete nothing.",
+				);
 			},
 		}
 		out.push_str(

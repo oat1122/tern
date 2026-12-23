@@ -199,6 +199,11 @@ Google Colab units it may spend each time. Within that it never waits for you:
 
 - Only Claude Code and Codex work this way. Tern runs them in the mode in which
   they ask before they change or run anything, and answers within your limits.
+  An agent that leaves that mode is stopped, and the other one goes on if it can.
+- They run the project's own checks and scripts, git without anything that
+  throws work away or reaches other computers, and the usual programs that read
+  files. Nothing is installed, not even with `npm ci`, so have the project's
+  libraries in place. What a script does once it runs is not watched.
 - A task that needs other files, or that the agents cannot settle among
   themselves, is left for you and the others go on. The same goes for one that
   removes tests, adds libraries, or changes a database schema or important

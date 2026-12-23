@@ -31,6 +31,7 @@ versions (`src/changelog.rs`).
 - **Work under way**: a pill at the foot of the window shows in every tab how far teams and chats with a to-do list are, opens for trouble and at the end, and leads there
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
 - **The team's lead picks its members**: it knows what each installed agent is good at (Codex and Antigravity make images, Claude doesn't) and gives each a name, model and effort that fit its part
+- An Agent team member's chat is compacted once it gets long, and its agent reads its task again before it goes on (Settings › Agents › ACP chats › Compact team members' chats at)
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
 - An ACP chat's agent runs heavy work on Google Colab once `colab` is installed, unless you turn Colab off in the + menu

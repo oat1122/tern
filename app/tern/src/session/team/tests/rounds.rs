@@ -139,8 +139,12 @@ fn a_round_works_out_of_sight_until_its_lead_summed_it_up() {
 	let ((mut session, sent), panes) = round(root.path());
 	let shown = session.visible();
 	assert!(panes.iter().all(|pane| !shown.contains(pane)), "the user is elsewhere");
-	assert!(command_of(&session, panes[0]).ends_with(" --alone=src --mode=default"));
-	assert!(command_of(&session, panes[2]).ends_with(" --alone=src --mode=read-only"));
+	let runs_as = |at: usize, mode: &str| {
+		let flags = format!(" --alone=src --mode={mode} --member");
+		assert!(command_of(&session, panes[at]).ends_with(&flags), "{flags}");
+	};
+	runs_as(0, "default");
+	runs_as(2, "read-only");
 	assert!(session.works_alone());
 
 	passed(&mut session, &sent, &panes, root.path());
@@ -283,7 +287,7 @@ fn a_builder_whose_plan_is_nearly_used_up_is_relieved_but_not_by_the_reviewers_a
 
 	uses(&mut session, panes[1], "71@99999999999 5@-");
 	let command = command_of(&session, panes[1]);
-	assert_eq!(command, "tern acp claude --alone=src --mode=default");
+	assert_eq!(command, "tern acp claude --alone=src --mode=default --member");
 	let plans = &session.teams[0].alone.as_ref().unwrap().plans;
 	assert_eq!(*plans, vec![(String::from("codex"), 71)]);
 	let pane = session.pane_mut(panes[1]).unwrap();
@@ -303,7 +307,7 @@ fn a_round_with_every_plan_used_up_rests() {
 	says(&mut session, panes[1], WORKS);
 	uses(&mut session, panes[1], &format!("90@{soon}"));
 	let command = command_of(&session, panes[1]);
-	let rests = "tern acp --resume claude:b --alone=src --mode=default";
+	let rests = "tern acp --resume claude:b --alone=src --mode=default --member";
 	assert_eq!(command, rests, "it stops where it is, and Gemini does not ask first");
 	assert!(session.teams[0].live());
 	assert!(session.works_alone());
@@ -328,4 +332,17 @@ fn a_round_no_window_has_a_team_for_is_over() {
 	let job = &session.jobs()[0];
 	let lost = session.round_team(job, &job.rounds[1]).unwrap();
 	assert_eq!(lost.left_for_user().count(), 1, "its summary says what is left");
+}
+
+#[test]
+fn a_chat_that_will_not_work_unwatched_is_not_started_again() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, _sent), panes) = round(root.path());
+	planned(&mut session, &panes);
+	ends(&mut session, panes[0], 1);
+	let command = command_of(&session, panes[0]);
+	assert_eq!(command, "tern acp codex --alone=src --mode=read-only --member");
+	ends(&mut session, panes[0], 1);
+	assert!(session.teams[0].members[0].gone, "nor is the first one tried again");
+	assert!(!session.pane(panes[0]).unwrap().restarting);
 }

@@ -1846,6 +1846,13 @@ impl Team {
 		}
 		out.push_str("Tasks:\n");
 		out.push_str(&self.list());
+		// One that forgot what it was at reads it here.
+		let mine = |task: &Task| {
+			task.state == TaskState::Working && Some(self.members[task.owner].pane) == pane
+		};
+		if let Some(at) = self.tasks.iter().position(mine) {
+			let _ = writeln!(out, "What you work on:\n{}", self.task_brief(at));
+		}
 		out
 	}
 
@@ -2136,12 +2143,19 @@ impl Team {
 		);
 		let check = |check: &Check| {
 			let mut line = format!("`{}`: exit code {}", check.cmd, check.code);
-			if let Some(log) = &check.log {
+			// Nobody is there to let it read outside the folder.
+			if let Some(log) = check.log.as_ref().filter(|_| self.alone.is_none()) {
 				let _ = write!(line, ", output in {}", log.display());
 			}
 			line
 		};
-		let checks: Vec<String> = task.checks.iter().map(check).collect();
+		let mut checks: Vec<String> = task.checks.iter().map(check).collect();
+		if self.alone.is_some()
+			&& let Some((line, last)) = checks.last_mut().zip(task.checks.last())
+			&& last.code != 0
+		{
+			let _ = write!(line, ", its output ended with:\n{}", last.tail.trim());
+		}
 		list("Checks run so far, the last one last", &checks);
 		if let Some(machine) = &task.machine {
 			let _ = write!(
