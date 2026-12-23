@@ -7,7 +7,7 @@ use std::time::Instant;
 use serde_json::Value;
 use stencil_acp::{
 	acp,
-	ext::{self, SteerOutcome},
+	ext::{self, SteerOutcome, cursor},
 };
 
 use super::{
@@ -258,6 +258,7 @@ impl App {
 	/// the last turn settled; cleared once none of those remain (a sheet
 	/// opened before any turn was answered).
 	pub(super) fn sync_status(&mut self, ui: &mut Ui) {
+		self.leave_unasked(ui);
 		let blocker = self.requests.blocker();
 		let Some((state, kind, msg)) =
 			run_status(blocker, self.prompts.turn.is_some(), self.status.settled.as_ref())
@@ -359,7 +360,8 @@ impl App {
 			session:  self.session.id.is_some()
 				&& self.agent.client.is_some()
 				&& self.agent.init.is_some()
-				&& !self.opening_session(),
+				&& !self.opening_session()
+				&& self.unasked().is_none(),
 			settling: self.settling(),
 			turn:     self.prompts.turn.is_some(),
 			stopping: self.prompts.turn.as_ref().is_some_and(|t| t.stopping),
@@ -418,7 +420,10 @@ impl App {
 			if self.prompts.team {
 				built.blocks.push(prompt::team_mode());
 			}
-			if self.prompts.colab == Some(true) {
+			if let Some(alone) = &self.launch.alone {
+				// Its team says whether it may use Colab, and how.
+				built.blocks.push(prompt::alone_mode(alone));
+			} else if self.prompts.colab == Some(true) {
 				built.blocks.push(prompt::colab_mode());
 			}
 			if let Some(block_of) = self.launch.block_of
@@ -659,13 +664,35 @@ impl App {
 	}
 
 	/// The agent asks the user something: its sheet opens in turn. Asked for a
-	/// turn the user is stopping (the two crossed) it is answered cancelled.
+	/// turn the user is stopping (the two crossed) it is answered cancelled,
+	/// and what Cursor asks a user who is not there is turned down.
 	pub(super) fn asked(&mut self, waiting: Waiting) {
-		self.requests.wait(waiting);
-		if self.prompts.turn.as_ref().is_some_and(|t| t.stopping)
-			&& let Some(session) = self.session.id.clone()
-		{
-			self.cancel_asks(&session);
+		const NOBODY: &str = "Nobody is there to answer. Go on with what your task says; leave what \
+		                      only the user can decide, and say so in your report.";
+		let alone = self.launch.alone.is_some();
+		let (id, result) = match waiting {
+			Waiting::CursorAsk(id, _) if alone => {
+				(id, cursor::AskOutcome::Skipped(Some(NOBODY.to_owned())).to_result())
+			},
+			Waiting::CursorPlan(id, plan) if alone => {
+				let outcome = cursor::PlanOutcome::Rejected(Some(NOBODY.to_owned()));
+				self
+					.transcript
+					.cursor_plan_outcome(&plan.tool_call_id, &outcome, now_ms());
+				(id, outcome.to_result())
+			},
+			waiting => {
+				self.requests.wait(waiting);
+				if self.prompts.turn.as_ref().is_some_and(|t| t.stopping)
+					&& let Some(session) = self.session.id.clone()
+				{
+					self.cancel_asks(&session);
+				}
+				return;
+			},
+		};
+		if let Some(client) = &self.agent.client {
+			client.respond(id, Ok(result));
 		}
 	}
 }
