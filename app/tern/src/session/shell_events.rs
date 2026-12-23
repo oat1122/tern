@@ -25,6 +25,9 @@ pub const SENT_VAR: &str = "tern_acp_sent";
 /// The OSC 1337 user variable `tern acp` says with whether its agent runs:
 /// `running`, or `ended` while the chat stands without one.
 pub const AGENT_VAR: &str = "tern_acp_agent";
+/// The OSC 1337 user variable `tern acp` says with how much of its plan its
+/// agent used ([`crate::auto::handoff::read`]).
+pub const PLAN_VAR: &str = "tern_acp_plan";
 
 /// The OSC 1337 user variable `tern acp` sets to the chat
 /// (`<agent>:<session>`) its composer's `@` list stands on, `-` for none.

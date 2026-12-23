@@ -12,6 +12,34 @@ pub const RESERVE: f32 = 30.0;
 /// How long an agent rests that hit its limit without saying until when.
 const UNKNOWN: SignedDuration = SignedDuration::from_hours(1);
 
+/// How much of its plan an agent says it used
+/// (`tern_acp_plan`), in percent, and when the plan starts
+/// over: by the window of the plan that keeps it longest, of those used beyond
+/// the [`RESERVE`], else by the fullest one. Windows that started over since
+/// don't count.
+pub fn read(said: &str, now: Timestamp) -> (f32, Option<Timestamp>) {
+	let windows = said.split_whitespace().filter_map(|window| {
+		let (used, resets) = window.split_once('@')?;
+		let resets = resets
+			.parse()
+			.ok()
+			.and_then(|at| Timestamp::from_second(at).ok());
+		Some((used.parse::<f32>().ok()?, resets))
+	});
+	let open = windows.filter(|(_, resets)| resets.is_none_or(|at| at > now));
+	let over = |used: f32| used >= 100.0 - RESERVE;
+	open
+		.max_by(|a, b| {
+			let (a_over, b_over) = (over(a.0), over(b.0));
+			let longest = a.1.cmp(&b.1);
+			let fullest = a.0.total_cmp(&b.0);
+			a_over
+				.cmp(&b_over)
+				.then(if a_over { longest } else { fullest })
+		})
+		.unwrap_or_default()
+}
+
 /// An agent whose plan is used up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spent {
@@ -55,29 +83,33 @@ impl Plans {
 		true
 	}
 
-	/// Agent `agent` cannot work before `resets`.
+	/// Agent `agent` cannot work before `resets`. One that does not say when
+	/// rests on until it was to try again.
 	pub fn ran_out(&mut self, agent: &str, resets: Option<Timestamp>, now: Timestamp) {
+		if resets.is_none() && self.rests(agent, now).is_some() {
+			return;
+		}
 		let until = resets.filter(|&at| at > now).unwrap_or(now + UNKNOWN);
 		self.spent.retain(|s| s.agent != agent);
 		self.spent.push(Spent { agent: agent.to_owned(), until });
 	}
 
-	/// The first of `agents`, best first, that can work now. `apart` is the
-	/// agent on the other side of the review: nobody checks their own work.
-	pub fn next(&self, agents: &[String], apart: Option<&str>, now: Timestamp) -> Next {
-		let others = || agents.iter().filter(|a| Some(a.as_str()) != apart);
-		let rests = |agent: &str| {
-			self
-				.spent
-				.iter()
-				.find(|s| s.agent == agent && s.until > now)
-				.map(|s| s.until)
-		};
-		if let Some(agent) = others().find(|a| rests(a).is_none()) {
+	/// Until when agent `agent` cannot work; `None`: it can.
+	pub fn rests(&self, agent: &str, now: Timestamp) -> Option<Timestamp> {
+		let mut spent = self.spent.iter();
+		let spent = spent.find(|s| s.agent == agent && s.until > now)?;
+		Some(spent.until)
+	}
+
+	/// The first of `agents`, best first, that can work now. `apart` are the
+	/// agents on the other side of the review: nobody checks their own work.
+	pub fn next(&self, agents: &[String], apart: &[&str], now: Timestamp) -> Next {
+		let others = || agents.iter().filter(|a| !apart.contains(&a.as_str()));
+		if let Some(agent) = others().find(|a| self.rests(a, now).is_none()) {
 			return Next::Agent(agent.clone());
 		}
 		others()
-			.filter_map(|a| rests(a))
+			.filter_map(|a| self.rests(a, now))
 			.min()
 			.map_or(Next::Nobody, Next::Rest)
 	}
@@ -99,17 +131,17 @@ mod tests {
 	fn work_goes_to_the_next_agent_and_back_once_the_plan_starts_over() {
 		let mut plans = Plans::default();
 		assert!(!plans.used("claude", 69.0, Some(at(60)), at(0)));
-		assert_eq!(plans.next(&agents(), None, at(0)), Next::Agent("claude".into()));
+		assert_eq!(plans.next(&agents(), &[], at(0)), Next::Agent("claude".into()));
 		assert!(plans.used("claude", 70.0, Some(at(60)), at(0)), "the rest is the user's");
-		assert_eq!(plans.next(&agents(), None, at(0)), Next::Agent("codex".into()));
-		assert_eq!(plans.next(&agents(), None, at(60)), Next::Agent("claude".into()));
+		assert_eq!(plans.next(&agents(), &[], at(0)), Next::Agent("codex".into()));
+		assert_eq!(plans.next(&agents(), &[], at(60)), Next::Agent("claude".into()));
 	}
 
 	#[test]
 	fn nobody_checks_their_own_work_after_a_change_of_hands() {
 		let mut plans = Plans::default();
 		plans.ran_out("claude", Some(at(60)), at(0));
-		assert_eq!(plans.next(&agents(), Some("codex"), at(0)), Next::Agent("omp".into()));
+		assert_eq!(plans.next(&agents(), &["codex"], at(0)), Next::Agent("omp".into()));
 	}
 
 	#[test]
@@ -119,8 +151,24 @@ mod tests {
 		plans.ran_out("codex", Some(at(90)), at(0));
 		// One that says no time, or one gone by, is tried again in an hour.
 		plans.ran_out("omp", Some(at(-5)), at(40));
-		assert_eq!(plans.next(&agents(), None, at(40)), Next::Rest(at(90)));
-		assert_eq!(plans.next(&agents(), Some("codex"), at(40)), Next::Rest(at(100)));
-		assert_eq!(plans.next(&["codex".into()], Some("codex"), at(40)), Next::Nobody);
+		plans.ran_out("omp", None, at(50));
+		assert_eq!(plans.next(&agents(), &[], at(40)), Next::Rest(at(90)));
+		assert_eq!(plans.next(&agents(), &["codex"], at(40)), Next::Rest(at(100)));
+		assert_eq!(plans.next(&["codex".into()], &["codex"], at(40)), Next::Nobody);
+	}
+
+	#[test]
+	fn the_window_of_the_plan_that_holds_longest_counts() {
+		let said = |windows: &[(u32, i64)]| {
+			let words = windows
+				.iter()
+				.map(|(used, m)| format!("{used}@{}", at(*m).as_second()));
+			words.collect::<Vec<_>>().join(" ")
+		};
+		assert_eq!(read(&said(&[(40, 60), (55, 900)]), at(0)), (55.0, Some(at(900))));
+		assert_eq!(read(&said(&[(90, 60), (75, 900)]), at(0)), (75.0, Some(at(900))));
+		assert_eq!(read(&said(&[(90, 60), (20, 900)]), at(61)), (20.0, Some(at(900))), "over");
+		assert_eq!(read("100@- 8@-", at(0)), (100.0, None));
+		assert_eq!(read("", at(0)), (0.0, None));
 	}
 }

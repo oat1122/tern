@@ -16,32 +16,67 @@ use std::{borrow::Cow, fmt::Write as _};
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
 
-use super::{Act, Phase, Role, Said, Task, TaskState, Team, Word, keep};
+use super::{Act, Phase, Role, Said, Task, TaskState, Team, Word, keep, machines};
 use crate::auto::guard::Stop;
 
 /// How often a team may go on past the most messages it may send.
 const EXTRA: u8 = 1;
+
+/// How long the agents have to fetch what is on a Google Colab machine before
+/// Tern shuts it down, in seconds.
+const FETCH: i64 = 600;
+/// A machine first seen started at most so many seconds ago.
+const UNSEEN: i64 = 60;
 
 /// What the lead does with the work before it sums it up.
 const MERGE: &str = "\nThe user wants the finished work in the project's main branch when they \
                      are back. In a git repository, first commit what the passed tasks changed, \
                      and only that, on a branch of its own, then merge that into the main branch \
                      with `--no-ff`. Never push. Leave out every file of a task that is left for \
-                     the user, and files that were changed before the team began. If that cannot \
-                     be told apart, or the merge conflicts, stop there: leave the work where it \
-                     is and say so.\n";
+                     the user, files no task names, and files that were changed before the team \
+                     began. If that cannot be told apart, or the merge conflicts, stop there: \
+                     leave the work where it is and say so. At the very end tell the user with \
+                     `tern team send \"User\" \"…\"` what came of it all: they read that first.\n";
 
 /// What a team may do while nobody is there.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Alone {
 	/// The number of the job it is a round of ([`crate::auto::job::Job::id`]).
-	pub job:    u32,
+	pub job:      u32,
 	/// What it may change, as paths in its folder; empty: all of it.
-	pub files:  Vec<String>,
+	pub files:    Vec<String>,
 	/// Paths that had changes nobody committed before it began.
-	pub before: Vec<String>,
+	pub before:   Vec<String>,
+	/// The folder as it was then, as a git tree; what tasks change is read
+	/// against it ([`Team::unseen`]). `None`: nobody reads it.
+	#[serde(default)]
+	pub base:     Option<String>,
+	/// It ended before its lead could merge what was done.
+	#[serde(default)]
+	pub unmerged: bool,
+	/// Its Google Colab units.
+	#[serde(default)]
+	pub units:    Units,
 	/// How often it went on past the most messages.
-	extra:      u8,
+	extra:        u8,
+}
+
+/// The Google Colab compute units of a round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Units {
+	/// How many it may spend.
+	pub most:  f32,
+	/// How many it spent, at most: Colab tells one rate for all machines of an
+	/// account.
+	pub spent: f32,
+	/// Other machines ran at the same time, so it may be less.
+	pub mixed: bool,
+	/// Up to when they are counted, in Unix seconds, while a machine runs.
+	#[serde(default)]
+	counted:   Option<i64>,
+	/// Since when the agents know that they are used up.
+	#[serde(default)]
+	over:      Option<i64>,
 }
 
 /// How far a task that cannot go on was talked over.
@@ -97,8 +132,19 @@ impl Aside {
 
 impl Alone {
 	/// A round of job `job`, which may change `files` ([`Self::files`]).
-	pub const fn new(job: u32, files: Vec<String>) -> Self {
-		Self { job, files, before: Vec::new(), extra: 0 }
+	pub fn new(job: u32, files: Vec<String>) -> Self {
+		Self { job, files, ..Self::default() }
+	}
+
+	/// What has `tern acp` answer for the user ([`tern_acpchat::Alone`]), to
+	/// put behind its command.
+	pub fn flag(&self) -> String {
+		let files = if self.files.is_empty() {
+			String::from(".")
+		} else {
+			self.files.join(",")
+		};
+		format!(" --alone={}", crate::browse::quote(&files))
 	}
 
 	/// Whether a task may change `path`.
@@ -300,21 +346,53 @@ impl Team {
 		Ok(format!("task {id} goes on; end your turn"))
 	}
 
-	/// The diff of task `id`, which its builder handed in, has `stops` that
-	/// nobody approved: the builder takes them back, and one that comes with
-	/// some again is put aside.
-	pub fn looked_at(&mut self, id: u32, stops: Vec<Stop>) {
+	/// Whether what `task` changed was looked at since its builder last handed
+	/// it in, if anybody does that.
+	pub(super) fn seen(&self, task: &Task) -> bool {
+		let read = self
+			.alone
+			.as_ref()
+			.is_some_and(|alone| alone.base.is_some());
+		!read || task.aside.is_some() || task.looked >= task.handed
+	}
+
+	/// The tasks handed in whose changes are to be looked at
+	/// ([`Self::looked_at`]): the number of each, and how often its builder
+	/// handed it in.
+	pub fn unseen(&self) -> Vec<(u32, u32)> {
+		let handed_in = |task: &&Task| matches!(task.state, TaskState::Review | TaskState::Done);
+		let tasks = self.tasks.iter().filter(handed_in);
+		tasks
+			.filter(|task| !self.seen(task))
+			.map(|task| (task.id, task.handed))
+			.collect()
+	}
+
+	/// The diff of task `id`, as its builder handed it in for the `nth` time,
+	/// has `stops` that nobody approved: the builder takes them back, and one
+	/// that comes with some again is put aside. False while the user has the
+	/// team paused.
+	pub fn looked_at(&mut self, id: u32, nth: u32, stops: Vec<Stop>) -> bool {
+		if self.phase == Phase::Paused {
+			return false;
+		}
 		let Ok(at) = self.position(id) else {
-			return;
+			return true;
 		};
 		let task = &mut self.tasks[at];
 		let handed_in = matches!(task.state, TaskState::Review | TaskState::Done);
-		if !self.phase.eq(&Phase::Running) || !handed_in || stops.is_empty() {
-			return;
+		if self.phase != Phase::Running || !handed_in || task.handed != nth {
+			return true;
 		}
-		if std::mem::replace(&mut task.sent_back, true) || self.members[task.owner].gone {
+		task.looked = nth;
+		if stops.is_empty() {
+			self.close();
+			return true;
+		}
+		let again = std::mem::replace(&mut task.sent_back, true);
+		if again || stops.contains(&Stop::Unread) || self.members[task.owner].gone {
 			self.put_aside(at, Aside::Changed(stops));
-			return;
+			return true;
 		}
 		let list: Vec<String> = stops.iter().map(Stop::text).collect();
 		let text = format!(
@@ -328,6 +406,123 @@ impl Team {
 		self.tell(None, Some(owner), Said::Back(id), text);
 		self.moved(at, TaskState::Todo, list.join("; "));
 		self.assign();
+		true
+	}
+
+	/// Whether its Google Colab units are to be counted: a machine of it may
+	/// run.
+	pub fn counts_units(&self) -> bool {
+		let alone = self.alone.as_ref();
+		alone.is_some_and(|alone| self.live() || alone.units.counted.is_some())
+	}
+
+	/// Counts the units of a team by itself at `now`, in Unix seconds, while the
+	/// Google Colab machines called `names` run: an account with `all` machines
+	/// uses `rate` units an hour. Its agents hear once theirs are used up. The
+	/// names of the machines to be shut down, which is some time after that.
+	pub fn spends(&mut self, names: &[&str], all: usize, rate: f32, now: i64) -> Vec<String> {
+		let start = machines(self.id);
+		let its = names.iter().filter(|name| name.starts_with(&start));
+		let its: Vec<String> = its.map(|&name| name.to_owned()).collect();
+		let Some(Alone { units, .. }) = &mut self.alone else {
+			return Vec::new();
+		};
+		if its.is_empty() {
+			units.counted = None;
+			return its;
+		}
+		let since = units.counted.replace(now).unwrap_or(now - UNSEEN);
+		units.spent += rate * (now - since).max(0) as f32 / 3600.0;
+		units.mixed |= all > its.len();
+		if units.spent < units.most {
+			return Vec::new();
+		}
+		if let Some(over) = units.over {
+			return if now - over < FETCH { Vec::new() } else { its };
+		}
+		units.over = Some(now);
+		for name in &its {
+			let id = name[start.len()..].split('-').next();
+			let task = self
+				.tasks
+				.iter()
+				.find(|t| id == Some(t.id.to_string().as_str()));
+			let lead = self.with_role(Role::Lead);
+			let whose = task.map_or(lead, |task| task.owner);
+			let text = format!(
+				"The Google Colab units the user approved are used up. Fetch what is on machine \
+				 {name} now, then shut it down with `colab stop --session={name}`: Tern does so in {} \
+				 minutes. Start no other, and go on without Google Colab. What cannot be done without \
+				 it is left for the user.",
+				FETCH / 60
+			);
+			self.members[whose].queue.push_back(text.into());
+		}
+		self.tell(None, None, Said::Spent, String::new());
+		Vec::new()
+	}
+
+	/// What a builder of a team by itself hears about Google Colab.
+	pub(super) fn brief_units(alone: &Alone) -> String {
+		let units = &alone.units;
+		if units.most <= 0.0 || units.over.is_some() {
+			return String::from(" Start no Google Colab machine.");
+		}
+		format!(
+			" The team may spend {} compute units on Google Colab altogether. Fetch results as they \
+			 come and shut a machine down as soon as you are through with it; once the units are \
+			 used up Tern does.",
+			units.most
+		)
+	}
+
+	/// Another agent goes on for member `at`, whose own used up what it may of
+	/// its plan: `command` runs it, `to` is what it is called.
+	pub fn hand_over(&mut self, at: usize, command: String, to: &str) {
+		let member = &mut self.members[at];
+		member.command = command;
+		member.session = None;
+		member.replaced = true;
+		member.settled = false;
+		member.busy = false;
+		member.dropped = false;
+		member.asked = false;
+		let text = format!("{} → {to}", member.name);
+		self.tell(None, None, Said::Relieved, text);
+	}
+
+	/// Member `at` stops in the middle of its turn, as no agent has any of its
+	/// plan left; what takes its chat up again, where it waits. `None`: it has
+	/// no chat to go on with.
+	pub fn rests(&mut self, at: usize) -> Option<String> {
+		let member = &self.members[at];
+		let command = self.again(member.session.as_ref()?);
+		let member = &mut self.members[at];
+		member.settled = false;
+		member.busy = false;
+		Some(command)
+	}
+
+	/// What takes `chat` up again in this team.
+	pub(super) fn again(&self, chat: &str) -> String {
+		let flag = self.alone.as_ref().map_or_default(Alone::flag);
+		format!("tern acp --resume {chat}{flag}")
+	}
+
+	/// No agent has any of its plan left for so long that the round ends here,
+	/// without a word from the lead.
+	pub fn give_up(&mut self) {
+		self.leave_open();
+		self.end_unmerged();
+	}
+
+	/// Ends the team as it is, without its lead.
+	fn end_unmerged(&mut self) {
+		let done = self.tasks.iter().any(|t| t.state == TaskState::Done);
+		if let Some(alone) = &mut self.alone {
+			alone.unmerged = done;
+		}
+		self.phase = Phase::Finished;
 	}
 
 	/// Task `at` is left for the user, and the others go on.
@@ -345,30 +540,36 @@ impl Team {
 		let lead = self.with_role(Role::Lead);
 		// It was summing up already, or cannot.
 		let over = self.closing || self.members[lead].gone || self.tasks.is_empty();
-		for task in &mut self.tasks {
-			if task.state != TaskState::Done && task.aside.is_none() {
-				task.state = TaskState::Blocked;
-				task.aside = Some(Aside::Unfinished);
-			}
-		}
+		self.leave_open();
 		self.halted = false;
 		self.messages = 0;
-		self.phase = if over {
-			Phase::Finished
-		} else {
-			Phase::Running
-		};
+		if over {
+			self.end_unmerged();
+			return;
+		}
+		self.phase = Phase::Running;
 		self.progress();
 		self.close();
 	}
 
 	/// The tasks left for the user.
 	pub fn left_for_user(&self) -> impl Iterator<Item = (&Task, &Aside)> {
-		let aside = |task| {
-			let Task { aside, .. } = task;
-			aside.as_ref().map(|why| (task, why))
-		};
-		self.tasks.iter().filter_map(aside)
+		self
+			.tasks
+			.iter()
+			.filter_map(|task| Some((task, task.aside.as_ref()?)))
+	}
+
+	/// What is not done is left for the user.
+	fn leave_open(&mut self) {
+		for task in &mut self.tasks {
+			if task.state != TaskState::Done && task.aside.is_none() {
+				task.state = TaskState::Blocked;
+				task.aside = Some(Aside::Unfinished);
+			}
+			// Nobody waits for that any more.
+			task.looked = task.handed;
+		}
 	}
 
 	/// What the lead of a team by itself does with the finished work.

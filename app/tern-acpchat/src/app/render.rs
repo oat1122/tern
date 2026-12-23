@@ -255,6 +255,15 @@ impl App {
 			let said = if ended { "ended" } else { "running" };
 			ui.raw(&osc::user_var(osc::AGENT_VAR, said));
 		}
+		let mut plan = self.limits().told();
+		if let Some(until) = self.agent.spent {
+			plan = format!("100@{until} {plan}");
+		}
+		let plan = plan.trim_end();
+		if self.agent.plan != plan {
+			ui.raw(&osc::user_var(osc::PLAN_VAR, plan));
+			plan.clone_into(&mut self.agent.plan);
+		}
 		let focus = self
 			.overlays
 			.focus(INPUT_ID, DIALOG_ID)

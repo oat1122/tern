@@ -7,12 +7,16 @@
 //! A round whose time went by while the computer slept or Tern was closed is
 //! not made up for: the job notes that it was missed and goes on at its next
 //! time. Neither does a round start while the last one is still at work.
+//!
+//! `store` keeps the jobs on disk for every window.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 use tern_carly::schedule::When;
+
+use crate::team::crew::Seat;
 
 /// How late a round may still start: a busy window is not a missed time.
 const LATE: SignedDuration = SignedDuration::from_mins(5);
@@ -25,34 +29,45 @@ pub const UNITS: f32 = 10.0;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Job {
 	/// Its number.
-	pub id:     u32,
+	pub id:      u32,
 	/// What the user asked for.
-	pub goal:   String,
+	pub goal:    String,
 	/// The project it works in.
-	pub dir:    PathBuf,
+	pub dir:     PathBuf,
 	/// What it may change there, as paths in [`Self::dir`]; empty: all of it.
-	pub files:  Vec<String>,
+	pub files:   Vec<String>,
+	/// The agents that do it, the lead first.
+	pub members: Vec<Seat>,
 	/// When it starts; `None`: only when the user says so.
-	pub when:   Option<When>,
+	pub when:    Option<When>,
 	/// The Colab compute units a round may spend.
-	pub units:  f32,
+	pub units:   f32,
 	/// It starts no rounds for now.
 	#[serde(default)]
-	pub paused: bool,
+	pub paused:  bool,
 	/// Up to when its times were seen to: its making, or its last round.
-	seen:       Timestamp,
+	seen:        Timestamp,
 	/// Its rounds, the newest first.
 	#[serde(default)]
-	pub rounds: Vec<Round>,
+	pub rounds:  Vec<Round>,
 }
 
 /// One time a job started, or should have.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Round {
 	/// When.
 	pub at:   Timestamp,
 	/// What became of it.
 	pub came: Came,
+	/// The team that works on it ([`crate::team::Team::id`]), once it has one.
+	#[serde(default)]
+	pub team: Option<u64>,
+	/// How many tasks it did.
+	#[serde(default)]
+	pub done: usize,
+	/// How many it left for the user.
+	#[serde(default)]
+	pub left: usize,
 }
 
 /// What became of a round.
@@ -65,6 +80,14 @@ pub enum Came {
 	Done,
 	/// Some tasks were put aside.
 	Partly,
+	/// Its lead planned nothing.
+	Nothing,
+	/// The user ended it.
+	Stopped,
+	/// Its folder is not in a git repository, or is gone.
+	NoGit,
+	/// Its team could not start.
+	Failed,
 	/// Tern was closed or the computer slept.
 	Missed,
 	/// The round before was still at work.
@@ -77,6 +100,7 @@ impl Job {
 		id: u32,
 		goal: String,
 		dir: PathBuf,
+		members: Vec<Seat>,
 		when: Option<When>,
 		now: Timestamp,
 	) -> Self {
@@ -85,6 +109,7 @@ impl Job {
 			goal,
 			dir,
 			files: Vec::new(),
+			members,
 			when,
 			units: UNITS,
 			paused: false,
@@ -117,7 +142,7 @@ impl Job {
 			self.note(at, Came::Missed);
 			return false;
 		}
-		if self.at_work() {
+		if self.at_work().is_some() {
 			self.note(at, Came::Busy);
 			return false;
 		}
@@ -127,45 +152,41 @@ impl Job {
 
 	/// The user starts a round now. False while one is at work.
 	pub fn start(&mut self, now: Timestamp) -> bool {
-		if self.at_work() {
+		if self.at_work().is_some() {
 			return false;
 		}
 		self.note(now, Came::Started);
 		true
 	}
 
-	/// Whether a round is at work.
-	pub fn at_work(&self) -> bool {
-		self.rounds.iter().any(|r| r.came == Came::Started)
+	/// It starts no rounds from `now` on, or does so again: the times in between
+	/// were not missed.
+	pub fn pause(&mut self, paused: bool, now: Timestamp) {
+		if std::mem::replace(&mut self.paused, paused) && !paused {
+			self.seen = now;
+		}
+	}
+
+	/// The round at work.
+	pub fn at_work(&self) -> Option<&Round> {
+		self.rounds.iter().find(|r| r.came == Came::Started)
+	}
+
+	/// The round at work, to change.
+	pub fn round(&mut self) -> Option<&mut Round> {
+		self.rounds.iter_mut().find(|r| r.came == Came::Started)
 	}
 
 	/// The round at work ended.
 	pub fn ended(&mut self, came: Came) {
-		if let Some(round) = self.rounds.iter_mut().find(|r| r.came == Came::Started) {
+		if let Some(round) = self.round() {
 			round.came = came;
 		}
 	}
 
-	/// Whether it may change `path`, given in its folder or whole.
-	pub fn may_change(&self, path: &Path) -> bool {
-		let Ok(path) = path.strip_prefix(&self.dir).or_else(|_| {
-			if path.is_relative() {
-				Ok(path)
-			} else {
-				Err(())
-			}
-		}) else {
-			return false;
-		};
-		let inside = path
-			.components()
-			.all(|part| matches!(part, std::path::Component::Normal(_)));
-		inside
-			&& (self.files.is_empty() || self.files.iter().any(|allowed| path.starts_with(allowed)))
-	}
-
 	fn note(&mut self, at: Timestamp, came: Came) {
-		self.rounds.insert(0, Round { at, came });
+		let round = Round { at, came, team: None, done: 0, left: 0 };
+		self.rounds.insert(0, round);
 		self.rounds.truncate(KEPT);
 	}
 }
@@ -188,7 +209,8 @@ mod tests {
 	fn nightly() -> Job {
 		let two = jiff::civil::time(2, 0, 0, 0);
 		let when = When::Daily { at: two, days: Days::ALL };
-		Job::new(1, "tidy up".into(), "/work/site".into(), Some(when), at(1, 12, 0).timestamp())
+		let dir = "/work/site".into();
+		Job::new(1, "tidy up".into(), dir, Vec::new(), Some(when), at(1, 12, 0).timestamp())
 	}
 
 	fn came(job: &Job) -> Vec<Came> {
@@ -234,18 +256,11 @@ mod tests {
 		assert!(job.due(&at(2, 3, 0)));
 		assert_eq!(job.next(&at(2, 3, 1)), None);
 		let mut job = nightly();
-		job.paused = true;
+		job.pause(true, at(1, 13, 0).timestamp());
 		assert!(!job.due(&at(2, 2, 0)));
-	}
-
-	#[test]
-	fn it_changes_only_what_was_approved() {
-		let mut job = nightly();
-		assert!(job.may_change(Path::new("/work/site/src/a.ts")));
-		assert!(!job.may_change(Path::new("/work/other/a.ts")));
-		assert!(!job.may_change(Path::new("../other/a.ts")));
-		job.files = vec!["src/ui".into()];
-		assert!(job.may_change(Path::new("src/ui/a.ts")));
-		assert!(!job.may_change(Path::new("src/uikit/a.ts")));
+		job.pause(false, at(2, 9, 0).timestamp());
+		assert!(!job.due(&at(2, 9, 0)));
+		assert_eq!(came(&job), [], "nobody missed a time it was paused for");
+		assert!(job.due(&at(3, 2, 0)));
 	}
 }

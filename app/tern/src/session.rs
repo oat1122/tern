@@ -280,6 +280,9 @@ pub struct Session {
 	pointed:               Option<(u64, String)>,
 	/// Where it is kept.
 	kept:                  team::Kept,
+	/// The jobs teams do by themselves ([`rounds`]).
+	#[cfg(desktop)]
+	rounds:                rounds::Rounds,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -822,6 +825,8 @@ impl Session {
 			kept: team::Kept::new(ephemeral),
 			#[cfg(wasm)]
 			kept: team::Kept::default(),
+			#[cfg(desktop)]
+			rounds: rounds::Rounds::new(ephemeral),
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),
@@ -4685,6 +4690,8 @@ pub(crate) mod prompt;
 mod record;
 #[cfg(native)]
 mod relaunch;
+#[cfg(desktop)]
+mod rounds;
 pub mod screen;
 pub mod shell_events;
 pub mod sqlite;

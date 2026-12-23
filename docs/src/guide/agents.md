@@ -190,6 +190,37 @@ and the button opens it again. Several teams can work at once; the button then
 lists them. [Agent teams from a
 shell](../scripts/sessions.md#agent-teams-from-a-shell) has the commands.
 
+### Teams at set times
+
+Under **Start** in the same form choose **At a set time**, and a team does the
+goal while you are away, for example every day at 02:00. You approve beforehand
+what it may do: the files it may change, in a git repository, and how many
+Google Colab units it may spend each time. Within that it never waits for you:
+
+- A task that needs other files, or that the agents cannot settle among
+  themselves, is left for you and the others go on. The same goes for one that
+  removes tests, adds libraries, or changes a database schema or important
+  settings.
+- Finished work is merged into your main branch and never pushed. If that branch
+  has changes you did not commit, or the merge conflicts, it stays on a branch of
+  its own.
+- An agent that used 70 % of its plan hands over to another installed one, but
+  nobody reviews their own work. When every plan is that far, the team rests
+  until the first one starts over. The agents have to be ones Tern runs in its
+  own chats; omp is not switched to.
+- Once the Colab units are used up, the agents get ten minutes to fetch their
+  results, then Tern shuts the team's machines down. Colab only tells what all
+  your machines use together, so with others running Tern counts too many rather
+  than too few.
+
+Tern has to be open at that time and the computer awake; it is kept awake while
+the team works, but not with its lid closed. A time that was missed is noted and
+the job waits for its next one.
+
+The Agent team button lists the jobs with their next time and what became of the
+last one. Click one for the summary: what was done, what was decided for you and
+what was left. **Start now**, **Pause** and **Delete** are there too.
+
 ## Google Colab
 
 The Colab button in the tab bar (or **Colab** in the palette) lists the

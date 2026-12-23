@@ -22,6 +22,9 @@ use crate::{
 	team::{Phase, Said, TaskState},
 };
 
+#[cfg(desktop)]
+mod rounds;
+
 /// What a window asked its daemon.
 type Sent = Arc<Mutex<Vec<Request>>>;
 

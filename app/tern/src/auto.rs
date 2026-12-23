@@ -5,6 +5,12 @@
 //! was missed is skipped ([`job`]), a task that may not go on is put aside
 //! ([`guard`]), and one agent's work goes to another ([`handoff`]).
 
+#[cfg(desktop)]
+pub mod changes;
 pub mod guard;
+#[cfg(desktop)]
 pub mod handoff;
+#[cfg(desktop)]
 pub mod job;
+#[cfg(desktop)]
+pub mod store;

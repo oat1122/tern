@@ -80,6 +80,8 @@ pub struct Panel {
 	leaving: Option<Leaving>,
 	/// A repaint for the running times is due.
 	ticking: bool,
+	/// A round of a job may spend units: they are counted ([`count`]).
+	counts:  bool,
 }
 
 /// What every window has to know of the others: each looks for itself.
@@ -140,9 +142,11 @@ struct Opening {
 #[derive(Clone, Copy)]
 struct Look {
 	/// The [`Panel::round`] it is for.
-	round: u32,
+	round:  u32,
 	/// The panel is open: look now, often and at everything.
-	open:  bool,
+	open:   bool,
+	/// Ask what the machines use.
+	counts: bool,
 }
 
 /// What the worker tells.
@@ -150,8 +154,11 @@ struct Told {
 	round: u32,
 	/// What the panel shows; `None` from a look while it was closed.
 	seen:  Option<Seen>,
-	/// What the machines that run are called.
-	names: Vec<String>,
+	/// What the machines that run are called, each with its endpoint.
+	names: Vec<(String, String)>,
+	/// How many machines run and how many units they use an hour, if it was
+	/// asked and Colab said so.
+	uses:  Option<(usize, f32)>,
 	news:  Vec<News>,
 }
 
@@ -414,7 +421,16 @@ pub(super) fn watch(app: &mut Tern) {
 			if let Some(seen) = told.seen {
 				found(app, seen, told.round);
 			}
-			app.session.team_machines(&told.names);
+			let names: Vec<&str> = told.names.iter().map(|(name, _)| name.as_str()).collect();
+			app.session.team_machines(&names);
+			if let Some((all, rate)) = told.uses {
+				for name in app.session.spend_units(&names, all, rate) {
+					let machine = told.names.iter().find(|(own, _)| *own == name);
+					let (name, endpoint) = machine.cloned().expect("a machine that runs");
+					end(name, endpoint);
+				}
+				app.render();
+			}
 			for news in told.news {
 				announce(app, news);
 			}
@@ -489,8 +505,46 @@ impl Leaving {
 /// Tells the worker to look now, and how from then on.
 fn look_as(panel: &Panel, open: bool) {
 	if let Some(looks) = &panel.looks {
-		let _ = looks.send(Look { round: panel.round, open });
+		let _ = looks.send(Look { round: panel.round, open, counts: panel.counts });
 	}
+}
+
+/// Has the units counted while a round of a job may spend some.
+pub(super) fn count(app: &mut Tern) {
+	let counts = app.session.counts_units();
+	let panel = &mut app.desktop.colab;
+	if std::mem::replace(&mut panel.counts, counts) != counts {
+		look_as(panel, panel.popover.is_some());
+	}
+}
+
+/// Shuts machine `name` at `endpoint` down for a round that spent its units,
+/// unless that is under way. One that runs on is asked again after the next
+/// look.
+fn end(name: String, endpoint: String) {
+	let now = fmt::now();
+	let first = shared(|all| {
+		let first = all.closing(&endpoint, now).is_none();
+		if first {
+			all.stopped.retain(|(at, _)| *at != endpoint);
+			all.stopped.push((endpoint.clone(), now));
+		}
+		first
+	});
+	if !first {
+		return;
+	}
+	let undo = move || shared(|all| all.stopped.retain(|(at, _)| *at != endpoint));
+	stencil_thread::pool(stencil_thread::Qos::Utility).spawn(move || {
+		let path = crate::agents::login_path();
+		let colab = stencil_os::path::which("colab", &path, None);
+		let args = ["stop", &format!("--session={name}")];
+		let done = colab.map(|colab| run(&colab, &path, &args, SLOW));
+		if !matches!(done, Some(Ok(_))) {
+			tracing::warn!(name, "cannot shut a job's Colab machine down");
+			undo();
+		}
+	});
 }
 
 /// Tells the user how a job ended.
@@ -683,7 +737,7 @@ fn free_name(seen: &Seen, given: &[String]) -> String {
 /// and, if this computer has machines, every [`QUIET`] while it is not, until
 /// the window is gone.
 fn work(asked: &flume::Receiver<Look>, tell: impl Fn(Told) -> bool) {
-	let mut look = Look { round: 0, open: false };
+	let mut look = Look { round: 0, open: false, counts: false };
 	let mut known: Vec<Machine> = Vec::new();
 	loop {
 		// A machine shut down right after its job leaves none, but that job is
@@ -691,7 +745,15 @@ fn work(asked: &flume::Receiver<Look>, tell: impl Fn(Told) -> bool) {
 		let pending = known
 			.iter()
 			.any(|machine| machine.jobs.iter().any(|job| job.end.is_none()));
-		if (look.open || pending || has_machines()) && !look_at(look, &mut known, &tell) {
+		let heard = if look.open || pending || has_machines() {
+			look_at(look, &mut known, &tell)
+		} else if look.counts {
+			let uses = Some((0, 0.0));
+			tell(Told { round: look.round, seen: None, names: Vec::new(), uses, news: Vec::new() })
+		} else {
+			true
+		};
+		if !heard {
 			return;
 		}
 		match asked.recv_timeout(if look.open { EVERY } else { QUIET }) {
@@ -714,8 +776,8 @@ fn has_machines() -> bool {
 /// Looks once, against the machines `known` from the look before, and tells
 /// what it found; false once nobody listens.
 fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -> bool {
-	let show = |seen, names, news| tell(Told { round: look.round, seen, names, news });
-	let failed = |seen| !look.open || show(Some(seen), Vec::new(), Vec::new());
+	let show = |seen, names, uses, news| tell(Told { round: look.round, seen, names, uses, news });
+	let failed = |seen| !look.open || show(Some(seen), Vec::new(), None, Vec::new());
 	let path = crate::agents::login_path();
 	let Some(colab) = stencil_os::path::which("colab", &path, None) else {
 		return failed(Seen::Missing);
@@ -728,6 +790,8 @@ fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -
 	if look.open {
 		// Only the machines this one started, but with what they do.
 		status = run(&colab, &path, &["status"], PATIENCE).unwrap_or_default();
+	}
+	if look.open || look.counts {
 		left = run(&colab, &path, &["usage"], PATIENCE)
 			.ok()
 			.and_then(|usage| units(&usage));
@@ -743,7 +807,7 @@ fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -
 		Seen::Account(Account { machines: machines.to_vec(), units: left.clone() })
 	};
 	// The jobs take a download each: the machines show before.
-	if look.open && !show(Some(account(&machines)), Vec::new(), Vec::new()) {
+	if look.open && !show(Some(account(&machines)), Vec::new(), None, Vec::new()) {
 		return false;
 	}
 	for machine in &mut machines {
@@ -758,13 +822,18 @@ fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -
 	let seen = look.open.then(|| account(&machines));
 	let names: Vec<_> = machines
 		.iter()
-		.filter_map(|machine| machine.name.clone())
+		.filter_map(|machine| Some((machine.name.clone()?, machine.endpoint.clone())))
 		.collect();
+	let rate = left.as_ref().and_then(|(_, rate)| rate.parse().ok());
+	let uses = rate
+		.filter(|_| look.counts)
+		.map(|rate| (machines.len(), rate));
 	// One never read is not known yet, or what it noted long ago would be news
 	// once it is.
 	machines.retain(|machine| machine.read);
 	*known = machines;
-	(seen.is_none() && names.is_empty() && news.is_empty()) || show(seen, names, news)
+	let quiet = seen.is_none() && names.is_empty() && uses.is_none() && news.is_empty();
+	quiet || show(seen, names, uses, news)
 }
 
 /// What the jobs on machine `name` noted, nothing before the first one;

@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use serde::{Deserialize, Serialize};
 use tern_acpchat::{Choice, Choices};
 
 use super::{Role, USER};
@@ -36,7 +37,7 @@ pub struct Agent {
 }
 
 /// One seat of a team, as the lead or the user filled it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
 	/// What the others call it, one word.
 	pub name:    String,

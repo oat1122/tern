@@ -539,7 +539,8 @@ fn what_is_on_record_of_a_task_reaches_whoever_goes_on_with_it() {
 	assert_eq!(logs.len(), 5, "each kept check has its own");
 
 	let mine = format!("{}gpu", machine(team.id, 1));
-	let names = ["t0-1-x".into(), format!("{}gpu", machine(team.id, 11)), mine.clone()];
+	let other = format!("{}gpu", machine(team.id, 11));
+	let names = ["t0-1-x", &other, &mine];
 	assert!(team.machines(&names) && !team.machines(&names));
 
 	let told = |prompt: Option<String>| {
@@ -654,9 +655,9 @@ mod alone {
 		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
 		let stops = || vec![Stop::FewerTests(2)];
 		done(&mut team, ANN, 1).expect("its task");
-		team.looked_at(1, Vec::new());
+		assert!(team.looked_at(1, 1, Vec::new()));
 		assert_eq!(team.tasks[0].state, TaskState::Review);
-		team.looked_at(1, stops());
+		assert!(team.looked_at(1, 1, stops()));
 		assert_eq!(team.tasks[0].state, TaskState::Working);
 		assert!(
 			team.members[1]
@@ -669,7 +670,7 @@ mod alone {
 		done(&mut team, ANN, 1).expect("its task");
 		// The reviewer may be faster than git.
 		pass(&mut team, REVIEWER, 1).expect("in review");
-		team.looked_at(1, stops());
+		assert!(team.looked_at(1, 2, stops()));
 		assert_eq!(aside(&team), [1]);
 	}
 
@@ -703,6 +704,80 @@ mod alone {
 		assert!(team.watch());
 		assert!(team.see_to_itself());
 		assert_eq!(team.phase, Phase::Finished, "there is nothing to sum up");
+	}
+
+	#[test]
+	fn a_task_is_not_through_before_its_changes_were_looked_at() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		team.alone.as_mut().expect("by itself").base = Some("tree".into());
+		done(&mut team, ANN, 1).expect("its task");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		assert_eq!(team.unseen(), [(1, 1)]);
+		assert_eq!(team.next_prompt(0), None, "the lead does not sum up yet");
+		assert!(team.looked_at(1, 1, Vec::new()));
+		assert_eq!(team.unseen(), []);
+		hears(&mut team, LEAD, "main branch");
+		assert_eq!(team.phase, Phase::Finished);
+	}
+
+	#[test]
+	fn a_look_at_an_older_hand_in_says_nothing_of_this_one() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		team.alone.as_mut().expect("by itself").base = Some("tree".into());
+		done(&mut team, ANN, 1).expect("its task");
+		reject(&mut team, 1);
+		done(&mut team, ANN, 1).expect("its task");
+		assert!(team.looked_at(1, 1, vec![Stop::FewerTests(1)]));
+		assert_eq!(team.tasks[0].state, TaskState::Review);
+		assert_eq!(team.unseen(), [(1, 2)]);
+	}
+
+	#[test]
+	fn another_agent_goes_on_from_what_is_on_record() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		hears(&mut team, ANN, "do it");
+		let decided = Act::Note { task: 1, kind: Kind::Decided, text: "tabs".into() };
+		team.act(ANN, decided).expect("its task");
+		team.members[1].session = Some("claude:1".into());
+		team.hand_over(1, "tern acp codex --alone=src".into(), "codex");
+		assert_eq!(team.members[1].session, None, "a new chat");
+		team.settled(1, true, false, &Tree::default());
+		hears(&mut team, ANN, "tabs");
+	}
+
+	#[test]
+	fn a_round_nobody_can_go_on_with_leaves_what_is_open() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		done(&mut team, ANN, 1).expect("its task");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		team.give_up();
+		assert_eq!(aside(&team), [2]);
+		assert_eq!(team.phase, Phase::Finished);
+		assert!(team.alone.expect("by itself").unmerged, "nobody merged the first one");
+	}
+
+	#[test]
+	fn its_colab_machines_end_some_time_after_its_units_are_used_up() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		team.alone.as_mut().expect("by itself").units.most = 10.0;
+		let mine = format!("{}gpu", machine(team.id, 1));
+		let mut spends = |names: &[&str], at: i64| team.spends(names, 2, 6.0, at);
+		assert!(spends(&["other"], 0).is_empty());
+		assert!(spends(&[&mine, "other"], 60).is_empty());
+		assert!(spends(&[&mine, "other"], 3660).is_empty());
+		// None of it ran for an hour: that costs it nothing.
+		assert!(spends(&["other"], 5460).is_empty());
+		assert!(spends(&[&mine, "other"], 9060).is_empty());
+		let units = |team: &Team| team.alone.as_ref().expect("by itself").units;
+		assert!((units(&team).spent - 6.2).abs() < 0.01, "{:?}", units(&team));
+		assert!(units(&team).mixed, "another machine ran");
+
+		let mut spends = |at: i64| team.spends(&[&mine, "other"], 2, 6.0, at);
+		assert!(spends(12_660).is_empty(), "its results are to be fetched first");
+		assert!(spends(12_900).is_empty());
+		assert_eq!(spends(13_260), [mine.clone()]);
+		let ann = &team.members[1].queue;
+		assert!(ann.iter().any(|word| word.text.contains(&mine)));
 	}
 
 	#[test]

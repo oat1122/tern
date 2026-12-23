@@ -57558,6 +57558,246 @@ th = "{who} ยังไม่กลับมา กดทำต่อเพื�
 en = "{who} stopped by itself and was started again"
 th = "{who} หลุดไปเอง Tern เปิดให้ใหม่แล้ว"
 
+[stage.team.relieved]
+en = "Plan nearly used up: {who}"
+th = "โควตาใกล้หมด: {who}"
+
+[stage.team.units_spent]
+en = "The Colab units for this round are used up"
+th = "ใช้ units ของ Colab ครบตามที่ตั้งไว้แล้ว"
+
+[stage.team.round_over]
+en = "Scheduled round over: {done} done, {left} left for you"
+th = "รอบที่ตั้งเวลาไว้จบแล้ว: เสร็จ {done} เหลือให้คุณ {left}"
+
+[stage.team.starts]
+en = "Start"
+th = "เริ่ม"
+
+[stage.team.now]
+en = "Now"
+th = "ตอนนี้"
+
+[stage.team.at_a_time]
+en = "At a set time"
+th = "ตั้งเวลา"
+
+[stage.team.when]
+en = "When"
+th = "เวลา"
+
+[stage.team.time]
+en = "Time of day"
+th = "เวลาเริ่ม"
+
+[stage.team.may_change]
+en = "May only change"
+th = "แก้ได้เฉพาะ"
+
+[stage.team.whole_folder]
+en = "The whole folder"
+th = "ทั้งโฟลเดอร์"
+
+[stage.team.colab_limit]
+en = "Google Colab"
+th = "Colab ไม่เกิน"
+
+[stage.team.every_day]
+en = "Every day"
+th = "ทุกวัน"
+
+[stage.team.weekdays]
+en = "Monday to Friday"
+th = "จันทร์ถึงศุกร์"
+
+[stage.team.weekend]
+en = "Weekends"
+th = "เสาร์อาทิตย์"
+
+[stage.team.once]
+en = "Once"
+th = "ครั้งเดียว"
+
+[stage.team.no_git]
+en = "This folder is not in a git repository, so nobody could check what the team changed."
+th = "โฟลเดอร์นี้ไม่ได้อยู่ใน git จึงตรวจไม่ได้ว่าทีมแก้อะไรไปบ้าง"
+
+[stage.team.not_there]
+en = "{path} is not in this folder."
+th = "ไม่มี {path} ในโฟลเดอร์นี้"
+
+[stage.team.no_time]
+en = "Enter a time such as 02:00."
+th = "ใส่เวลา เช่น 02:00"
+
+[stage.team.units_a_round]
+en = "Up to {units} units a time"
+th = "{units} units ต่อรอบ"
+
+[stage.team.no_colab]
+en = "No Colab"
+th = "ไม่ใช้ Colab"
+
+[stage.team.how_a_round_goes]
+en = "Within these limits the team doesn't ask you. It merges what it finishes into the main branch without pushing, and leaves the rest for you. Tern has to be open and the computer awake at that time."
+th = "ทีมทำในขอบเขตนี้โดยไม่ถาม งานที่เสร็จจะรวมเข้า branch หลักให้แต่ไม่ push ที่เหลือข้ามไว้ให้คุณดู ตอนถึงเวลาต้องเปิด Tern ไว้และเครื่องต้องไม่หลับ"
+
+[stage.team.set_time]
+en = "Set time"
+th = "ตั้งเวลา"
+
+[stage.team.cannot_keep]
+en = "Could not save the scheduled job"
+th = "บันทึกงานตั้งเวลาไม่ได้"
+
+[stage.team.scheduled]
+en = "At set times"
+th = "ตั้งเวลาไว้"
+
+[stage.team.tonight]
+en = "Tonight {time}"
+th = "คืนนี้ {time}"
+
+[stage.team.last_night]
+en = "Last night {time}"
+th = "เมื่อคืน {time}"
+
+[stage.team.today]
+en = "Today {time}"
+th = "วันนี้ {time}"
+
+[stage.team.tomorrow]
+en = "Tomorrow {time}"
+th = "พรุ่งนี้ {time}"
+
+[stage.team.yesterday]
+en = "Yesterday {time}"
+th = "เมื่อวาน {time}"
+
+[stage.team.mon]
+en = "Mon"
+th = "จ."
+
+[stage.team.tue]
+en = "Tue"
+th = "อ."
+
+[stage.team.wed]
+en = "Wed"
+th = "พ."
+
+[stage.team.thu]
+en = "Thu"
+th = "พฤ."
+
+[stage.team.fri]
+en = "Fri"
+th = "ศ."
+
+[stage.team.sat]
+en = "Sat"
+th = "ส."
+
+[stage.team.sun]
+en = "Sun"
+th = "อา."
+
+[stage.team.by_hand]
+en = "When you start it"
+th = "เมื่อคุณสั่งเริ่ม"
+
+[stage.team.at_work]
+en = "At work now"
+th = "กำลังทำงานอยู่"
+
+[stage.team.came_done]
+en = "{done} done"
+th = "เสร็จ {done} งาน"
+
+[stage.team.came_partly]
+en = "{done} done, {left} left for you"
+th = "เสร็จ {done} ข้ามไว้ให้คุณ {left}"
+
+[stage.team.came_nothing]
+en = "the team planned nothing"
+th = "ทีมไม่ได้วางแผนงานไว้"
+
+[stage.team.came_stopped]
+en = "you stopped it"
+th = "คุณสั่งจบ"
+
+[stage.team.came_no_git]
+en = "the folder is not in a git repository"
+th = "โฟลเดอร์ไม่ได้อยู่ใน git"
+
+[stage.team.came_failed]
+en = "the team could not start"
+th = "เปิดทีมไม่สำเร็จ"
+
+[stage.team.came_missed]
+en = "missed, Tern was closed or the computer asleep"
+th = "พลาดเวลา แอปปิดอยู่หรือเครื่องหลับ"
+
+[stage.team.came_busy]
+en = "skipped, the time before was still at work"
+th = "ข้าม เพราะรอบก่อนยังทำไม่เสร็จ"
+
+[stage.team.not_yet]
+en = "{dir} · not started yet"
+th = "{dir} · ยังไม่เคยเริ่ม"
+
+[stage.team.paused_job]
+en = "Paused"
+th = "พักไว้"
+
+[stage.team.spent]
+en = "{units} Colab units spent"
+th = "ใช้ Colab ไป {units} units"
+
+[stage.team.spent_mixed]
+en = "At most {units} Colab units spent; other machines ran too"
+th = "ใช้ Colab ไม่เกิน {units} units เพราะมีเครื่องอื่นเปิดอยู่ด้วย"
+
+[stage.team.back]
+en = "Back to the list"
+th = "กลับไปที่รายการ"
+
+[stage.team.unmerged]
+en = "What is done is not in the main branch yet: the round ended before that."
+th = "งานที่เสร็จยังไม่ได้รวมเข้า branch หลัก เพราะรอบจบก่อน"
+
+[stage.team.decided]
+en = "Decided for you"
+th = "ตัดสินใจแทนคุณ"
+
+[stage.team.left]
+en = "Left for you"
+th = "ข้ามไว้ให้คุณ"
+
+[stage.team.delete]
+en = "Delete"
+th = "ลบ"
+
+[stage.team.delete_sure]
+en = "Delete for good"
+th = "ยืนยันลบ"
+
+[stage.team.resume_job]
+en = "Resume"
+th = "ทำต่อ"
+
+[stage.team.pause_job]
+en = "Pause"
+th = "พักไว้"
+
+[stage.team.open_team]
+en = "Open team"
+th = "เปิดทีม"
+
+[stage.team.start_now]
+en = "Start now"
+th = "เริ่มเลย"
+
 [stage.team.more]
 en = "Show all"
 th = "อ่านทั้งหมด"

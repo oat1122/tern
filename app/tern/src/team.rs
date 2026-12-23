@@ -180,6 +180,12 @@ pub struct Task {
 	/// It went back to its builder over what its diff changed.
 	#[serde(default)]
 	sent_back:   bool,
+	/// How often its builder handed it in.
+	#[serde(default)]
+	handed:      u32,
+	/// Which of those times its diff was looked at last.
+	#[serde(default)]
+	looked:      u32,
 	/// Why it was left for the user, in a team by itself.
 	#[serde(default)]
 	pub aside:   Option<Aside>,
@@ -232,41 +238,45 @@ impl Stuck {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Member {
 	/// Its block.
-	pub pane:    u64,
+	pub pane:     u64,
 	/// What the others call it.
-	pub name:    String,
+	pub name:     String,
 	/// Its part.
-	pub role:    Role,
+	pub role:     Role,
 	/// What its block was started with.
-	pub command: String,
+	pub command:  String,
 	/// Its chat, `<agent>:<session>`, once `tern acp` names it.
-	pub session: Option<String>,
+	pub session:  Option<String>,
 	/// What it is to hear next, oldest first.
-	pub queue:   VecDeque<Word>,
+	pub queue:    VecDeque<Word>,
 	/// What was handed to its block, but not yet taken up by its agent.
-	pub handed:  Option<Word>,
+	pub handed:   Option<Word>,
 	/// It works on a turn, as last seen ([`Team::observe`]).
 	#[serde(skip)]
-	busy:        bool,
+	busy:         bool,
 	/// What it heard last is a letter.
-	reading:     bool,
+	reading:      bool,
 	/// Its program ended.
-	pub gone:    bool,
+	pub gone:     bool,
 	/// It ended unasked and was started again, and its work did not get on
 	/// since.
 	#[serde(default)]
-	dropped:     bool,
+	dropped:      bool,
+	/// Another agent runs in its place now ([`Team::hand_over`]) and knows of
+	/// nothing.
+	#[serde(default)]
+	pub replaced: bool,
 	/// It asked another agent something and has heard nothing since.
-	asked:       bool,
+	asked:        bool,
 	/// Messages it sent each member since a task last moved on.
-	chatter:     Vec<u8>,
+	chatter:      Vec<u8>,
 	/// Its block, its chat and what it heard last are known. Not so after Tern
 	/// or the way to its program was gone, until [`Team::settled`].
 	#[serde(skip)]
-	pub settled: bool,
+	pub settled:  bool,
 	/// What its last [`Act`] answered.
 	#[serde(skip)]
-	pub reply:   String,
+	pub reply:    String,
 }
 
 /// Something a member is to hear.
@@ -460,6 +470,10 @@ pub enum Said {
 	Away,
 	/// The member the line names ended unasked and is started again.
 	Restarted,
+	/// The member the line names goes on as another agent.
+	Relieved,
+	/// The Google Colab units of a team by itself are used up.
+	Spent,
 }
 
 /// The folder a team works in, as git has it.
@@ -591,6 +605,7 @@ impl Team {
 				reading: false,
 				gone: false,
 				dropped: false,
+				replaced: false,
 				settled: true,
 				asked: false,
 				chatter: vec![0; len],
@@ -836,6 +851,7 @@ impl Team {
 						"nobody is left to review task {task}; it waits for the user; end your turn"
 					));
 				}
+				self.tasks[at].handed += 1;
 				self.moved(at, TaskState::Review, note);
 				let brief = self.review_brief(at);
 				let brief = Word { task: Some(task), ..brief.into() };
@@ -937,6 +953,8 @@ impl Team {
 			talk: Talk::None,
 			advice: String::new(),
 			sent_back: false,
+			handed: 0,
+			looked: 0,
 			aside: None,
 		});
 		self.ready = false;
@@ -1291,9 +1309,8 @@ impl Team {
 		if !self.can_return(at) {
 			return None;
 		}
+		let command = self.again(self.members[at].session.as_ref()?);
 		let member = &mut self.members[at];
-		let chat = member.session.as_ref()?;
-		let command = format!("tern acp --resume {chat}");
 		member.dropped = true;
 		member.settled = false;
 		member.busy = false;
@@ -1333,15 +1350,17 @@ impl Team {
 
 	/// Puts on record which tasks run on the Google Colab machines called
 	/// `names`, by how [`machine`] has agents call them. Whether any is new.
-	pub fn machines(&mut self, names: &[String]) -> bool {
+	pub fn machines(&mut self, names: &[&str]) -> bool {
 		let mut new = false;
 		for task in &mut self.tasks {
 			let start = machine(self.id, task.id);
 			let mut its = names.iter().filter(|name| name.starts_with(&start));
 			if let Some(name) = its.next()
-				&& !names.iter().any(|name| task.machine.as_ref() == Some(name))
+				&& !names
+					.iter()
+					.any(|name| task.machine.as_deref() == Some(name))
 			{
-				task.machine = Some(name.clone());
+				task.machine = Some((*name).to_owned());
 				new = true;
 			}
 		}
@@ -1405,6 +1424,7 @@ impl Team {
 	pub fn settled(&mut self, at: usize, fresh: bool, working: bool, tree: &Tree) {
 		let member = &mut self.members[at];
 		member.settled = true;
+		member.replaced = false;
 		member.busy = working;
 		let member = &self.members[at];
 		if working || (member.asked && !fresh) {
@@ -1571,7 +1591,7 @@ impl Team {
 	}
 
 	fn all_done(&self) -> bool {
-		let over = |t: &Task| t.state == TaskState::Done || t.aside.is_some();
+		let over = |t: &Task| (t.state == TaskState::Done && self.seen(t)) || t.aside.is_some();
 		!self.tasks.is_empty() && self.tasks.iter().all(over)
 	}
 
@@ -1855,11 +1875,13 @@ impl Team {
 		} else {
 			format!("Change only these: {}.", task.files.join(", "))
 		};
-		let alone = if self.alone.is_some() {
-			" Nobody is there to answer questions: the user reads the result in the morning."
-		} else {
-			""
-		};
+		let alone = self.alone.as_ref().map_or_default(|alone| {
+			let units = Self::brief_units(alone);
+			format!(
+				" Nobody is there to answer questions: the user reads the result in the \
+				 morning.{units}"
+			)
+		});
 		format!(
 			"You are {} in a team of agents in Tern; others work in this folder at the same time. \
 			 This is task {id} of the plan the user approved. {files} Don't undo changes you didn't \
@@ -1980,7 +2002,12 @@ fn tag(team: u64, word: u32) -> String {
 
 /// What the names of the Google Colab machines for `task` of `team` begin with.
 fn machine(team: u64, task: u32) -> String {
-	format!("t{:05x}-{task}-", team & 0xf_ffff)
+	format!("{}{task}-", machines(team))
+}
+
+/// What the names of all Google Colab machines of `team` begin with.
+fn machines(team: u64) -> String {
+	format!("t{:05x}-", team & 0xf_ffff)
 }
 
 /// Adds `new` to `items`, of which the last `most` stay.

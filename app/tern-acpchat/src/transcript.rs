@@ -286,6 +286,29 @@ impl Limits {
 		*slot = Some(limit);
 	}
 
+	/// How much of the plan's windows is used, for Tern
+	/// ([`crate::osc::PLAN_VAR`]); the other limit only counts once it turns
+	/// requests down.
+	pub fn told(&self) -> String {
+		let other = self
+			.other
+			.as_ref()
+			.filter(|limit| limit.status == ext::LimitStatus::Rejected);
+		let windows = self.five_hour.iter().chain(&self.seven_day).chain(other);
+		let words = windows.filter_map(|limit| {
+			let used = if limit.status == ext::LimitStatus::Rejected {
+				100.0
+			} else {
+				limit.utilization? * 100.0
+			};
+			let resets = limit
+				.resets_at
+				.map_or_else(|| String::from("-"), |at| at.to_string());
+			Some(format!("{used:.0}@{resets}"))
+		});
+		words.collect::<Vec<_>>().join(" ")
+	}
+
 	/// Limits from the agent's quota snapshot (`quota/status`,
 	/// `quota/status_update`).
 	///
@@ -335,6 +358,22 @@ fn quota_limit(pool: &ext::QuotaPool, meter: &ext::QuotaMeter) -> RateLimit {
 		utilization: meter.used_percent.map(|percent| percent / 100.0),
 		resets_at:   meter.resets_at,
 	}
+}
+
+/// Whether an agent that failed with `message` has used its plan up, by the
+/// words agents have for it.
+pub fn used_up(message: &str) -> bool {
+	const WORDS: [&str; 7] = [
+		"usage limit",
+		"rate limit",
+		"rate_limit",
+		"limit reached",
+		"hit your limit",
+		"quota",
+		"too many requests",
+	];
+	let message = message.to_lowercase();
+	WORDS.iter().any(|words| message.contains(words))
 }
 
 /// Whether `limit` is worth a warning: near its cap (`allowed_warning`, or

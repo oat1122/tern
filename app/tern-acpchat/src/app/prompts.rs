@@ -20,7 +20,7 @@ use crate::{
 	mentions,
 	model::{self, Entry, Tone, User},
 	osc, peers, prompt,
-	transcript::{End, drawable, now_ms},
+	transcript::{End, drawable, now_ms, used_up},
 	view::dock::{Delivery, Queued},
 };
 
@@ -546,6 +546,12 @@ impl App {
 		let preempted = self.prompts.turn.take().is_some_and(|t| t.preempted);
 		let end = if preempted { preempted_end(end) } else { end };
 		let answered = matches!(end, End::Response(_));
+		// It does not say until when, so it is tried again in an hour.
+		self.agent.spent = match &end {
+			End::Failed { message, .. } if used_up(message) => Some(now_ms() / 1000 + 3600),
+			End::Response(_) => None,
+			_ => self.agent.spent,
+		};
 		self.status.settled = Some(settled_of(&end));
 		self.transcript.end_turn(end, now_ms());
 		ui.raw(osc::IDLE);

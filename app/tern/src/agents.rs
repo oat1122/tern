@@ -221,6 +221,12 @@ impl Agents {
 		&self.list
 	}
 
+	/// Has `agents` found.
+	#[cfg(test)]
+	pub(crate) fn pretend(&mut self, agents: Vec<Agent>) {
+		self.list = agents;
+	}
+
 	/// Whether omp is installed.
 	pub const fn omp(&self) -> bool {
 		self.omp

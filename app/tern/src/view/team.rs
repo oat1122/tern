@@ -18,7 +18,8 @@
 //! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
 //! room, opened again if it was closed. With several teams it says how many and
 //! opens a list of them, those that wait for the user first, whose plan can be
-//! approved right there. It wears a dot while a team waits on the user, which a
+//! approved right there. The jobs a team does at set times are in that list too
+//! ([`jobs`]). It wears a dot while a team waits on the user, which a
 //! card says too ([`crate::needs`]), or wrote to them out of sight of the room,
 //! which a toast shows once. Both lead to the room.
 
@@ -31,6 +32,7 @@ use stencil_kit::{
 	TextAreaAction, TextAreaHandle, TextField, ToastLevel,
 };
 use stencil_math::Vec2;
+use stencil_platform::KeepAwake;
 use stencil_ui::{
 	Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, top_layer::KeyScope, ui,
 };
@@ -46,8 +48,13 @@ use crate::{
 	plugins::cx::agents::{effort, model},
 	program::Program,
 	session::{Pane, Session},
-	team::{Line, Member, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team, crew},
+	team::{
+		Line, Member, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team,
+		alone::Aside, crew,
+	},
 };
+
+mod jobs;
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
 /// The sheet host of the form and the room.
@@ -78,6 +85,7 @@ pub struct Panel {
 	popover: Option<PopoverHandle>,
 	form:    Option<Form>,
 	list:    Option<NodeId>,
+	summary: Option<jobs::Summary>,
 	/// A room's desks are folded to a row of names, and its tasks to their
 	/// rings.
 	folded:  [bool; 2],
@@ -103,6 +111,7 @@ struct Form {
 	goal:    TextAreaHandle,
 	start:   NodeId,
 	members: Vec<(Role, SelectHandle<String>)>,
+	limits:  jobs::Limits,
 }
 
 /// The parts of a room that outlive a change of the team.
@@ -153,6 +162,16 @@ enum Action {
 	New,
 	/// Goes to the room of a team.
 	Room(u64),
+	/// Shows the list of teams and jobs.
+	List,
+	/// Shows what became of a job.
+	Job(u32),
+	/// Starts a round of a job now.
+	Run(u32),
+	/// Has a job start no rounds, or start them again.
+	Hold(u32, bool),
+	/// Asks whether to delete a job, or deletes it.
+	Delete(u32),
 	/// Approves the plan of a team.
 	Approve(u64),
 	Pause(bool),
@@ -208,14 +227,15 @@ pub(super) fn install(app: &mut Tern, button: NodeId, count: NodeId) {
 }
 
 /// What the tab bar's button does: goes to the room of the one team at work,
-/// opens the list of several, else the form that starts one; or closes what it
-/// opened.
+/// opens the list of several or of jobs, else the form that starts one; or
+/// closes what it opened.
 pub fn toggle(app: &mut Tern) {
 	if app.desktop.team.popover.is_some() {
 		close(app);
 		return;
 	}
 	match app.session.teams[..] {
+		_ if !app.session.jobs().is_empty() => popup(app, list),
 		[ref team] if team.live() => {
 			let team = team.id;
 			go(app, team);
@@ -226,7 +246,7 @@ pub fn toggle(app: &mut Tern) {
 }
 
 /// Opens a popover at the button for `fill` to fill.
-fn popup(app: &mut Tern, fill: fn(&mut Tern, NodeId)) {
+fn popup(app: &mut Tern, fill: impl FnOnce(&mut Tern, NodeId)) {
 	super::menus::close(app);
 	super::palette::close(app);
 	// Layouts without the bar's tools and narrow windows draw no button.
@@ -322,9 +342,20 @@ fn sums_up(team: &Team) -> Cow<'static, str> {
 }
 
 /// Puts the teams in the open list, those that wait for the user first and
-/// those that ended last.
+/// those that ended last, and the jobs under them. A round that ended is in its
+/// job's row.
 fn draw_list(app: &mut Tern, rows: NodeId) {
-	let mut teams: Vec<&Team> = app.session.teams.iter().collect();
+	let jobs = jobs::rows(&app.session);
+	let over = |team: &Team| {
+		let job = team.alone.as_ref().map(|alone| alone.job);
+		!team.live() && jobs.iter().any(|row| Some(row.id) == job)
+	};
+	let mut teams: Vec<&Team> = app
+		.session
+		.teams
+		.iter()
+		.filter(|team| !over(team))
+		.collect();
 	teams.sort_by_key(|team| (team.needs_user().is_none(), !team.live()));
 	let sign = |team: &Team| {
 		let lead = app.session.pane(team.members[0].pane);
@@ -333,6 +364,9 @@ fn draw_list(app: &mut Tern, rows: NodeId) {
 	let ui = &mut app.ui;
 	ui!(patch ui, rows =>
 		<div class="tn-team-teams">
+			if !teams.is_empty() && !jobs.is_empty() {
+				<h3 class="tn-team-sec">{tr!("stage.team.now")}</h3>
+			}
 			for team in teams, key = team.id {
 				<div class="tn-team-row">
 					<button class="tn-team-go" on:click={Action::Room(team.id)}>
@@ -355,6 +389,19 @@ fn draw_list(app: &mut Tern, rows: NodeId) {
 					if team.awaits_approval() {
 						<button class="btn accent" on:click={Action::Approve(team.id)}>{tr!("stage.team.approve")}</button>
 					}
+				</div>
+			}
+			if !jobs.is_empty() {
+				<h3 class="tn-team-sec">{tr!("stage.team.scheduled")}</h3>
+			}
+			for job in jobs, key = job.id {
+				<div class="tn-team-row">
+					<button class="tn-team-go" on:click={Action::Job(job.id)}>
+						<i:{job.icon}/>
+						<span class="tn-team-g">{job.goal}</span>
+						<span class="tn-team-l">{job.last}</span>
+						<span class="tn-team-far"><span class="tn-team-c">{job.next}</span></span>
+					</button>
 				</div>
 			}
 			<button class="tn-team-new" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
@@ -466,6 +513,7 @@ fn answer(ui: &Document, view: NodeId, task: u32) -> Option<NodeId> {
 fn closed(app: &mut Tern) {
 	app.desktop.team.form = None;
 	app.desktop.team.list = None;
+	app.desktop.team.summary = None;
 	if let Some((button, _)) = app.desktop.team.button {
 		app.ui.set_attr(button, "aria-expanded", "false");
 	}
@@ -487,13 +535,13 @@ fn close(app: &mut Tern) {
 }
 
 /// The members the user chose in the form, with a name each.
-fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
+fn named(chosen: Vec<(Role, String)>) -> Vec<crew::Seat> {
 	let unnamed = chosen
 		.into_iter()
 		.map(|(role, command)| (None, role, command))
 		.collect();
 	// Members without a name of their own can't have the same one.
-	seated(crew::seats(unnamed).unwrap_or_default())
+	crew::seats(unnamed).unwrap_or_default()
 }
 
 fn seated(seats: Vec<crew::Seat>) -> Vec<(String, Role, String)> {
@@ -597,28 +645,23 @@ fn form(app: &mut Tern, root: NodeId) {
 		let handle = select.value(chosen.unwrap_or_default()).mount_in(ui, row);
 		members.push((role, handle));
 	}
-	ui!(retain ui, root => <p class="tn-team-note">{tr!("stage.team.how_it_starts")}</p>);
+	let limits = jobs::Limits::mount(ui, root);
 	let mut start = NodeId::default();
 	ui!(retain ui, root =>
 		<div class="tn-team-a"><button class="btn accent dis" ref={&mut start} disabled={true}
 			on:click={Action::Start}>{tr!("stage.team.start")}</button></div>
 	);
 	ui.on_action::<TextAreaAction>(goal.root, |doc, action| {
-		let TextAreaAction::Input(text) = action;
-		let blank = text.trim().is_empty();
-		super::defer(doc, move |app| {
-			if let Some(form) = &app.desktop.team.form {
-				app.ui.set_attr(form.start, "disabled", blank);
-				app.ui.toggle_class(form.start, "dis", blank);
-			}
-		});
+		let TextAreaAction::Input(_) = action;
+		super::defer(doc, jobs::check);
 		true
 	});
 	goal.focus(ui);
-	app.desktop.team.form = Some(Form { goal, start, members });
+	app.desktop.team.form = Some(Form { goal, start, members, limits });
+	jobs::check(app);
 }
 
-/// Starts the team the form describes.
+/// Starts the team the form describes, or keeps the job.
 fn start(app: &mut Tern) {
 	let Some(form) = &app.desktop.team.form else {
 		return;
@@ -634,8 +677,11 @@ fn start(app: &mut Tern) {
 		.filter(|(_, command)| !command.is_empty())
 		.collect();
 	let members = named(chosen);
+	if form.limits.later {
+		return jobs::keep(app, goal, members);
+	}
 	close(app);
-	if let Err(error) = app.session.start_team(goal, members) {
+	if let Err(error) = app.session.start_team(goal, seated(members)) {
 		stencil_kit::toast_level(
 			&mut app.ui,
 			ToastLevel::Error,
@@ -666,6 +712,44 @@ fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 		Action::Room(team) => {
 			close(app);
 			return go(app, team);
+		},
+		Action::List => {
+			close(app);
+			return popup(app, list);
+		},
+		Action::Job(job) => {
+			close(app);
+			return popup(app, |app, root| jobs::summary(app, root, job));
+		},
+		Action::Run(job) => {
+			if let Err(error) = session.start_job(job) {
+				jobs::failed(app, &error);
+			}
+		},
+		Action::Hold(job, paused) => {
+			if let Err(error) = session.pause_job(job, paused) {
+				jobs::failed(app, &error);
+			}
+		},
+		Action::Delete(job) => {
+			let summary = app.desktop.team.summary.as_mut();
+			if let Some(summary) = summary.filter(|summary| !summary.ending) {
+				summary.ending = true;
+				return jobs::draw(app);
+			}
+			let deleted = session.delete_job(job);
+			close(app);
+			popup(
+				app,
+				if app.session.jobs().is_empty() {
+					form
+				} else {
+					list
+				},
+			);
+			if let Err(error) = deleted {
+				jobs::failed(app, &error);
+			}
 		},
 		Action::Stop => {
 			for pane in team.map_or_default(|team| session.stop_team(team)) {
@@ -752,7 +836,10 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 		TaskState::Working => ("run", tr!("stage.team.working")),
 		TaskState::Review => ("run", tr!("stage.team.review")),
 		TaskState::Done => ("done", tr!("stage.team.done")),
-		TaskState::Blocked => ("ask", tr!("stage.team.blocked")),
+		TaskState::Blocked => {
+			let aside = task.aside.as_ref().map(Aside::words);
+			("ask", aside.unwrap_or_else(|| tr!("stage.team.blocked")))
+		},
 	}
 }
 
@@ -964,7 +1051,9 @@ fn head(team: &Team, line: &Line) -> String {
 		| Said::Reopened
 		| Said::Unsure
 		| Said::Away
-		| Said::Restarted => return who,
+		| Said::Restarted
+		| Said::Relieved
+		| Said::Spent => return who,
 		Said::Task(task) | Said::GoOn(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
@@ -988,6 +1077,8 @@ fn event(line: &Line) -> Option<String> {
 		Said::Unsure => Some(tr!("stage.team.unsure", who = line.text.as_str())),
 		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
 		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
+		Said::Relieved => Some(tr!("stage.team.relieved", who = line.text.as_str())),
+		Said::Spent => Some(tr!("stage.team.units_spent").into_owned()),
 		_ => None,
 	}
 }
@@ -1037,6 +1128,10 @@ pub(super) fn seat(app: &mut Tern, pane: u64) -> Option<Vec2> {
 /// a room out of sight shows in a toast that leads there, and what a team waits
 /// for in the inbox. [`crate::needs`] asks for that with a card.
 fn sync(app: &mut Tern) {
+	// Nobody is there to wake the machine for a team that works by itself.
+	let keep = app.session.works_alone().then_some(KeepAwake::System);
+	app.system.prevent_sleep(keep);
+	super::colab::count(app);
 	let seen = std::mem::take(&mut app.desktop.team.seen);
 	let several = app.session.teams.len() > 1;
 	let mut toasts = Vec::new();
@@ -1105,6 +1200,7 @@ fn sync(app: &mut Tern) {
 	if let Some(list) = list {
 		draw_list(app, list);
 	}
+	jobs::draw(app);
 }
 
 /// Puts the team in the room of block `pane`, whose root is `owner`.

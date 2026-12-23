@@ -106,6 +106,8 @@ pub enum Stop {
 	Settings(String),
 	/// So many files were deleted.
 	Deleted(usize),
+	/// Git could not say what changed.
+	Unread,
 }
 
 impl Stop {
@@ -119,6 +121,7 @@ impl Stop {
 			Self::Schema(file) => format!("{file}: how the data is stored changed"),
 			Self::Settings(file) => format!("{file}: the project's settings changed"),
 			Self::Deleted(n) => format!("{n} files were deleted"),
+			Self::Unread => String::from("git could not say what changed"),
 		}
 	}
 }

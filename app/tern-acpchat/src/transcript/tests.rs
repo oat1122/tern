@@ -1503,8 +1503,10 @@ fn a_rate_limit_stays_until_another_replaces_it() {
 		Some(0.08)
 	);
 	assert_eq!(t.session.limits.five_hour.as_ref(), Some(&limit), "independent windows");
+	assert_eq!(t.session.limits.told(), "82@1767225600 8@-", "Tern hears of both");
 	usage(&mut t, Some(json!({"_claude/rateLimit": {"status": "rejected"}})));
 	assert_eq!(t.session.limits.other.as_ref().map(|l| l.status), Some(LimitStatus::Rejected));
+	assert_eq!(t.session.limits.told(), "82@1767225600 8@- 100@-");
 }
 
 #[test]

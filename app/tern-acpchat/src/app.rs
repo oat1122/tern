@@ -293,6 +293,11 @@ struct Agent {
 	ended:    bool,
 	/// The [`Self::ended`] the window heard last ([`osc::AGENT_VAR`]).
 	told:     Option<bool>,
+	/// The plan's use the window heard last ([`osc::PLAN_VAR`]).
+	plan:     String,
+	/// Its plan was used up when it last tried; until when, in Unix seconds,
+	/// it need not try again.
+	spent:    Option<u64>,
 	/// The running agent's traffic the open log viewer was last fed up to.
 	log_view: Option<LogView>,
 }

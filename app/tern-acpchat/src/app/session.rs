@@ -611,6 +611,7 @@ impl App {
 				&self.launch.agent.id,
 				&id.0,
 				&self.launch.cwd,
+				self.launch.alone.as_ref().map(|alone| &alone.files[..]),
 				token,
 			) {
 			ui.raw(&seq);
@@ -669,6 +670,7 @@ impl App {
 				&self.launch.agent.id,
 				&id.0,
 				&self.launch.cwd,
+				self.launch.alone.as_ref().map(|alone| &alone.files[..]),
 				token,
 			) {
 				ui.raw(&seq);
