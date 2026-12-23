@@ -27,6 +27,8 @@ use std::{collections::VecDeque, fmt::Write as _};
 
 use serde::{Deserialize, Serialize};
 
+pub mod crew;
+
 /// Most agents in a team, the lead included.
 pub const MAX_MEMBERS: usize = 5;
 /// Most tasks a team takes.
@@ -171,7 +173,7 @@ pub enum Act {
 	Start {
 		/// What the user asked for.
 		goal:     String,
-		/// The agents that build, by name or id; none: Tern picks one.
+		/// The agents that build ([`crew::crew`]); none: Tern picks one.
 		with:     Vec<String>,
 		/// The agent that reviews; `None`: Tern picks it.
 		reviewer: Option<String>,

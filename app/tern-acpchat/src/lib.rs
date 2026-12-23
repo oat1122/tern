@@ -7,6 +7,7 @@ use stencil_acp::{Dirs, acp, catalog::Agent};
 mod agy;
 mod app;
 mod chats;
+mod choices;
 mod composer;
 mod config;
 mod files;
@@ -42,6 +43,7 @@ mod view;
 
 pub use app::run;
 pub use chats::{ChatState, ChatsHook, OpenChat};
+pub use choices::{Choice, Choices};
 pub use offer::{Offer, offer};
 
 /// What a fork asks the pane to open.

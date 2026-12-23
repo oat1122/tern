@@ -148,8 +148,16 @@ of an ACP chat's composer and it knows it may. Tern opens the builders and the
 reviewer beside it; without `--with` and `--reviewer` it picks them from the
 installed agents.
 
+The lead decides who does what. `tern team agents` tells it what each installed
+agent is good at (Codex and Antigravity make images, Claude doesn't) and which
+models and efforts it offers, as far as a chat with it was opened before. A
+member is `[NAME=]AGENT[:MODEL[:EFFORT]]`; a model may be a part of its name, as
+long as only one matches.
+
 ```text
+tern team agents                                       who can join, and what each is good at
 tern team start --with claude,codex "GOAL"             start a team and lead it
+tern team start --with "Web=claude:sonnet:medium,Images=codex" --reviewer claude:opus:high "GOAL"
 tern team                                              the members and tasks
 tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
 tern team ready                                        hand the plan to you (lead)

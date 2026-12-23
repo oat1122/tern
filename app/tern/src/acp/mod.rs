@@ -42,7 +42,8 @@ use stencil_acp::{
 	registry,
 };
 use tern_acpchat::{
-	ChatState, ChatsHook, Exit, ForkHook, ForkRequest, Forward, Launch, OpenChat, Start, Target,
+	ChatState, ChatsHook, Choices, Exit, ForkHook, ForkRequest, Forward, Launch, OpenChat, Start,
+	Target,
 };
 
 use self::args::Invocation;
@@ -197,6 +198,18 @@ pub(crate) fn agents() -> Vec<Agent> {
 	detect(&Settings::load(), &dirs, &path)
 }
 
+/// The models and thinking levels agent `id` offered when a chat with it last
+/// opened.
+pub(crate) fn choices(id: &str) -> Choices {
+	Dirs::current().map_or_default(|dirs| Choices::read(&state_dir(&dirs), id))
+}
+
+/// Where chats keep what the next ones need; the first that writes there
+/// creates it.
+fn state_dir(dirs: &Dirs) -> PathBuf {
+	crate::daemon::state_dir().map_or_else(|| dirs.cache.join("state"), |dir| dir.join("acp"))
+}
+
 /// Every agent Tern knows under `settings`: built-ins (their adapter
 /// versions from the cached registry, never fetched here) and the user's
 /// own.
@@ -320,9 +333,7 @@ fn run_chat(
 	let mut mcp_servers = mcp_servers(settings, &agent.id);
 	mcp_servers.extend(todo::server(&agent.id, &agent.name, &cwd, &mcp_servers));
 	let host_tools = host_tools(settings, &agent.id);
-	// The chat creates it when it first writes there.
-	let state_dir =
-		crate::daemon::state_dir().map_or_else(|| dirs.cache.join("state"), |dir| dir.join("acp"));
+	let state_dir = state_dir(&dirs);
 	tracing::info!(
 		agent = %agent.id,
 		start = ?start,

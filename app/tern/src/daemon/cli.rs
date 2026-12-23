@@ -106,7 +106,8 @@ pub(crate) const SYNTAX: [(&str, &str); 63] = [
 	("agents", "tern agents transcript AGENT [--last N] [--json]"),
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
 	("team", "tern team                                 "),
-	("team", "tern team start [--with AGENT,...] [--reviewer AGENT] GOAL|-"),
+	("team", "tern team agents                          "),
+	("team", "tern team start [--with MEMBER,...] [--reviewer MEMBER] GOAL|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
 	("team", "tern team done|block TASK TEXT|-"),
@@ -177,6 +178,7 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	Some("daemon.cli.team_summary"),
+	Some("daemon.cli.team_agents_summary"),
 	None,
 	None,
 	Some("daemon.cli.team_ready_summary"),
@@ -369,6 +371,15 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			.map(str::to_owned)
 			.collect()
 	};
+	if let ["agents"] = words {
+		let agents = crate::team::crew::describe(&crate::team::crew::installed());
+		if json {
+			print_json(&agents)?;
+		} else {
+			out(agents.trim_end());
+		}
+		return Ok(ExitCode::SUCCESS);
+	}
 	let act = match words {
 		[] => None,
 		["start", rest @ ..] => Some(Act::Start {
