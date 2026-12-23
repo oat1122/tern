@@ -837,7 +837,7 @@ pub(super) fn command(doc: &mut Document, node: NodeId, command: EditCommand) ->
 		| MoveDown { extend }
 		| MoveDocEnd { extend } => move_to(doc, node, len, extend),
 		DeleteBackward => {
-			let from = segment::prev_grapheme(value, caret);
+			let from = segment::backspace(value, caret);
 			delete(doc, node, from, caret, Group::DeletingBackward)
 		},
 		DeleteForward => {

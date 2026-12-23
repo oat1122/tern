@@ -833,6 +833,10 @@ impl Session {
 		};
 		session.new_tab();
 		session.fresh = session.focus_id();
+		#[cfg(native)]
+		if !ephemeral {
+			session.warn_unreadable_settings();
+		}
 		session
 	}
 
@@ -4318,12 +4322,43 @@ impl Session {
 		}
 	}
 
-	/// Re-reads the saved settings (a hand-edited `settings.json`).
-	pub fn reload_settings(&mut self) {
+	/// Re-reads the saved settings (a hand-edited `settings.json`); keeps
+	/// those it has, says why and returns false when the file has a typo.
+	pub fn reload_settings(&mut self) -> bool {
 		if !self.ephemeral {
+			#[cfg(native)]
+			if self.warn_unreadable_settings() {
+				return false;
+			}
 			self.settings = Settings::load();
 		}
 		self.apply_reloaded();
+		true
+	}
+
+	/// Whether the saved settings don't parse: a copy is kept and a toast says
+	/// so.
+	#[cfg(native)]
+	fn warn_unreadable_settings(&mut self) -> bool {
+		match crate::settings::set_unreadable_aside() {
+			Ok(None) => false,
+			Ok(Some(error)) => {
+				self.out.toasts.push(Toast {
+					level: ToastLevel::Warning,
+					text:  stencil_i18n::tr!("cli.session.settings_json_could_not_be_read").into_owned(),
+					sub:   stencil_i18n::tr!(
+						"cli.session.your_settings_are_kept",
+						error = stencil_i18n::Arg::display(&error),
+					),
+					pane:  None,
+				});
+				true
+			},
+			Err(error) => {
+				tracing::warn!(%error, "cannot check or keep the saved settings");
+				false
+			},
+		}
 	}
 
 	/// Takes on the settings another window of this process saved since

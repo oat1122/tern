@@ -2024,6 +2024,17 @@ pub fn viewer_projection(settings: &Settings) -> serde_json::Value {
 	serde_json::Value::Object(out)
 }
 
+/// Keeps a copy of a saved `settings.json` that doesn't parse, and says why it
+/// doesn't; `None` when it does or there is none.
+#[cfg(native)]
+pub fn set_unreadable_aside() -> io::Result<Option<String>> {
+	flush();
+	let Some(dir) = config_dir() else {
+		return Ok(None);
+	};
+	Ok(ui_state::set_aside(&dir)?.map(|error| error.to_string()))
+}
+
 /// Why the last queued save failed to write, once (a window shows it).
 #[cfg(native)]
 pub fn save_failure() -> Option<String> {

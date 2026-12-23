@@ -2522,7 +2522,9 @@ impl Command {
 			Self::Layout(layout) => s.set_layout(layout),
 			Self::OpenConfig => open_config(app),
 			Self::ReloadConfig => {
-				s.reload_settings();
+				if !s.reload_settings() {
+					return;
+				}
 				super::keys::apply(app);
 				stencil_kit::toast(
 					&mut app.ui,

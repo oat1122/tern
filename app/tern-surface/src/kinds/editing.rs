@@ -416,12 +416,12 @@ impl Echo {
 		Self { text, cursor: byte_to_utf16(&self.text, at) + len16(typed) }
 	}
 
-	/// This after ⌫: the grapheme before the caret deleted (nothing at the
-	/// text's start).
+	/// This after ⌫: what it takes before the caret deleted
+	/// ([`segment::backspace`]; nothing at the text's start).
 	#[must_use]
 	pub fn backspace(&self) -> Self {
 		let at = utf16_to_byte(&self.text, self.cursor);
-		let from = segment::prev_grapheme(&self.text, at);
+		let from = segment::backspace(&self.text, at);
 		let mut text = self.text.clone();
 		text.replace_range(from..at, "");
 		Self { text, cursor: byte_to_utf16(&self.text, from) }

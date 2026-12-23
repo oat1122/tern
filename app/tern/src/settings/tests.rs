@@ -289,6 +289,31 @@ fn round_trips_defaults_missing_keys_and_clamps_the_font() {
 }
 
 #[test]
+fn a_settings_file_with_a_typo_is_kept_before_a_save_writes_over_it() {
+	let dir = tempfile::tempdir().expect("scratch directory");
+	let dir = dir.path();
+	let (file, bad) = (dir.join(FILE), dir.join("settings.json.bad"));
+	let save = |font_size| {
+		let settings = Settings { font_size, ..Settings::default() };
+		write(dir, settings.changes().expect("json")).expect("save");
+	};
+	std::fs::write(&file, " \n").expect("write");
+	save(15);
+	save(16);
+	assert!(!bad.exists(), "a blank or good file needs no copy");
+
+	let typo = "{\"font_size\": 18,, \"theme\": \"dark\"}";
+	std::fs::write(&file, typo).expect("write");
+	assert!(ui_state::set_aside(dir).expect("copy").is_some());
+	assert_eq!(std::fs::read_to_string(&file).expect("read"), typo, "the file stays to be fixed");
+	std::fs::remove_file(&bad).expect("remove");
+	save(17);
+	assert_eq!(std::fs::read_to_string(&bad).expect("read"), typo);
+	assert_eq!(Settings::load_from(dir).font_size, 17);
+	assert!(ui_state::set_aside(dir).expect("read").is_none());
+}
+
+#[test]
 fn frame_rate_is_optional_and_independent_of_vsync() {
 	assert_eq!(Settings::parse(br#"{"frame_rate":"60"}"#).frame_rate, FrameRate::Fps60);
 	let unknown = Settings::parse(br#"{"frame_rate":"75","font_size":16}"#);

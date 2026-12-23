@@ -346,7 +346,7 @@ impl Composer {
 				let from = if alt {
 					prev_word(text, at)
 				} else {
-					prev_grapheme(text, at)
+					segment::backspace(text, at)
 				};
 				self.remove(from, at);
 			},
@@ -758,6 +758,18 @@ mod tests {
 		assert_eq!(c.cursor, 6);
 		c.redo();
 		assert_eq!(c.cursor, 1);
+	}
+
+	#[test]
+	fn backspace_takes_one_thai_mark_at_a_time() {
+		let mut c = Composer::new(History::default());
+		c.set("แบบนี้", None);
+		c.key(&key("backspace"));
+		assert_eq!((c.text.as_str(), c.cursor), ("แบบนี", 5));
+		c.key(&key("backspace"));
+		assert_eq!((c.text.as_str(), c.cursor), ("แบบน", 4));
+		c.key(&key("left"));
+		assert_eq!(c.cursor, 3);
 	}
 
 	#[test]
