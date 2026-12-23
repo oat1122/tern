@@ -183,11 +183,15 @@ pub enum Primary {
 }
 
 /// A collapsed card's Enter: a permission's Allow once; a question, plan
-/// or sign-in expands; a team that stopped opens its room; anything else
-/// peeks.
+/// or sign-in expands, as does a task that takes an answer; a team that
+/// stopped otherwise opens its room; anything else peeks.
 pub fn primary(item: &Item) -> Primary {
 	if matches!(item.key, Key::Team(_, need) if need != Need::Approval) {
-		return Primary::Act(Act::Team);
+		return if item.reply {
+			Primary::Expand
+		} else {
+			Primary::Act(Act::Team)
+		};
 	}
 	let answerable = item.prompt.as_ref().is_some_and(|p| p.answerable());
 	match item.group {

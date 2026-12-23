@@ -515,14 +515,9 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
-/// The tasks behind `need` of the team of block `pane`, a line each: its
-/// number, who has it and what it is, or why it is stuck.
+/// What the team of block `pane` waits on the user with: the tasks of the plan
+/// a line each, or the first stuck task and all it says it needs.
 pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
-	let state = match need {
-		Need::Approval => TaskState::Proposed,
-		Need::Blocked => TaskState::Blocked,
-		Need::Paused | Need::Stalled => return Vec::new(),
-	};
 	let Some(team) = session
 		.team
 		.iter()
@@ -530,19 +525,25 @@ pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 	else {
 		return Vec::new();
 	};
-	let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
-	team
-		.tasks
-		.iter()
-		.filter(|task| task.state == state)
-		.map(|task| {
-			let what = match need {
-				Need::Blocked => first(&why(team, task.stuck, &task.note)),
-				_ => first(&task.text),
-			};
-			format!("{} · {} · {what}", task.id, part(team, task.owner))
-		})
-		.collect()
+	let line =
+		|task: &Task, what: &str| format!("{} · {} · {what}", task.id, part(team, task.owner));
+	match need {
+		Need::Approval => team
+			.tasks
+			.iter()
+			.filter(|task| task.state == TaskState::Proposed)
+			.map(|task| line(task, task.text.lines().next().unwrap_or_default()))
+			.collect(),
+		Need::Blocked => team.blocked().map_or_default(|task| {
+			let why = why(team, task.stuck, &task.note);
+			let mut lines = why.lines();
+			let first = line(task, lines.next().unwrap_or_default());
+			std::iter::once(first)
+				.chain(lines.map(str::to_owned))
+				.collect()
+		}),
+		Need::Paused | Need::Stalled => Vec::new(),
+	}
 }
 
 /// What the user should know of the team as a whole; `None` when its members
