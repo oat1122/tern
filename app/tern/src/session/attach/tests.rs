@@ -68,7 +68,7 @@ fn a_list_points_at_the_block_of_the_chat_it_stands_on() {
 	session.set_sign(5, signs[1]);
 	let swapped: Vec<_> = session.panes.iter().filter_map(Pane::sign).collect();
 	assert_eq!(swapped, [signs[1], signs[0]]);
-	session.panes.remove(0);
+	session.panes.retain(|pane| pane.id != 5);
 	session.pointed = Some((5, "claude:abc".into()));
 	assert_eq!(session.pointed(), None, "its chat is gone");
 }
