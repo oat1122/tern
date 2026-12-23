@@ -28,8 +28,8 @@ use std::borrow::Cow;
 use stencil_i18n::tr;
 use stencil_kit::{
 	Empty, EmptySkin, FieldAction, FieldHandle, Popover, PopoverAnchor, PopoverDismiss,
-	PopoverFocus, PopoverHandle, Select, SelectHandle, SelectOption, SubmitPolicy, TextArea,
-	TextAreaAction, TextAreaHandle, TextField, ToastLevel,
+	PopoverFocus, PopoverHandle, Select, SelectAction, SelectHandle, SelectOption, SubmitPolicy,
+	TextArea, TextAreaAction, TextAreaHandle, TextField, ToastLevel,
 };
 use stencil_math::Vec2;
 use stencil_platform::KeepAwake;
@@ -643,6 +643,11 @@ fn form(app: &mut Tern, root: NodeId) {
 			.collect();
 		let select = Select::<String>::default().label(label).options(options);
 		let handle = select.value(chosen.unwrap_or_default()).mount_in(ui, row);
+		// Not every agent can work at a time nobody is there.
+		ui.on_action::<SelectAction>(handle.root(), |doc, _| {
+			super::defer(doc, jobs::check);
+			false
+		});
 		members.push((role, handle));
 	}
 	let limits = jobs::Limits::mount(ui, root);

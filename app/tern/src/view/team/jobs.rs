@@ -11,7 +11,10 @@ use stencil_kit::{FieldAction, Segmented, SegmentedAction, Select};
 use tern_carly::schedule::{Days, When};
 
 use super::*;
-use crate::auto::job::{Came, Job, Round, UNITS};
+use crate::{
+	auto::job::{Came, Job, Round, UNITS},
+	team::alone::{self, Alone},
+};
 
 /// The units of Google Colab a round may be given.
 const BUDGETS: [f32; 5] = [0.0, 5.0, UNITS, 20.0, 50.0];
@@ -169,7 +172,18 @@ impl Limits {
 	}
 
 	/// What the rows say about a job in `dir`, or what is wrong with them.
-	fn read(&self, ui: &Document, dir: &Path, now: &Zoned) -> Result<Set, String> {
+	/// `members` do it.
+	fn read(
+		&self,
+		ui: &Document,
+		members: &[(Role, SelectHandle<String>)],
+		dir: &Path,
+		now: &Zoned,
+	) -> Result<Set, String> {
+		let mut commands = members.iter().filter_map(|(_, member)| member.value(ui));
+		if commands.any(|command| !command.is_empty() && !alone::fits(&command)) {
+			return Err(tr!("stage.team.has_to_ask").into_owned());
+		}
 		if !dir.ancestors().any(|dir| dir.join(".git").exists()) {
 			return Err(tr!("stage.team.no_git").into_owned());
 		}
@@ -241,7 +255,7 @@ pub(super) fn check(app: &mut Tern) {
 	let blank = form.goal.value(ui).trim().is_empty();
 	let set = limits
 		.later
-		.then(|| limits.read(ui, &app.session.start_dir(), &now()));
+		.then(|| limits.read(ui, &form.members, &app.session.start_dir(), &now()));
 	let wrong = matches!(set, Some(Err(_)));
 	let note = match set {
 		None => tr!("stage.team.how_it_starts").into_owned(),
@@ -265,7 +279,8 @@ pub(super) fn check(app: &mut Tern) {
 pub(super) fn keep(app: &mut Tern, goal: String, members: Vec<crew::Seat>) {
 	let dir = app.session.start_dir();
 	let form = app.desktop.team.form.as_ref();
-	let Some(Ok(set)) = form.map(|form| form.limits.read(&app.ui, &dir, &now())) else {
+	let set = form.map(|form| form.limits.read(&app.ui, &form.members, &dir, &now()));
+	let Some(Ok(set)) = set else {
 		return;
 	};
 	let Set { when, files, units } = set;
@@ -356,6 +371,10 @@ fn came(round: &Round) -> String {
 		Came::Started => tr!("stage.team.at_work").into_owned(),
 		Came::Done => tr!("stage.team.came_done", done = round.done),
 		Came::Partly => tr!("stage.team.came_partly", done = round.done, left = round.left),
+		Came::Unmerged if round.left == 0 => tr!("stage.team.came_unmerged", done = round.done),
+		Came::Unmerged => {
+			tr!("stage.team.came_unmerged_partly", done = round.done, left = round.left)
+		},
 		Came::Nothing => tr!("stage.team.came_nothing").into_owned(),
 		Came::Stopped => tr!("stage.team.came_stopped").into_owned(),
 		Came::NoGit => tr!("stage.team.came_no_git").into_owned(),
@@ -365,9 +384,11 @@ fn came(round: &Round) -> String {
 	}
 }
 
-/// What became of `round`, and when it was.
-fn result(round: &Round, now: &Zoned) -> String {
-	if round.came == Came::Started {
+/// What became of `round` of `job`, and when it was.
+fn result(job: &Job, round: &Round, now: &Zoned) -> String {
+	if round.came == Came::Started && job.waits {
+		tr!("stage.team.waits_its_turn").into_owned()
+	} else if round.came == Came::Started {
 		came(round)
 	} else {
 		format!("{}: {}", moment(round.at, now), came(round))
@@ -402,7 +423,7 @@ pub(super) fn rows(session: &Session) -> Vec<Row> {
 				let dir = job.dir.file_name().unwrap_or(job.dir.as_os_str());
 				tr!("stage.team.not_yet", dir = dir.to_string_lossy().into_owned())
 			},
-			|round| result(round, &now),
+			|round| result(job, round, &now),
 		),
 		next: if job.paused {
 			tr!("stage.team.paused_job").into_owned()
@@ -474,7 +495,7 @@ pub(super) fn draw(app: &mut Tern) {
 	let says = missed
 		.into_iter()
 		.chain(ran)
-		.map(|round| result(round, &now));
+		.map(|round| result(job, round, &now));
 	let says: Vec<String> = says.collect();
 	let done = |task: &&Task| task.state == TaskState::Done;
 	let tasks = team.map_or(&[][..], |team| &team.tasks[..]);
@@ -517,7 +538,15 @@ pub(super) fn draw(app: &mut Tern) {
 			tr!("stage.team.spent", units = most.as_str())
 		}
 	});
-	let unmerged = alone.is_some_and(|alone| alone.unmerged);
+	let mut notes: Vec<String> = alone.map_or_default(|alone| {
+		if live.is_some_and(Team::live) {
+			Vec::new()
+		} else {
+			unmerged(alone)
+		}
+	});
+	notes.extend(spent);
+	notes.extend(alone.and_then(plans));
 	let working = job.at_work().is_some();
 	let (id, paused, ending) = (job.id, job.paused, *ending);
 	let room = live.map(|team| team.id);
@@ -536,9 +565,6 @@ pub(super) fn draw(app: &mut Tern) {
 				}
 				if let Some(words) = words {
 					<p class="tn-team-words">{words}</p>
-				}
-				if unmerged {
-					<p class="tn-team-note">{tr!("stage.team.unmerged")}</p>
 				}
 				if !passed.is_empty() {
 					<h3 class="tn-team-sec">{tr!("stage.team.done")}</h3>
@@ -568,8 +594,8 @@ pub(super) fn draw(app: &mut Tern) {
 						</div>
 					}
 				}
-				if let Some(spent) = spent {
-					<p class="tn-team-note">{spent}</p>
+				for (i, note) in notes.into_iter().enumerate(), key = i {
+					<p class="tn-team-note">{note}</p>
 				}
 			</div>
 			<div class="tn-team-a">
@@ -591,12 +617,41 @@ pub(super) fn draw(app: &mut Tern) {
 	);
 }
 
+/// What the user has to see to after a round, beside its tasks: finished work
+/// that is not in the main branch and why, and machines that still run.
+fn unmerged(alone: &Alone) -> Vec<String> {
+	let mut notes = Vec::new();
+	if alone.unmerged {
+		notes.push(tr!("stage.team.unmerged").into_owned());
+		if alone.work.is_some() && alone.main().is_none() {
+			let branch = alone.branch.as_deref().unwrap_or("HEAD");
+			notes.push(tr!("stage.team.not_on_main", branch = branch));
+		}
+	}
+	if !alone.strays.is_empty() {
+		notes.push(tr!("stage.team.strays", files = alone::listed(&alone.strays).as_str()));
+	}
+	if !alone.others.is_empty() {
+		notes.push(tr!("stage.team.still_run", names = alone.others.join(", ").as_str()));
+	}
+	notes
+}
+
+/// How much of their plans the agents of a round had used at its end.
+fn plans(alone: &Alone) -> Option<String> {
+	let used = alone.plans.iter();
+	let used: Vec<String> = used
+		.map(|(agent, used)| format!("{} {used}%", Program::named(agent).label()))
+		.collect();
+	(!used.is_empty()).then(|| tr!("stage.team.plans_used", plans = used.join(", ").as_str()))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::{
 		settings::{ReduceMotion, Settings},
-		team::{Act, alone::Alone},
+		team::Act,
 	};
 
 	fn drawn(app: &mut Tern) {

@@ -1,7 +1,8 @@
 //! The jobs a team does by itself ([`crate::auto`]) over the window's blocks:
 //! starting a round at its time or when the user says so, reading what its
 //! tasks changed, passing the work of an agent whose plan is used up to
-//! another, and putting on record what became of the round.
+//! another, and putting on record what became of the round. Only one round at a
+//! time works in a repository; those of other jobs wait for it.
 //!
 //! Every window keeps watch over the same jobs; [`Jobs::change`] lets one of
 //! them start a round. That window has its team, and takes it up again like any
@@ -20,11 +21,11 @@ use tern_carly::schedule::When;
 use super::{
 	Alert, Pane, Session,
 	shell_events::{PLAN_VAR, SessionHandle},
-	team::tree_of,
+	team::acp,
 };
 use crate::{
 	auto::{
-		changes,
+		changes::{self, Start},
 		guard::{self, Stop},
 		handoff::{self, Next, Plans},
 		job::{Came, Job, Round},
@@ -33,7 +34,7 @@ use crate::{
 	plugins::{cx::agents::state, ops::agents::exited},
 	team::{
 		Phase, Role, Team,
-		alone::Alone,
+		alone::{self, Alone, Work},
 		crew::{MAKERS, Seat, THINKERS},
 		ledger,
 	},
@@ -49,7 +50,7 @@ const NAP: Duration = Duration::from_mins(1);
 const PATIENCE: SignedDuration = SignedDuration::from_mins(2);
 /// How long Tern's windows may take to open.
 const OPENING: Duration = Duration::from_mins(2);
-/// The longest a round rests for the agents' plans to start over.
+/// The longest a round goes on, rests included, and waits for another one.
 const LONGEST: SignedDuration = SignedDuration::from_hours(12);
 
 /// The window's part in the jobs.
@@ -61,9 +62,14 @@ pub(super) struct Rounds {
 	/// They could not be written: they are left alone until then.
 	failed:   Option<Timestamp>,
 	/// Jobs whose folder is looked at before their round starts.
-	starting: Vec<(u32, Answer<Option<Before>>)>,
+	starting: Vec<(u32, Answer<Option<Start>>)>,
 	/// Tasks whose changes are being read.
 	reading:  Vec<Reading>,
+	/// Teams whose work is through: their folders as a whole, over which plan
+	/// ([`Team::to_look_over`]).
+	over:     Vec<(u64, u32, Answer<Option<Over>>)>,
+	/// Teams that ended: whether the main branch has their work.
+	merges:   Vec<(u64, Answer<bool>)>,
 	/// Which agents used up their plans.
 	plans:    Plans,
 	/// Members that ask for something, by their block, and since when.
@@ -75,14 +81,8 @@ pub(super) struct Rounds {
 /// What a thread finds out, once it did.
 type Answer<T> = Arc<OnceLock<T>>;
 
-/// A job's folder before its round.
-#[derive(Clone)]
-struct Before {
-	/// Paths with changes nobody committed.
-	changed: Vec<String>,
-	/// All of it, as a git tree.
-	base:    String,
-}
+/// What changed in a folder altogether, and the finished tasks' part of it.
+type Over = (Vec<String>, Work);
 
 /// A task whose changes are being read.
 struct Reading {
@@ -90,7 +90,8 @@ struct Reading {
 	task:  u32,
 	/// How often it was handed in by then.
 	nth:   u32,
-	found: Answer<Vec<Stop>>,
+	/// What it may not do, and all that changed in the folder.
+	found: Answer<(Vec<Stop>, Vec<String>)>,
 }
 
 /// What is to happen with a member of a team by itself.
@@ -174,26 +175,30 @@ impl Rounds {
 	pub(super) fn relief(
 		&mut self,
 		agents: &[(String, String)],
-		team: &Team,
+		team: &mut Team,
 		at: usize,
 		pane: Option<&Pane>,
 		wake: &stencil_thread::Wake,
 	) -> Relief {
-		let Some(alone) = &team.alone else {
+		if team.alone.is_none() {
 			return Relief::None;
-		};
+		}
 		let now = stencil_time::clock::now();
-		let own = agent_of(team, at);
-		let said = pane.and_then(|pane| var(pane, PLAN_VAR));
-		let (used, resets) = handoff::read(&said.unwrap_or_default(), now);
-		self.plans.used(own, used, resets, now);
+		let own = &agent_of(team, at).to_owned();
+		if let Some(said) = pane.and_then(|pane| var(pane, PLAN_VAR)) {
+			let (used, resets) = handoff::read(&said, now);
+			team.uses(own, used);
+			let busy = |at| agent_of(team, at) == own && team.at_work(at);
+			let busy = (0..team.members.len()).any(busy);
+			self.plans.used(own, used, resets, busy, now);
+		}
 		let asks = |pane: &Pane| state(pane) == "waiting_input";
 		let ended = match pane {
 			Some(pane) => self.stuck(pane.id, asks(pane), wake),
 			None => true,
 		};
 		if ended {
-			self.plans.ran_out(own, None, now);
+			self.plans.fell(own, now);
 		}
 		let Some(rests) = self.plans.rests(own, now) else {
 			return Relief::None;
@@ -220,27 +225,34 @@ impl Rounds {
 				.position(|best| best == id)
 				.unwrap_or(best.len())
 		});
+		let takes_over = |id: String| {
+			let command = agents.iter().find(|(agent, _)| *agent == id);
+			let command = command.map_or_default(|(_, command)| command.clone());
+			let flag = team.alone.as_ref().map_or_default(|alone| alone.flag(&id));
+			Relief::Agent(id, command + &flag)
+		};
 		match self.plans.next(&ids, &apart, now) {
-			Next::Agent(id) => {
-				let command = agents.iter().find(|(agent, _)| *agent == id);
-				let command = command.map_or_default(|(_, command)| command.clone());
-				Relief::Agent(id, command + &alone.flag())
-			},
-			_ if ended => Relief::Gone,
+			Next::Agent(id) => takes_over(id),
+			// One that only rests can still do the work later.
+			_ if ended => self
+				.plans
+				.back(&ids, &apart, now)
+				.map_or(Relief::Gone, takes_over),
 			Next::Rest(until) => Relief::Rest(until.min(rests)),
 			Next::Nobody => Relief::Rest(rests),
 		}
 	}
 
 	/// Has what the tasks of `team` changed read away from the window's thread,
-	/// and tells the team what was found. Whether it changed.
+	/// and the whole folder once they are through, and tells the team what was
+	/// found. Whether it changed.
 	pub(super) fn read_changes(&mut self, team: &mut Team, wake: &stencil_thread::Wake) -> bool {
 		let mut changed = false;
 		self.reading.retain(|reading| {
-			let Some(stops) = reading.found.get().filter(|_| reading.team == team.id) else {
+			let Some((stops, paths)) = reading.found.get().filter(|_| reading.team == team.id) else {
 				return true;
 			};
-			let heard = team.looked_at(reading.task, reading.nth, stops.clone());
+			let heard = team.looked_at(reading.task, reading.nth, stops.clone(), paths);
 			changed |= heard;
 			!heard
 		});
@@ -255,14 +267,62 @@ impl Rounds {
 			let base = team.alone.as_ref().and_then(|alone| alone.base.clone());
 			let (dir, files) = (team.dir.clone(), task.files.clone());
 			let found = away(wake, move || {
-				let diff = base.and_then(|base| changes::since(&dir, &base, &files));
-				diff.map_or_else(|| vec![Stop::Unread], |diff| guard::read(&diff))
+				let read = || {
+					let base = base?;
+					let diff = changes::since(&dir, &base, &files)?;
+					Some((guard::read(&diff), changes::changed(&dir, &base)?))
+				};
+				read().unwrap_or_else(|| (vec![Stop::Unread], Vec::new()))
 			});
 			self
 				.reading
 				.push(Reading { team: team.id, task: id, nth, found });
 		}
+
+		self.over.retain(|(id, plan, found)| {
+			let Some(found) = found.get().filter(|_| *id == team.id) else {
+				return true;
+			};
+			team.looked_over(*plan, found.clone());
+			changed = true;
+			false
+		});
+		if let Some(plan) = team.to_look_over()
+			&& !self
+				.over
+				.iter()
+				.any(|(id, of, _)| (*id, *of) == (team.id, plan))
+		{
+			let base = team.alone.as_ref().and_then(|alone| alone.base.clone());
+			let (dir, tasks) = (team.dir.clone(), team.tasks.clone());
+			let found = away(wake, move || {
+				let changed = changes::changed(&dir, &base?)?;
+				let done = Team::finished(&tasks, &changed);
+				let work = changes::record(&dir, done.into_iter().cloned().collect())?;
+				Some((changed, work))
+			});
+			self.over.push((team.id, plan, found));
+		}
 		changed
+	}
+
+	/// Whether git shows the work of `team`, which ended, in the main branch;
+	/// `None`: it is being asked.
+	fn merged(&mut self, team: &Team, wake: &stencil_thread::Wake) -> Option<bool> {
+		let alone = team.alone.as_ref().filter(|alone| alone.unmerged);
+		let asked = alone.and_then(|alone| Some((alone.main()?, alone.work.clone()?)));
+		let Some(((branch, head), work)) = asked else {
+			return Some(false);
+		};
+		if let Some(at) = self.merges.iter().position(|(id, _)| *id == team.id) {
+			let is = *self.merges[at].1.get()?;
+			self.merges.swap_remove(at);
+			return Some(is);
+		}
+		let (dir, branch, head) = (team.dir.clone(), branch.to_owned(), head.to_owned());
+		let found = away(wake, move || changes::merged(&dir, &branch, &head, &work));
+		self.merges.push((team.id, found));
+		None
 	}
 }
 
@@ -297,11 +357,6 @@ fn var(pane: &Pane, name: &str) -> Option<String> {
 		.iter()
 		.find(|(var, _)| var == name)
 		.map(|(_, value)| value.clone())
-}
-
-/// Whether `command` runs a chat that can answer for the user.
-fn answers(command: &str) -> bool {
-	command.starts_with(&crate::agents::acp_command(""))
 }
 
 /// The time now, where the user is.
@@ -371,6 +426,8 @@ impl Session {
 	/// # Errors
 	/// When that cannot be written down.
 	pub fn start_job(&mut self, id: u32) -> Result<(), String> {
+		// A window that just opened has not read them yet.
+		self.rounds.jobs.look();
 		self.end_lost();
 		let now = stencil_time::clock::now();
 		let started = self.change_jobs(|jobs| {
@@ -431,8 +488,10 @@ impl Session {
 			self.rounds.looked = Some((clock, looked.map_or(clock, |(_, first)| first)));
 			changed |= self.rounds.jobs.look();
 			self.end_lost();
+			changed |= self.take_turns();
 		}
 		let now = now();
+		changed |= self.end_late(now.timestamp());
 		let failed = self.rounds.failed.is_some_and(|at| at > now.timestamp());
 		let comes = |job: &Job| job.next(&now).is_some_and(|at| at <= now.timestamp());
 		if !failed && self.jobs().iter().any(comes) {
@@ -456,9 +515,18 @@ impl Session {
 			changed = true;
 		}
 		changed |= self.begin_rounds();
-		changed |= self.end_rounds();
+		if self.end_rounds() {
+			changed = true;
+			self.take_turns();
+		}
 		let next = self.jobs().iter().filter_map(|job| job.next(&now)).min();
-		if let Some(next) = next.into_iter().chain(self.rounds.failed).max() {
+		let mut next = next.into_iter().chain(self.rounds.failed).max();
+		if self.works_alone() || self.jobs().iter().any(|job| job.waits) {
+			// Nobody else may wake the window all night.
+			let soon = now.timestamp() + SignedDuration::from_secs(LOOK.as_secs().cast_signed());
+			next = Some(next.map_or(soon, |next| next.min(soon)));
+		}
+		if let Some(next) = next {
 			let wake = self.waker();
 			self.rounds.wake_at(next, &wake);
 		}
@@ -471,11 +539,74 @@ impl Session {
 			return;
 		};
 		let dir = job.dir.clone();
-		let found = away(&self.waker(), move || {
-			let base = changes::snapshot(&dir)?;
-			Some(Before { changed: tree_of(&dir)?.changed, base })
-		});
+		let found = away(&self.waker(), move || changes::start(&dir));
 		self.rounds.starting.push((id, found));
+	}
+
+	/// Whether the round of job `id` may work in `repo` now: it has it to itself
+	/// from then on, or waits for its turn.
+	fn claim(&mut self, id: u32, repo: &Path) -> bool {
+		// One whose job is gone may be at work here all the same.
+		let at_work = |alone: &Alone| !alone.left && alone.repo == repo;
+		let here = self
+			.teams
+			.iter()
+			.any(|team| team.alone.as_ref().is_some_and(at_work));
+		let claimed = self.change_jobs(|jobs| {
+			let taken = here || jobs.iter().any(|job| job.id != id && job.works_in(repo));
+			let mut jobs = jobs.iter_mut();
+			let Some(job) = jobs.find(|job| job.id == id && job.at_work().is_some()) else {
+				return false;
+			};
+			(job.repo, job.waits) = (Some(repo.to_owned()), taken);
+			if let Some(round) = job.round().filter(|_| !taken) {
+				round.at = stencil_time::clock::now();
+			}
+			!taken
+		});
+		claimed.unwrap_or_default()
+	}
+
+	/// Starts the rounds that waited for another one in their repository, once
+	/// that is over; one that waited too long is skipped.
+	fn take_turns(&mut self) -> bool {
+		let now = stencil_time::clock::now();
+		let waiting = self.jobs().iter().filter(|job| job.waits);
+		let waiting: Vec<_> = waiting
+			.filter_map(|job| Some((job.id, job.repo.clone()?, job.at_work()?.at)))
+			.collect();
+		let any = !waiting.is_empty();
+		for (id, repo, since) in waiting {
+			if now.duration_since(since) > LONGEST {
+				let _ = self.change_jobs(|jobs| {
+					if let Some(job) = jobs.iter_mut().find(|job| job.id == id) {
+						job.waits = false;
+						job.ended(Came::Busy);
+					}
+				});
+			} else if self.claim(id, &repo) {
+				self.look_before(id);
+			}
+		}
+		any
+	}
+
+	/// Ends the rounds that go on for too long: an agent hangs, or no plan
+	/// starts over.
+	fn end_late(&mut self, now: Timestamp) -> bool {
+		let late = |team: &&mut Team| {
+			let alone = team.alone.as_ref().filter(|_| team.live());
+			alone.is_some_and(|a| a.began_before(LONGEST.as_secs(), now.as_second()))
+		};
+		let mut any = false;
+		for team in self.teams.iter_mut().filter(late) {
+			team.give_up();
+			any = true;
+		}
+		if any {
+			self.keep_team();
+		}
+		any
 	}
 
 	/// Starts the rounds whose folder was looked at.
@@ -492,6 +623,16 @@ impl Session {
 			let Some(job) = self.jobs().iter().find(|job| job.id == id).cloned() else {
 				continue;
 			};
+			if let Some(before) = &before
+				&& !job.works_in(&before.repo)
+			{
+				// What another round there still changed is not this one's: it
+				// looks again once it has the repository to itself.
+				if self.claim(id, &before.repo) {
+					self.look_before(id);
+				}
+				continue;
+			}
 			let team = match before {
 				Some(before) => self.begin_round(&job, before).map_err(|error| {
 					tracing::error!(error, "cannot start a round of a job");
@@ -520,15 +661,26 @@ impl Session {
 	/// Starts a round of `job` in its folder, which was so `before`; the number
 	/// of its team. The keyboard and the tab shown stay where they are. The
 	/// blocks its last round left go, unless the user is at them.
-	fn begin_round(&mut self, job: &Job, before: Before) -> Result<u64, &'static str> {
+	fn begin_round(&mut self, job: &Job, before: Start) -> Result<u64, &'static str> {
+		if !job.members.iter().all(|seat| alone::fits(&seat.command)) {
+			return Err("an agent of the job cannot be held to what the user approved");
+		}
 		let shown = self.visible();
+		let last = job.rounds.iter().find(|round| round.team.is_some());
+		let last = last.and_then(|round| self.round_team(job, round));
 		let ended = self.teams.iter().filter(|team| {
 			let its = team.alone.as_ref().is_some_and(|alone| alone.job == job.id);
 			its && !team.live()
 		});
 		let left: Vec<u64> = ended
+			.chain(&last)
 			.flat_map(|team| {
-				let members = team.members.iter().map(|member| member.pane);
+				let members = team.members.iter().filter_map(|member| {
+					let pane = self.pane(member.pane)?;
+					// Another chat may be in there by now.
+					let its = member.session.is_none() || acp(pane) == member.session;
+					its.then_some(pane.id)
+				});
 				members.chain(self.room(team.id))
 			})
 			.filter(|id| !shown.contains(id))
@@ -541,46 +693,67 @@ impl Session {
 		let mut alone = Alone::new(job.id, job.files.clone());
 		alone.before = before.changed;
 		alone.base = Some(before.base);
+		(alone.repo, alone.branch, alone.head) = (before.repo, before.branch, before.head);
+		alone.began = Some(stencil_time::clock::now().as_second());
 		alone.units.most = job.units;
 		let members = job.members.iter().map(|seat| {
-			let mut command = seat.command.clone();
-			if answers(&command) {
-				command.push_str(&alone.flag());
-			}
-			(seat.name.clone(), seat.role, command)
+			let flag = alone.flag(crate::view::agent_tiles::id_of(&seat.command));
+			(seat.name.clone(), seat.role, format!("{}{flag}", seat.command))
 		});
 		let members = members.collect();
 		self.start_alone(job.goal.clone(), job.dir.clone(), members, alone)
 	}
 
 	/// Puts on record what became of the rounds whose team ended, once their
-	/// lead has nothing more to do, and leaves their chats to the user.
+	/// lead has nothing more to do or took too long, and leaves their chats to
+	/// the user. A round whose job is gone leaves them as well.
 	fn end_rounds(&mut self) -> bool {
-		let ended = self.teams.iter().filter_map(|team| {
-			let job = team.alone.as_ref()?.job;
+		let now = stencil_time::clock::now().as_second();
+		let ended = self.teams.iter().filter(|team| {
+			let Some(alone) = team.alone.as_ref().filter(|alone| !alone.left) else {
+				return false;
+			};
 			let rests = self.pane(team.members[0].pane).is_none_or(|pane| {
 				let handed = pane.agent.prompt.is_some() || pane.agent.pending;
 				exited(pane) || pane.agent_ended() || !(handed || state(pane) == "working")
 			});
-			(!team.live() && rests && self.at_work(job, team.id)).then(|| (job, team.clone()))
+			!team.live() && (rests || alone.began_before(LONGEST.as_secs(), now))
 		});
-		let ended: Vec<(u32, Team)> = ended.collect();
-		for (job, team) in &ended {
-			self.end_round(*job, team);
-			let lead = team.members[0].pane;
-			let (done, left) = counts(team);
+		let ended: Vec<u64> = ended.map(|team| team.id).collect();
+		let wake = self.waker();
+		let mut any = false;
+		for id in ended {
+			let Some(team) = self.teams.iter_mut().find(|team| team.id == id) else {
+				continue;
+			};
+			let Some(merged) = self.rounds.merged(team, &wake) else {
+				continue;
+			};
+			team.merged(merged);
+			let Some(alone) = &mut team.alone else {
+				continue;
+			};
+			alone.left = true;
+			let (job, team) = (alone.job, team.clone());
+			self.keep_team();
+			if self.at_work(job, id) {
+				self.end_round(job, &team);
+			}
+			let (done, left) = counts(&team);
 			let goal = team.goal.lines().next().unwrap_or_default();
 			let said = stencil_i18n::tr!("stage.team.round_over", done = done, left = left);
-			self.record(lead, Alert::Finished, format!("{said} · {goal}"));
-			self.leave_chats(team);
+			self.record(team.members[0].pane, Alert::Finished, format!("{said} · {goal}"));
+			self.leave_chats(&team);
+			any = true;
 		}
-		!ended.is_empty()
+		any
 	}
 
 	fn end_round(&mut self, job: u32, team: &Team) {
 		let (done, left) = counts(team);
 		let came = match team.phase {
 			Phase::Stopped => Came::Stopped,
+			_ if team.alone.as_ref().is_some_and(|alone| alone.unmerged) => Came::Unmerged,
 			_ if left > 0 => Came::Partly,
 			_ if done == 0 => Came::Nothing,
 			_ => Came::Done,
@@ -594,10 +767,14 @@ impl Session {
 	}
 
 	/// The chats of `team`, whose round is over, answer for the user no more:
-	/// the lead's takes itself up again as one that asks. The others' blocks
-	/// close, unless the user is at them.
+	/// the lead's takes itself up again as one that asks. The others' blocks and
+	/// the team's room close, unless the user is at them: the job's summary has
+	/// all of it.
 	fn leave_chats(&mut self, team: &Team) {
 		let shown = self.visible();
+		if let Some(room) = self.room(team.id).filter(|room| !shown.contains(room)) {
+			self.close_pane(room);
+		}
 		for (at, member) in team.members.iter().enumerate() {
 			let Some(pane) = self.pane(member.pane).filter(|pane| !exited(pane)) else {
 				continue;
@@ -628,7 +805,7 @@ impl Session {
 		let now = stencil_time::clock::now();
 		let lost = self.jobs().iter().filter_map(|job| {
 			let round = job.at_work()?;
-			if self.rounds.starting.iter().any(|(id, _)| *id == job.id) {
+			if job.waits || self.rounds.starting.iter().any(|(id, _)| *id == job.id) {
 				return None;
 			}
 			let Some(id) = round.team else {
@@ -645,15 +822,21 @@ impl Session {
 				.and_then(|root| ledger::find(root, &job.dir, id));
 			match found {
 				Some((_, true)) => None,
-				found => Some((job.id, found.map(|(team, _)| team))),
+				found => Some((job.id, found.map(|_| (job.dir.clone(), id)))),
 			}
 		});
-		let lost: Vec<(u32, Option<Team>)> = lost.collect();
+		let lost: Vec<(u32, Option<(PathBuf, u64)>)> = lost.collect();
 		for (id, team) in lost {
-			if let Some(mut team) = team {
-				if team.live() {
-					team.give_up();
-				}
+			// Its summary is read from there.
+			let root = self.kept.root().zip(team);
+			let team = root.and_then(|(root, (dir, team))| {
+				ledger::settle(root, &dir, team, |team| {
+					if team.live() {
+						team.give_up();
+					}
+				})
+			});
+			if let Some(team) = team {
 				self.end_round(id, &team);
 				continue;
 			}
@@ -665,20 +848,22 @@ impl Session {
 		}
 	}
 
-	/// The installed agents whose chats can answer for the user, each with its
-	/// command.
+	/// The installed agents that can work with nobody there ([`alone::fits`]),
+	/// each with its command.
 	pub(super) fn stand_ins(&self) -> Vec<(String, String)> {
 		let agents = self.agents.list().iter().filter(|agent| agent.available);
 		agents
 			.map(|agent| (agent.id.clone(), crate::agents::acp_command(&agent.id)))
+			.filter(|(_, command)| alone::fits(command))
 			.collect()
 	}
 
 	/// Has the window look at `team` again at `until`, when its members `held`
-	/// may work again. A round in which nobody else works ends if that is too
-	/// long to rest.
+	/// may work again. A round in which nobody else works ends if that is later
+	/// than it may go on.
 	pub(super) fn rest_until(&mut self, team: &mut Team, until: Timestamp, held: &[usize]) {
-		let long = until.duration_since(stencil_time::clock::now()) > LONGEST;
+		let alone = team.alone.as_ref();
+		let long = alone.is_some_and(|a| a.began_before(LONGEST.as_secs(), until.as_second()));
 		if long && !(0..team.members.len()).any(|at| !held.contains(&at) && team.at_work(at)) {
 			team.give_up();
 			return;

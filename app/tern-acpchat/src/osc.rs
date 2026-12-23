@@ -225,7 +225,8 @@ pub fn session(agent: &str, session: &str) -> Vec<u8> {
 /// is `None`, relative or holds control characters), authenticated with
 /// `token`. Returns `None` if the sequence cannot fit within the protocol
 /// limit or contains control characters. A chat that answers for the user
-/// (`alone`, the paths it may change) still does once it is back.
+/// (`alone`, the paths it may change) still does once it is back, and its agent
+/// still asks.
 pub fn resume(
 	exe: Option<&str>,
 	agent: &str,
@@ -258,8 +259,11 @@ pub fn resume(
 		if flag.chars().any(char::is_control) {
 			return None;
 		}
-		body.push(',');
-		body.push_str(&STANDARD.encode(flag));
+		let mode = crate::asking_mode(agent).map(|mode| format!("--mode={mode}"));
+		for flag in std::iter::once(flag).chain(mode) {
+			body.push(',');
+			body.push_str(&STANDARD.encode(flag));
+		}
 	}
 	if let Some(dir) = cwd.to_str()
 		&& cwd.is_absolute()
@@ -392,7 +396,8 @@ mod tests {
 		};
 		assert_eq!(argv(None), "tern acp --resume claude:a1");
 		let files = [String::from("src"), String::from("docs/a b")];
-		assert_eq!(argv(Some(&files)), "tern acp --resume claude:a1 --alone=src,docs/a b");
+		let back = "tern acp --resume claude:a1 --alone=src,docs/a b --mode=default";
+		assert_eq!(argv(Some(&files)), back);
 	}
 
 	#[test]

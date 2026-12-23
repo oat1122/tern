@@ -11,8 +11,15 @@
 //!   and the others go on.
 //! - A team that only talks goes on once; if still no task gets done, or it
 //!   falls silent, it leaves what is open to the user and sums up the rest.
+//! - One whose members don't come back waits for them, but not for long; one
+//!   that cannot be written down ends.
+//!
+//! What is finished goes into the project's main branch only if the folder was
+//! on it and nothing changed that is not a finished task's alone
+//! ([`Team::looked_over`]). Git says afterwards whether it did
+//! ([`Alone::unmerged`]), not the lead.
 
-use std::{borrow::Cow, fmt::Write as _};
+use std::{borrow::Cow, fmt::Write as _, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
@@ -29,37 +36,72 @@ const FETCH: i64 = 600;
 /// A machine first seen started at most so many seconds ago.
 const UNSEEN: i64 = 60;
 
-/// What the lead does with the work before it sums it up.
-const MERGE: &str = "\nThe user wants the finished work in the project's main branch when they \
-                     are back. In a git repository, first commit what the passed tasks changed, \
-                     and only that, on a branch of its own, then merge that into the main branch \
-                     with `--no-ff`. Never push. Leave out every file of a task that is left for \
-                     the user, files no task names, and files that were changed before the team \
-                     began. If that cannot be told apart, or the merge conflicts, stop there: \
-                     leave the work where it is and say so. At the very end tell the user with \
-                     `tern team send \"User\" \"…\"` what came of it all: they read that first.\n";
+/// How long it waits for members that are away, in seconds.
+const AWAY: i64 = 600;
+/// How long a command that checks a task may run, in seconds.
+const CHECK: u64 = 3600;
+/// How many files the lead is told by their names.
+const LISTED: usize = 200;
+/// What a project's main branch is called.
+const MAIN: [&str; 2] = ["main", "master"];
 
 /// What a team may do while nobody is there.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Alone {
 	/// The number of the job it is a round of ([`crate::auto::job::Job::id`]).
-	pub job:      u32,
+	pub job:           u32,
 	/// What it may change, as paths in its folder; empty: all of it.
-	pub files:    Vec<String>,
+	pub files:         Vec<String>,
 	/// Paths that had changes nobody committed before it began.
-	pub before:   Vec<String>,
+	pub before:        Vec<String>,
 	/// The folder as it was then, as a git tree; what tasks change is read
 	/// against it ([`Team::unseen`]). `None`: nobody reads it.
 	#[serde(default)]
-	pub base:     Option<String>,
-	/// It ended before its lead could merge what was done.
+	pub base:          Option<String>,
+	/// The repository it works in, which it has to itself.
 	#[serde(default)]
-	pub unmerged: bool,
+	pub repo:          PathBuf,
+	/// The branch the folder was on, if any.
+	#[serde(default)]
+	pub branch:        Option<String>,
+	/// The commit it was at.
+	#[serde(default)]
+	pub head:          Option<String>,
+	/// When it began, in Unix seconds.
+	#[serde(default)]
+	pub began:         Option<i64>,
+	/// Files that changed meanwhile and are not a finished task's alone.
+	#[serde(default)]
+	pub strays:        Vec<String>,
+	/// What the finished tasks changed, as it was once all were through.
+	#[serde(default)]
+	pub work:          Option<Work>,
+	/// What is done is not in the main branch, as far as git showed yet.
+	#[serde(default)]
+	pub unmerged:      bool,
+	/// The round is on record and its chats ask the user again.
+	#[serde(default)]
+	pub left:          bool,
+	/// How much of its plan each agent said it had used last, in percent.
+	#[serde(default)]
+	pub plans:         Vec<(String, u8)>,
 	/// Its Google Colab units.
 	#[serde(default)]
-	pub units:    Units,
+	pub units:         Units,
+	/// Google Colab machines that ran before; `None`: nobody looked yet.
+	#[serde(default)]
+	known:             Option<Vec<String>>,
+	/// Those that run since without a name that says whose they are.
+	#[serde(default)]
+	pub others:        Vec<String>,
+	/// Over which plan ([`Team::to_look_over`]) the whole folder was looked at.
+	#[serde(default)]
+	looked:            Option<u32>,
+	/// Why it paused by itself, but for too many messages, and when.
+	#[serde(default)]
+	pub(super) paused: Option<(Said, i64)>,
 	/// How often it went on past the most messages since a task was done.
-	extra:        u8,
+	extra:             u8,
 }
 
 /// The Google Colab compute units of a round.
@@ -78,6 +120,15 @@ pub struct Units {
 	/// Since when the agents know that they are used up.
 	#[serde(default)]
 	over:      Option<i64>,
+}
+
+/// Files as they were at one time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+	/// The files.
+	pub paths: Vec<String>,
+	/// A git tree that has them.
+	pub tree:  String,
 }
 
 /// How far a task that cannot go on was talked over.
@@ -137,22 +188,36 @@ impl Alone {
 		Self { job, files, ..Self::default() }
 	}
 
-	/// What has `tern acp` answer for the user ([`tern_acpchat::Alone`]), to
-	/// put behind its command.
-	pub fn flag(&self) -> String {
+	/// What has `tern acp` answer for the user ([`tern_acpchat::Alone`]) and
+	/// `agent` ask before it does anything, to put behind its command. Those
+	/// without such a mode do not work in a team by itself.
+	pub fn flag(&self, agent: &str) -> String {
 		let files = if self.files.is_empty() {
 			String::from(".")
 		} else {
 			self.files.join(",")
 		};
-		format!(" --alone={}", crate::browse::quote(&files))
+		let mode = asking_mode(agent).map_or_default(|mode| format!(" --mode={mode}"));
+		format!(" --alone={}{mode}", crate::browse::quote(&files))
 	}
 
 	/// Whether a task may change `path`.
 	fn holds(&self, path: &str) -> bool {
-		let up = path.split(['/', '\\']).any(|part| part == "..");
-		!up && !std::path::Path::new(path).has_root()
+		!up(path)
+			&& !std::path::Path::new(path).has_root()
 			&& (self.files.is_empty() || self.files.iter().any(|file| inside(path, file)))
+	}
+
+	/// The project's main branch and the commit it was at, if the folder was on
+	/// it: what is finished may go in there.
+	pub fn main(&self) -> Option<(&str, &str)> {
+		let branch = self.branch.as_deref().filter(|name| MAIN.contains(name))?;
+		Some((branch, self.head.as_deref()?))
+	}
+
+	/// Whether it began more than `most` seconds before `now`.
+	pub fn began_before(&self, most: i64, now: i64) -> bool {
+		self.began.is_some_and(|began| now - began > most)
 	}
 }
 
@@ -178,6 +243,30 @@ impl Team {
 				return false;
 			}
 			let alone = self.alone.as_mut().expect("a team by itself");
+			match alone.paused {
+				// Work that is not on record is not to go on.
+				Some((Said::Unsaved, _)) => {
+					self.give_up();
+					return true;
+				},
+				Some((Said::Away, since)) => {
+					let back = |m: &super::Member| m.settled || m.gone;
+					if self.members.iter().all(back) {
+						self.set_paused(false);
+						return true;
+					}
+					if super::now() - since <= AWAY {
+						return false;
+					}
+					if self.members[self.with_role(Role::Lead)].settled {
+						self.wind_up();
+					} else {
+						self.give_up();
+					}
+					return true;
+				},
+				_ => {},
+			}
 			if alone.extra < EXTRA {
 				alone.extra += 1;
 				self.set_paused(false);
@@ -376,37 +465,54 @@ impl Team {
 			.collect()
 	}
 
+	/// What a team by itself knows of the paths `changed` in its folder: those
+	/// that no task names, and that were not changed before.
+	fn strays(&self, changed: &[String]) -> Vec<String> {
+		let before = self.alone.as_ref().map_or(&[][..], |alone| &alone.before);
+		let stray = |path: &&String| {
+			!before.contains(path) && !self.tasks.iter().any(|task| names(task, path))
+		};
+		changed.iter().filter(stray).cloned().collect()
+	}
+
 	/// The diff of task `id`, as its builder handed it in for the `nth` time,
 	/// has `stops` that nobody approved: the builder takes them back, and one
-	/// that comes with some again is put aside. False while the user has the
-	/// team paused.
-	pub fn looked_at(&mut self, id: u32, nth: u32, stops: Vec<Stop>) -> bool {
+	/// that comes with some again is put aside. It hears once as well of what
+	/// `changed` in the folder that no task names; if that stays, nothing is
+	/// merged. False while the user has the team paused.
+	pub fn looked_at(&mut self, id: u32, nth: u32, stops: Vec<Stop>, changed: &[String]) -> bool {
 		if self.phase == Phase::Paused {
 			return false;
 		}
 		let Ok(at) = self.position(id) else {
 			return true;
 		};
+		let strays = self.strays(changed);
 		let task = &mut self.tasks[at];
 		let handed_in = matches!(task.state, TaskState::Review | TaskState::Done);
 		if self.phase != Phase::Running || !handed_in || task.handed != nth {
 			return true;
 		}
 		task.looked = nth;
-		if stops.is_empty() {
+		let gone = self.members[task.owner].gone;
+		if stops.is_empty() && (strays.is_empty() || task.sent_back || gone) {
 			self.close();
 			return true;
 		}
 		let again = std::mem::replace(&mut task.sent_back, true);
-		if again || stops.contains(&Stop::Unread) || self.members[task.owner].gone {
+		if !stops.is_empty() && (again || stops.contains(&Stop::Unread) || gone) {
 			self.put_aside(at, Aside::Changed(stops));
 			return true;
 		}
-		let list: Vec<String> = stops.iter().map(Stop::text).collect();
+		let mut list: Vec<String> = stops.iter().map(Stop::text).collect();
+		if !strays.is_empty() {
+			list.push(format!("no task names {}, but it changed", listed(&strays)));
+		}
 		let text = format!(
 			"Task {id} changed what the user did not approve, and nobody is there to ask:\n- \
-			 {}\n\nTake that back and keep the rest. If the task makes no sense without it, take all \
-			 of it back and run `tern team block {id} \"what it needs\"`.",
+			 {}\n\nTake back what of it is yours and keep the rest; leave what somebody else \
+			 changed. If the task makes no sense without it, take all of it back and run `tern team \
+			 block {id} \"what it needs\"`.",
 			list.join("\n- ")
 		);
 		task.resume = Some(text.clone());
@@ -415,6 +521,83 @@ impl Team {
 		self.moved(at, TaskState::Todo, list.join("; "));
 		self.assign();
 		true
+	}
+
+	/// Every task of a team by itself is through, and the whole folder is to be
+	/// looked at before its lead hears what to do with the work
+	/// ([`Self::looked_over`]): what stands for the plan as it is now.
+	pub fn to_look_over(&self) -> Option<u32> {
+		let alone = self.alone.as_ref()?;
+		let plan: u32 = self.tasks.iter().map(|task| task.handed + 1).sum();
+		let open = self.phase == Phase::Running && !self.closing && self.all_done();
+		(open && alone.base.is_some() && alone.looked != Some(plan)).then_some(plan)
+	}
+
+	/// Which of the paths `changed` in the folder finished tasks name.
+	pub fn finished<'a>(tasks: &[Task], changed: &'a [String]) -> Vec<&'a String> {
+		let done = |path: &&String| {
+			let mut done = tasks.iter().filter(|task| task.state == TaskState::Done);
+			done.any(|task| names(task, path))
+		};
+		changed.iter().filter(done).collect()
+	}
+
+	/// The whole folder was looked at over `plan`: these paths `changed`, and
+	/// the finished tasks' are on record as `work`. `None`: git could not tell.
+	/// The lead hears what to do with it.
+	pub fn looked_over(&mut self, plan: u32, found: Option<(Vec<String>, Work)>) {
+		if self.to_look_over() != Some(plan) {
+			return;
+		}
+		let (changed, work) = found.unzip();
+		let mut strays = self.strays(&changed.unwrap_or_default());
+		let Some(alone) = &mut self.alone else {
+			return;
+		};
+		// Somebody else changed it as well: nobody can tell what is whose.
+		let shared = |path: &&String| {
+			let mut left = self.tasks.iter();
+			alone.before.contains(path)
+				|| left.any(|t| t.aside.is_some() && t.started.is_some() && names(t, path))
+		};
+		let paths = work.iter().flat_map(|work| &work.paths);
+		strays.extend(paths.filter(shared).cloned());
+		(alone.looked, alone.strays, alone.work) = (Some(plan), strays, work);
+		self.close();
+	}
+
+	/// Git shows whether the finished work `is` in the main branch.
+	pub fn merged(&mut self, is: bool) {
+		if let Some(alone) = &mut self.alone {
+			alone.unmerged &= !is;
+		}
+	}
+
+	/// The lead hears what to do with the work, or never does: until git shows
+	/// it in the main branch, it is not there.
+	pub(super) fn not_merged_yet(&mut self) {
+		let done = self.tasks.iter().any(|t| t.state == TaskState::Done);
+		if let Some(alone) = &mut self.alone {
+			alone.unmerged = done && alone.work.as_ref().is_none_or(|w| !w.paths.is_empty());
+		}
+	}
+
+	/// Agent `agent` says that it used so many `percent` of its plan.
+	pub fn uses(&mut self, agent: &str, percent: f32) {
+		let Some(alone) = &mut self.alone else {
+			return;
+		};
+		let percent = percent.round().clamp(0.0, 100.0) as u8;
+		match alone.plans.iter_mut().find(|(of, _)| of == agent) {
+			Some((_, used)) => *used = percent,
+			None => alone.plans.push((agent.to_owned(), percent)),
+		}
+	}
+
+	/// How long a command that checks a task may run, in seconds; `None`: as
+	/// long as it takes, as the user is there to stop it.
+	pub(super) fn check_ends(&self) -> Option<u64> {
+		self.alone.as_ref().map(|_| CHECK)
 	}
 
 	/// Whether its Google Colab units are to be counted: a machine of it may
@@ -426,22 +609,33 @@ impl Team {
 
 	/// Counts the units of a team by itself at `now`, in Unix seconds, while the
 	/// Google Colab machines called `names` run: an account with `all` machines
-	/// uses `rate` units an hour. Its agents hear once theirs are used up. The
-	/// names of the machines to be shut down, which is some time after that.
+	/// uses `rate` units an hour. Every machine that did not run before counts,
+	/// but for those another team named. Its agents hear once theirs are used
+	/// up. The names of the machines to be shut down, which is some time after
+	/// that: only those named as the team's, as the user may have started
+	/// others.
 	pub fn spends(&mut self, names: &[&str], all: usize, rate: f32, now: i64) -> Vec<String> {
 		let start = machines(self.id);
-		let its = names.iter().filter(|name| name.starts_with(&start));
-		let its: Vec<String> = its.map(|&name| name.to_owned()).collect();
-		let Some(Alone { units, .. }) = &mut self.alone else {
+		let named = |its: bool| {
+			let names = names.iter().filter(move |name| of_a_team(name) == its);
+			names.map(|&name| name.to_owned())
+		};
+		let its: Vec<String> = named(true)
+			.filter(|name| name.starts_with(&start))
+			.collect();
+		let Some(alone) = &mut self.alone else {
 			return Vec::new();
 		};
-		if its.is_empty() {
+		let known = alone.known.get_or_insert_with(|| named(false).collect());
+		alone.others = named(false).filter(|name| !known.contains(name)).collect();
+		let (units, others) = (&mut alone.units, alone.others.clone());
+		if its.is_empty() && others.is_empty() {
 			units.counted = None;
 			return its;
 		}
 		let since = units.counted.replace(now).unwrap_or(now - UNSEEN);
 		units.spent += rate * (now - since).max(0) as f32 / 3600.0;
-		units.mixed |= all > its.len();
+		units.mixed |= all > its.len() + others.len();
 		if units.spent < units.most {
 			return Vec::new();
 		}
@@ -466,20 +660,32 @@ impl Team {
 			);
 			self.members[whose].queue.push_back(text.into());
 		}
+		if !others.is_empty() {
+			let text = format!(
+				"The Google Colab units the user approved are used up, and these machines still run: \
+				 {}. If one of the team started them, fetch what is on them and shut them down with \
+				 `colab stop --session=NAME`; Tern does not. Leave any other alone, it is the user's. \
+				 Start no more.",
+				others.join(", ")
+			);
+			let lead = self.with_role(Role::Lead);
+			self.members[lead].queue.push_back(text.into());
+		}
 		self.tell(None, None, Said::Spent, String::new());
 		Vec::new()
 	}
 
-	/// What a builder of a team by itself hears about Google Colab.
-	pub(super) fn brief_units(alone: &Alone) -> String {
+	/// What a member of a team by itself hears about Google Colab, whose
+	/// machines' names are to begin with `start`.
+	pub(super) fn brief_units(alone: &Alone, start: &str) -> String {
 		let units = &alone.units;
 		if units.most <= 0.0 || units.over.is_some() {
 			return String::from(" Start no Google Colab machine.");
 		}
 		format!(
-			" The team may spend {} compute units on Google Colab altogether. Fetch results as they \
-			 come and shut a machine down as soon as you are through with it; once the units are \
-			 used up Tern does.",
+			" The team may spend {} compute units on Google Colab altogether. Begin the name of \
+			 every machine you start with `{start}`. Fetch results as they come and shut a machine \
+			 down as soon as you are through with it; once the units are used up Tern does.",
 			units.most
 		)
 	}
@@ -513,12 +719,14 @@ impl Team {
 
 	/// What takes `chat` up again in this team.
 	pub(super) fn again(&self, chat: &str) -> String {
-		let flag = self.alone.as_ref().map_or_default(Alone::flag);
+		let agent = chat.split_once(':').map_or(chat, |(agent, _)| agent);
+		let alone = self.alone.as_ref();
+		let flag = alone.map_or_default(|alone| alone.flag(agent));
 		format!("tern acp --resume {chat}{flag}")
 	}
 
-	/// No agent has any of its plan left for so long that the round ends here,
-	/// without a word from the lead.
+	/// The round ends here, without a word from the lead: no agent has any of
+	/// its plan left for too long, or it took too long altogether.
 	pub fn give_up(&mut self) {
 		self.leave_open();
 		self.end_unmerged();
@@ -526,10 +734,7 @@ impl Team {
 
 	/// Ends the team as it is, without its lead.
 	fn end_unmerged(&mut self) {
-		let done = self.tasks.iter().any(|t| t.state == TaskState::Done);
-		if let Some(alone) = &mut self.alone {
-			alone.unmerged = done;
-		}
+		self.not_merged_yet();
 		self.phase = Phase::Finished;
 	}
 
@@ -580,12 +785,71 @@ impl Team {
 		}
 	}
 
-	/// What the lead of a team by itself does with the finished work.
-	pub(super) fn brief_merge(alone: &Alone) -> String {
-		let mut out = String::from(MERGE);
-		if !alone.before.is_empty() {
-			let _ = writeln!(out, "These were changed before: {}.", alone.before.join(", "));
+	/// What the lead of a team by itself does with the finished work before it
+	/// sums it up.
+	pub(super) fn brief_merge(&self, alone: &Alone) -> String {
+		let mut out = String::from("\nThe user is not there. ");
+		let paths = alone.work.as_ref().map(|work| {
+			let own = work
+				.paths
+				.iter()
+				.filter(|path| !alone.strays.contains(path));
+			own.cloned().collect::<Vec<_>>()
+		});
+		let main = alone.main().filter(|_| alone.strays.is_empty());
+		match paths {
+			None => out.push_str(
+				"Git could not tell what changed, so commit and merge nothing: the work stays where \
+				 it is. Say so.",
+			),
+			Some(paths) if paths.is_empty() => {
+				out.push_str("There is nothing to commit or merge. Say so.");
+			},
+			Some(paths) => {
+				let files = if paths.len() > LISTED {
+					let done = self.tasks.iter().filter(|t| t.state == TaskState::Done);
+					let files: Vec<_> = done.flat_map(|task| task.files.clone()).collect();
+					format!("every changed file in {}", files.join(", "))
+				} else {
+					paths.join(", ")
+				};
+				let _ = write!(
+					out,
+					"First commit the finished work on a new branch of its own, exactly these files as \
+					 they are now and no other: {files}. Then "
+				);
+				let back = match &alone.branch {
+					Some(branch) => format!("go back to `{branch}`"),
+					None => String::from("go back to the commit the folder was at"),
+				};
+				out.push_str(&back);
+				if let Some((main, _)) = main {
+					let _ = write!(
+						out,
+						" and merge that branch into `{main}` with `--no-ff`: the user wants it there. \
+						 If git refuses or it conflicts, undo the merge and leave the work on its \
+						 branch."
+					);
+				} else {
+					out.push_str(". Do NOT merge it into any branch: ");
+					let _ = match alone.main() {
+						None => write!(out, "the folder was not on the project's main branch."),
+						Some(_) => write!(
+							out,
+							"{} changed as well, which is not a finished task's alone. Leave that where \
+							 it is.",
+							listed(&alone.strays)
+						),
+					};
+					out.push_str(" Say which branch the work is on and why.");
+				}
+				out.push_str(" Stash, reset and delete nothing.");
+			},
 		}
+		out.push_str(
+			" Never push. At the very end tell the user with `tern team send \"User\" \"…\"` what \
+			 came of it all: they read that first.\n",
+		);
 		out
 	}
 
@@ -596,16 +860,67 @@ impl Team {
 		} else {
 			alone.files.join(", ")
 		};
+		let units = Self::brief_units(alone, &format!("{}lead-", machines(self.id)));
 		format!(
 			"\n\nNobody is there while you work: the user reads in the morning what became of it. \
 			 They approved beforehand that you change {files}, so the tasks inside that start as \
 			 soon as you run `tern team ready`, and any other is left for them. Don't ask them \
 			 anything. Decide what is open yourself, take what is easier to take back, and say in \
 			 the task what you decided and why. Change no libraries, database schema or project \
-			 settings, delete no files in bulk, weaken no tests, and push or publish nothing. Once \
-			 every task is through you are told to merge the work."
+			 settings, delete no files in bulk, weaken no tests, and push or publish nothing. A file \
+			 no task names must not change: name them all. Once every task is through you are told \
+			 what to do with the work; commit and merge nothing before.{units}"
 		)
 	}
+}
+
+/// Whether the agent `command` runs can work with nobody there: in a chat of
+/// Tern's own, which answers for the user, and in a mode in which it asks.
+#[cfg(desktop)]
+pub fn fits(command: &str) -> bool {
+	let agent = crate::view::agent_tiles::id_of(command);
+	command.starts_with(&crate::agents::acp_command("")) && asking_mode(agent).is_some()
+}
+
+/// The mode in which `agent` asks before it does anything, if Tern knows one.
+#[cfg_attr(not(desktop), expect(clippy::missing_const_for_fn, reason = "as where chats run"))]
+fn asking_mode(agent: &str) -> Option<&'static str> {
+	#[cfg(desktop)]
+	let mode = tern_acpchat::asking_mode(agent);
+	#[cfg(not(desktop))]
+	let mode = {
+		let _ = agent;
+		None
+	};
+	mode
+}
+
+/// Whether `path` leaves the folder it is in.
+fn up(path: &str) -> bool {
+	path.split(['/', '\\']).any(|part| part == "..")
+}
+
+/// Whether `task` may change `path`; one without files got leave to change
+/// anything in the folder.
+fn names(task: &Task, path: &str) -> bool {
+	!up(path) && (task.files.is_empty() || task.files.iter().any(|file| inside(path, file)))
+}
+
+/// Whether a team of agents gave a Google Colab machine its `name`
+/// ([`machines`]).
+fn of_a_team(name: &str) -> bool {
+	let id = name.strip_prefix('t').and_then(|name| name.split_once('-'));
+	id.is_some_and(|(id, _)| id.len() == 5 && id.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// `paths` in a sentence, the first of many.
+pub fn listed(paths: &[String]) -> String {
+	const FIRST: usize = 8;
+	let mut out = paths[..paths.len().min(FIRST)].join(", ");
+	if paths.len() > FIRST {
+		let _ = write!(out, " (+{})", paths.len() - FIRST);
+	}
+	out
 }
 
 /// Whether `path` is `file` or in it.

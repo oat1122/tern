@@ -10,7 +10,7 @@
 //!
 //! `store` keeps the jobs on disk for every window.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,13 @@ pub struct Job {
 	/// It starts no rounds for now.
 	#[serde(default)]
 	pub paused:  bool,
+	/// The repository its round at work is in ([`super::changes::Start::repo`]),
+	/// where no other job's may work meanwhile.
+	#[serde(default)]
+	pub repo:    Option<PathBuf>,
+	/// Its round waits until that of another job in the repository is over.
+	#[serde(default)]
+	pub waits:   bool,
 	/// Up to when its times were seen to: its making, or its last round.
 	seen:        Timestamp,
 	/// Its rounds, the newest first.
@@ -80,6 +87,8 @@ pub enum Came {
 	Done,
 	/// Some tasks were put aside.
 	Partly,
+	/// Some were done, perhaps all, but not merged into the main branch.
+	Unmerged,
 	/// Its lead planned nothing.
 	Nothing,
 	/// The user ended it.
@@ -113,6 +122,8 @@ impl Job {
 			when,
 			units: UNITS,
 			paused: false,
+			repo: None,
+			waits: false,
 			seen: now,
 			rounds: Vec::new(),
 		}
@@ -177,6 +188,11 @@ impl Job {
 		self.rounds.iter_mut().find(|r| r.came == Came::Started)
 	}
 
+	/// Whether its round at work is in `repo`, and past waiting.
+	pub fn works_in(&self, repo: &Path) -> bool {
+		self.at_work().is_some() && !self.waits && self.repo.as_deref() == Some(repo)
+	}
+
 	/// The round at work ended.
 	pub fn ended(&mut self, came: Came) {
 		if let Some(round) = self.round() {
@@ -185,6 +201,9 @@ impl Job {
 	}
 
 	fn note(&mut self, at: Timestamp, came: Came) {
+		if came == Came::Started {
+			(self.repo, self.waits) = (None, false);
+		}
 		let round = Round { at, came, team: None, done: 0, left: 0 };
 		self.rounds.insert(0, round);
 		self.rounds.truncate(KEPT);

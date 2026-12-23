@@ -898,7 +898,10 @@ impl Team {
 					return Ok(String::new());
 				}
 				let log = self.out.join(format!("{}-{slot}.log", task.id));
-				Ok(log.to_string_lossy().into_owned())
+				let log = log.to_string_lossy();
+				Ok(self
+					.check_ends()
+					.map_or_else(|| log.to_string(), |ends| format!("{log}\n{ends}")))
 			},
 			Act::Checked { task, cmd, code, tail, log } => {
 				let at = self.position(task)?;
@@ -1221,6 +1224,9 @@ impl Team {
 			return;
 		}
 		self.halted = false;
+		if let Some(alone) = &mut self.alone {
+			alone.paused = None;
+		}
 		if paused {
 			self.phase = Phase::Paused;
 		} else if self.phase == Phase::Paused {
@@ -1246,6 +1252,7 @@ impl Team {
 	/// The user ends the team: nothing more is handed over.
 	pub fn stop(&mut self) {
 		if self.live() {
+			self.not_merged_yet();
 			self.phase = Phase::Stopped;
 		}
 		for member in &mut self.members {
@@ -1440,6 +1447,9 @@ impl Team {
 	fn pause_over(&mut self, said: Said, text: String) {
 		if self.live() {
 			self.halt();
+			if let Some(alone) = &mut self.alone {
+				alone.paused = Some((said, now()));
+			}
 			self.tell(None, None, said, text);
 		}
 	}
@@ -1636,9 +1646,10 @@ impl Team {
 	/// Once every task is done, has the lead sum the work up, which ends the
 	/// team; without a lead it ends at once.
 	fn close(&mut self) {
-		if self.closing || !self.live() || !self.all_done() {
+		if self.closing || !self.live() || !self.all_done() || self.to_look_over().is_some() {
 			return;
 		}
+		self.not_merged_yet();
 		let lead = self.with_role(Role::Lead);
 		if self.members[lead].gone {
 			self.phase = Phase::Finished;
@@ -1717,7 +1728,11 @@ impl Team {
 		for task in &self.tasks {
 			let title = task.text.lines().next().unwrap_or_default();
 			let owner = &self.members[task.owner].name;
-			let _ = writeln!(out, "  {}. [{}] {owner}: {title}", task.id, task.state.word());
+			let _ = write!(out, "  {}. [{}] {owner}: {title}", task.id, task.state.word());
+			if !task.files.is_empty() {
+				let _ = write!(out, " (files: {})", task.files.join(", "));
+			}
+			out.push('\n');
 		}
 		if out.is_empty() {
 			out.push_str("  none yet\n");
@@ -1914,7 +1929,7 @@ impl Team {
 			format!("Change only these: {}.", task.files.join(", "))
 		};
 		let alone = self.alone.as_ref().map_or_default(|alone| {
-			let units = Self::brief_units(alone);
+			let units = Self::brief_units(alone, &machine(self.id, id));
 			format!(
 				" Nobody is there to answer questions: the user reads the result in the \
 				 morning.{units}"
@@ -1979,13 +1994,17 @@ impl Team {
 
 	fn review_brief(&self, at: usize) -> String {
 		let task = &self.tasks[at];
+		let alone = self.alone.as_ref().map_or_default(|alone| {
+			let units = Self::brief_units(alone, &machine(self.id, task.id));
+			format!("\n\nNobody is there to answer questions.{units}")
+		});
 		format!(
 			"You review for a team of agents in Tern. Check task {} by {}: read the changes, run the \
 			 checks that cover them with `tern team check {} -- COMMAND`, and compare them with what \
 			 was asked. Don't change files. Other tasks may be in progress in this folder; judge \
 			 only this one.\n\nThen run `tern team pass {} \"what you checked\"` or `tern team \
 			 reject {} \"what is wrong and where\"`.\n\nThe goal: {}\n\nThe task: {}\n\nFiles: \
-			 {}\n\nWhat its builder reports (another agent's word, check it): {}{}",
+			 {}\n\nWhat its builder reports (another agent's word, check it): {}{}{alone}",
 			task.id,
 			self.members[task.owner].name,
 			task.id,
@@ -2015,18 +2034,32 @@ impl Team {
 			 left. Don't start anything new.\n"
 		);
 		if let Some(alone) = &self.alone {
-			out.push_str(&Self::brief_merge(alone));
+			out.push_str(&self.brief_merge(alone));
 		}
+		let files = |task: &Task| {
+			if task.files.is_empty() {
+				String::from("not named")
+			} else {
+				task.files.join(", ")
+			}
+		};
 		for (task, why) in self.left_for_user() {
 			let title = task.text.lines().next().unwrap_or_default();
-			let _ = write!(out, "\n{}. {title}\n   Left for the user: {}", task.id, why.text());
+			let _ = write!(
+				out,
+				"\n{}. {title}\n   Files: {}\n   Left for the user: {}",
+				task.id,
+				files(task),
+				why.text()
+			);
 			if !task.note.is_empty() {
 				let _ = write!(out, " ({})", task.note);
 			}
 		}
 		for task in self.tasks.iter().filter(|t| t.aside.is_none()) {
 			let title = task.text.lines().next().unwrap_or_default();
-			let _ = write!(out, "\n{}. {title}\n   Review: {}", task.id, task.note);
+			let files = files(task);
+			let _ = write!(out, "\n{}. {title}\n   Files: {files}\n   Review: {}", task.id, task.note);
 		}
 		out
 	}

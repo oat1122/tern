@@ -604,7 +604,10 @@ fn what_is_on_record_of_a_task_reaches_whoever_goes_on_with_it() {
 
 mod alone {
 	use super::*;
-	use crate::{auto::guard::Stop, team::alone::Alone};
+	use crate::{
+		auto::guard::Stop,
+		team::alone::{Alone, Talk, Work, fits},
+	};
 
 	/// A team by itself that may change `src`, with this plan handed in.
 	fn alone(tasks: &[(&str, &str)]) -> Team {
@@ -632,6 +635,39 @@ mod alone {
 		let (task, note) = note(task);
 		team.act(pane, Act::Block { task, note }).expect("its task");
 		team.see_to_itself();
+	}
+
+	/// The same as [`alone`], in a repository on `branch`.
+	fn on(branch: &str, tasks: &[(&str, &str)]) -> Team {
+		let mut team = alone(tasks);
+		let alone = team.alone.as_mut().expect("by itself");
+		(alone.base, alone.head) = (Some("tree".into()), Some("commit".into()));
+		alone.branch = Some(branch.into());
+		team
+	}
+
+	/// The builder in block `pane` does `task`, whose changes are fine.
+	fn passes(team: &mut Team, pane: u64, task: u32) {
+		done(team, pane, task).expect("its task");
+		pass(team, REVIEWER, task).expect("in review");
+		assert!(team.looked_at(task, 1, Vec::new(), &[]));
+	}
+
+	/// The whole folder of `team` is looked over: these paths `changed`.
+	fn over(team: &mut Team, changed: &[&str]) {
+		let plan = team.to_look_over().expect("every task is through");
+		let changed: Vec<String> = changed.iter().map(|&path| path.into()).collect();
+		let paths = Team::finished(&team.tasks, &changed);
+		let paths = paths.into_iter().cloned().collect();
+		team.looked_over(plan, Some((changed, Work { paths, tree: "tree".into() })));
+	}
+
+	/// What the lead hears next.
+	fn lead_hears(team: &mut Team) -> String {
+		let said = team.next_prompt(0).expect("something to hear");
+		team.taken(0);
+		team.observe(0, false);
+		said
 	}
 
 	fn aside(team: &Team) -> Vec<u32> {
@@ -697,9 +733,9 @@ mod alone {
 		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
 		let stops = || vec![Stop::FewerTests(2)];
 		done(&mut team, ANN, 1).expect("its task");
-		assert!(team.looked_at(1, 1, Vec::new()));
+		assert!(team.looked_at(1, 1, Vec::new(), &[]));
 		assert_eq!(team.tasks[0].state, TaskState::Review);
-		assert!(team.looked_at(1, 1, stops()));
+		assert!(team.looked_at(1, 1, stops(), &[]));
 		assert_eq!(team.tasks[0].state, TaskState::Working);
 		assert!(
 			team.members[1]
@@ -712,7 +748,7 @@ mod alone {
 		done(&mut team, ANN, 1).expect("its task");
 		// The reviewer may be faster than git.
 		pass(&mut team, REVIEWER, 1).expect("in review");
-		assert!(team.looked_at(1, 2, stops()));
+		assert!(team.looked_at(1, 2, stops(), &[]));
 		assert_eq!(aside(&team), [1]);
 	}
 
@@ -758,10 +794,132 @@ mod alone {
 		pass(&mut team, REVIEWER, 1).expect("in review");
 		assert_eq!(team.unseen(), [(1, 1)]);
 		assert_eq!(team.next_prompt(0), None, "the lead does not sum up yet");
-		assert!(team.looked_at(1, 1, Vec::new()));
+		assert!(team.looked_at(1, 1, Vec::new(), &[]));
 		assert_eq!(team.unseen(), []);
-		hears(&mut team, LEAD, "main branch");
+		assert_eq!(team.next_prompt(0), None, "nor before the whole folder was");
+		over(&mut team, &["src/a"]);
+		hears(&mut team, LEAD, "Every task passed review");
 		assert_eq!(team.phase, Phase::Finished);
+	}
+
+	#[test]
+	fn only_agents_that_ask_first_work_with_nobody_there() {
+		let alone = Alone::new(1, vec!["src".into()]);
+		assert_eq!(alone.flag("claude"), " --alone=src --mode=default");
+		assert_eq!(alone.flag("codex"), " --alone=src --mode=read-only");
+		assert!(fits("tern acp claude --model sonnet") && fits("tern acp codex"));
+		for other in ["omp", "claude", "tern acp agy", "tern acp"] {
+			assert!(!fits(other), "{other}");
+		}
+	}
+
+	#[test]
+	fn the_lead_merges_the_finished_tasks_files_and_no_other_until_git_shows_it() {
+		let mut team = on("main", &[("Ann", "src/a"), ("Bob", "src/b")]);
+		passes(&mut team, ANN, 1);
+		team.tasks[1].talk = Talk::Over;
+		block(&mut team, BOB, 2);
+		assert_eq!(aside(&team), [2]);
+		over(&mut team, &["src/a/x.rs", "src/b/half.rs"]);
+		let said = lead_hears(&mut team);
+		assert!(said.contains("no other: src/a/x.rs. Then"), "{said}");
+		assert!(said.contains("into `main` with `--no-ff`"), "{said}");
+		assert!(said.contains("Files: src/b"), "{said}");
+		assert_eq!(team.phase, Phase::Finished);
+		let unmerged = |team: &Team| team.alone.as_ref().expect("by itself").unmerged;
+		assert!(unmerged(&team), "it only heard that it should");
+		team.merged(true);
+		assert!(!unmerged(&team));
+	}
+
+	#[test]
+	fn a_branch_that_is_not_the_main_one_gets_nothing_merged() {
+		let mut team = on("feat/x", &[("Ann", "src/a")]);
+		passes(&mut team, ANN, 1);
+		over(&mut team, &["src/a"]);
+		let said = lead_hears(&mut team);
+		assert!(said.contains("Do NOT merge") && said.contains("back to `feat/x`"), "{said}");
+	}
+
+	#[test]
+	fn what_no_task_names_goes_back_once_and_then_keeps_the_work_out_of_main() {
+		let mut team = on("main", &[("Ann", "src/a")]);
+		team.alone.as_mut().expect("by itself").before = vec!["notes.txt".into()];
+		let changed = ["src/a", "notes.txt", "package.json"].map(String::from);
+		done(&mut team, ANN, 1).expect("its task");
+		assert!(team.looked_at(1, 1, Vec::new(), &changed));
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+		let ann = team.members[1].queue.back().expect("a brief");
+		assert!(ann.text.contains("names package.json, but"), "{}", ann.text);
+
+		done(&mut team, ANN, 1).expect("its task");
+		assert!(team.looked_at(1, 2, Vec::new(), &changed));
+		assert_eq!(team.tasks[0].state, TaskState::Review, "it may not be hers");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		over(&mut team, &["src/a", "notes.txt", "package.json"]);
+		let said = lead_hears(&mut team);
+		assert!(said.contains("Do NOT merge") && said.contains("package.json changed"), "{said}");
+		assert_eq!(team.alone.expect("by itself").strays, ["package.json"]);
+	}
+
+	#[test]
+	fn a_file_the_user_was_at_is_not_committed_with_the_work() {
+		let mut team = on("main", &[("Ann", "src/a,src/b")]);
+		team.alone.as_mut().expect("by itself").before = vec!["src/b".into()];
+		passes(&mut team, ANN, 1);
+		over(&mut team, &["src/a", "src/b"]);
+		let said = lead_hears(&mut team);
+		assert!(said.contains("no other: src/a. Then") && said.contains("Do NOT merge"), "{said}");
+	}
+
+	#[test]
+	fn a_lead_that_is_gone_merged_nothing() {
+		let mut team = on("main", &[("Ann", "src/a")]);
+		team.left(0);
+		passes(&mut team, ANN, 1);
+		over(&mut team, &["src/a"]);
+		assert_eq!(team.phase, Phase::Finished);
+		assert!(team.alone.expect("by itself").unmerged);
+	}
+
+	#[test]
+	fn a_team_that_cannot_be_written_down_ends_and_one_that_lost_a_member_waits() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		team.unsaved();
+		assert!(team.see_to_itself());
+		assert_eq!(team.phase, Phase::Finished);
+		assert_eq!(aside(&team), [1]);
+
+		let mut team = alone(&[("Ann", "src/a")]);
+		let gone = |team: &mut Team| {
+			team.members[1].settled = false;
+			team.away();
+			assert!(!team.see_to_itself(), "she may come back");
+			assert_eq!(team.phase, Phase::Paused);
+		};
+		gone(&mut team);
+		team.members[1].settled = true;
+		assert!(team.see_to_itself());
+		assert_eq!(team.phase, Phase::Running);
+		gone(&mut team);
+		team.alone.as_mut().expect("by itself").paused = Some((Said::Away, 0));
+		assert!(team.see_to_itself());
+		assert_eq!(aside(&team), [1], "not all night");
+	}
+
+	#[test]
+	fn a_colab_machine_with_another_name_counts_but_is_not_shut_down() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		team.alone.as_mut().expect("by itself").units.most = 1.0;
+		let others = ["the-users", "t0beef-1-gpu", "train"];
+		assert!(team.spends(&others[..2], 2, 6.0, 0).is_empty());
+		assert!(team.spends(&others, 3, 6.0, 60).is_empty());
+		assert!(team.spends(&others, 3, 6.0, 3660).is_empty());
+		assert!(team.spends(&others, 3, 6.0, 7260).is_empty(), "it may be the user's");
+		let alone = team.alone.as_ref().expect("by itself");
+		assert!(alone.units.spent > 6.0, "{:?}", alone.units);
+		assert_eq!(alone.others, ["train"]);
+		hears(&mut team, LEAD, "these machines still run: train.");
 	}
 
 	#[test]
@@ -771,7 +929,7 @@ mod alone {
 		done(&mut team, ANN, 1).expect("its task");
 		reject(&mut team, 1);
 		done(&mut team, ANN, 1).expect("its task");
-		assert!(team.looked_at(1, 1, vec![Stop::FewerTests(1)]));
+		assert!(team.looked_at(1, 1, vec![Stop::FewerTests(1)], &[]));
 		assert_eq!(team.tasks[0].state, TaskState::Review);
 		assert_eq!(team.unseen(), [(1, 2)]);
 	}

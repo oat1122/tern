@@ -122,6 +122,17 @@ pub struct Launch {
 	pub alone:         Option<Alone>,
 }
 
+/// The mode in which agent `id` asks before it changes or runs anything
+/// ([`Launch::mode`]); `None`: Tern knows of none. Only there can [`Alone`]
+/// answer for the user: in its other modes an agent decides that itself.
+pub fn asking_mode(id: &str) -> Option<&'static str> {
+	match id {
+		"claude" => Some("default"),
+		"codex" => Some("read-only"),
+		_ => None,
+	}
+}
+
 /// What a chat hands its agent as the agent's CLI was typed with it, for
 /// what ACP has no request for: Antigravity's and Copilot's permission
 /// flags, Claude Code's CLI flags, Codex's config overrides.

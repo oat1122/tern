@@ -38,51 +38,79 @@ fn hears(session: &Session, pane: u64) -> &str {
 	handed.as_ref().map_or("", |word| &word.text)
 }
 
+/// Runs git in `dir`, once for each of `lines`.
+fn git(dir: &Path, lines: &[&str]) {
+	for line in lines {
+		let mut git = std::process::Command::new("git");
+		git.args(["-c", "user.name=a", "-c", "user.email=a@b"]);
+		let ran = git.current_dir(dir).args(line.split(' ')).status();
+		assert!(ran.unwrap().success(), "{line}");
+	}
+}
+
+/// A lead, a builder and a reviewer, each this agent.
+fn seats(agents: [&str; 3]) -> Vec<Seat> {
+	let parts = [("Lead", Role::Lead), ("Builder", Role::Builder), ("Reviewer", Role::Reviewer)];
+	let seat = |((name, role), id): ((&str, Role), &str)| Seat {
+		name: name.into(),
+		role,
+		command: format!("tern acp {id}"),
+	};
+	parts.into_iter().zip(agents).map(seat).collect()
+}
+
 /// A job whose round is at work in a repository under `root`, its lead, builder
-/// and reviewer each in a chat; their blocks.
-fn round(root: &Path) -> ((Session, Sent), Vec<u64>) {
+/// and reviewer each in a chat of `agents`; their blocks.
+fn round_of(root: &Path, agents: [&str; 3]) -> ((Session, Sent), Vec<u64>) {
 	let dir = root.join("site");
 	std::fs::create_dir_all(dir.join("src")).unwrap();
 	std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
-	for args in [&["init", "-q"][..], &["add", "."], &[
-		"-c",
-		"user.name=a",
-		"-c",
-		"user.email=a@b",
-		"commit",
-		"-qm",
-		"one",
-	]] {
-		let mut git = std::process::Command::new("git");
-		assert!(git.current_dir(&dir).args(args).status().unwrap().success());
-	}
+	git(&dir, &["init -q -b main", "add .", "commit -qm one"]);
 	let (mut session, sent) = joined();
 	session.kept.root = Some(root.join("teams"));
 	session.rounds = Rounds::at(Some(root));
 	session
 		.agents
 		.pretend(["claude", "codex", "gemini"].map(agent).into());
-	let seat = |name: &str, role, id: &str| Seat {
-		name: name.into(),
-		role,
-		command: format!("tern acp {id}"),
-	};
-	let members = vec![
-		seat("Lead", Role::Lead, "claude"),
-		seat("Builder", Role::Builder, "claude"),
-		seat("Reviewer", Role::Reviewer, "codex"),
-	];
 	session
-		.add_job("ship it".into(), dir, members, vec!["src".into()], None, 10.0)
+		.add_job("ship it".into(), dir, seats(agents), vec!["src".into()], None, 10.0)
 		.unwrap();
 	session.start_job(1).unwrap();
 	until(&mut session, &sent, &[], |session| !session.teams.is_empty());
 	let panes: Vec<u64> = session.teams[0].members.iter().map(|m| m.pane).collect();
-	for (&pane, chat) in panes.iter().zip(["claude:a", "claude:b", "codex:c"]) {
-		chatting(&mut session, pane, chat, &[]);
+	for ((&pane, agent), chat) in panes.iter().zip(agents).zip(["a", "b", "c"]) {
+		chatting(&mut session, pane, &format!("{agent}:{chat}"), &[]);
 	}
 	session.poll();
 	((session, sent), panes)
+}
+
+fn round(root: &Path) -> ((Session, Sent), Vec<u64>) {
+	round_of(root, ["claude", "claude", "codex"])
+}
+
+/// Whether the newest round of the first job is over.
+fn over(session: &Session) -> bool {
+	session.jobs()[0].rounds[0].came != Came::Started
+}
+
+/// The one task of the round is done and passed, and its lead is told to merge
+/// it.
+fn passed(session: &mut Session, sent: &Sent, panes: &[u64], root: &Path) {
+	planned(session, panes);
+	says(session, panes[1], WORKS);
+	std::fs::write(root.join("site/src/a.rs"), "fn a() { b() }\n").unwrap();
+	let note = || String::from("painted");
+	let done = Act::Done { task: 1, note: note() };
+	session.team_act(panes[1], done).unwrap();
+	says(session, panes[1], RESTS);
+	says(session, panes[2], WORKS);
+	let pass = Act::Pass { task: 1, note: note() };
+	session.team_act(panes[2], pass).unwrap();
+	says(session, panes[2], RESTS);
+	let summing = |session: &Session| hears(session, panes[0]).contains("into `main`");
+	until(session, sent, &[], summing);
+	says(session, panes[0], WORKS);
 }
 
 /// The lead's plan of one task for the builder, who hears of it.
@@ -111,31 +139,107 @@ fn a_round_works_out_of_sight_until_its_lead_summed_it_up() {
 	let ((mut session, sent), panes) = round(root.path());
 	let shown = session.visible();
 	assert!(panes.iter().all(|pane| !shown.contains(pane)), "the user is elsewhere");
-	assert!(command_of(&session, panes[0]).ends_with(" --alone=src"));
+	assert!(command_of(&session, panes[0]).ends_with(" --alone=src --mode=default"));
+	assert!(command_of(&session, panes[2]).ends_with(" --alone=src --mode=read-only"));
 	assert!(session.works_alone());
 
-	planned(&mut session, &panes);
-	says(&mut session, panes[1], WORKS);
-	let dir = root.path().join("site");
-	std::fs::write(dir.join("src/a.rs"), "fn a() { b() }\n").unwrap();
-	let act = |session: &mut Session, pane, act| session.team_act(pane, act).unwrap();
-	act(&mut session, panes[1], Act::Done { task: 1, note: "painted".into() });
-	says(&mut session, panes[1], RESTS);
-	says(&mut session, panes[2], WORKS);
-	act(&mut session, panes[2], Act::Pass { task: 1, note: "good".into() });
-	says(&mut session, panes[2], RESTS);
-	let summing = |session: &Session| hears(session, panes[0]).contains("main branch");
-	until(&mut session, &sent, &[], summing);
-	says(&mut session, panes[0], WORKS);
+	passed(&mut session, &sent, &panes, root.path());
 	assert_eq!(session.jobs()[0].rounds[0].came, Came::Started, "the lead merges");
+	let team = session.teams[0].id;
+	git(&root.path().join("site"), &[
+		"switch -qc work",
+		"commit -qm two src/a.rs",
+		"switch -q main",
+		"merge -q --no-ff -m three work",
+	]);
 	says(&mut session, panes[0], RESTS);
+	until(&mut session, &sent, &[], over);
 	let round = session.jobs()[0].rounds[0].clone();
 	assert_eq!((round.came, round.done, round.left), (Came::Done, 1, 0));
 	assert!(!session.works_alone());
 	assert_eq!(command_of(&session, panes[0]), "tern acp --resume claude:a", "it asks again");
 	assert!(session.pane(panes[1]).is_none());
+	session.poll();
+	assert_eq!(session.room(team), None, "its summary says it all");
 	let team = session.round_team(&session.jobs()[0], &round);
 	assert_eq!(team.unwrap().tasks[0].state, TaskState::Done);
+}
+
+#[test]
+fn work_the_lead_did_not_merge_is_not_told_as_done() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round(root.path());
+	passed(&mut session, &sent, &panes, root.path());
+	// Its turn fails: it hit a limit.
+	says(&mut session, panes[0], RESTS);
+	until(&mut session, &sent, &[], over);
+	assert_eq!(session.jobs()[0].rounds[0].came, Came::Unmerged);
+}
+
+#[test]
+fn two_jobs_never_work_in_one_repository_at_once() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round(root.path());
+	let dir = root.path().join("site/src");
+	let members = seats(["claude", "claude", "codex"]);
+	session
+		.add_job("tidy up".into(), dir, members, Vec::new(), None, 0.0)
+		.unwrap();
+	session.start_job(2).unwrap();
+	until(&mut session, &sent, &[], |session| session.jobs()[1].waits);
+	assert_eq!(session.teams.len(), 1);
+	assert_eq!(session.jobs()[1].rounds[0].came, Came::Started, "it is not skipped");
+
+	session.stop_team(session.teams[0].id);
+	says(&mut session, panes[0], RESTS);
+	let second = |session: &Session| {
+		let mut teams = session.teams.iter();
+		teams.any(|team| team.live() && team.goal == "tidy up")
+	};
+	until(&mut session, &sent, &[], second);
+	assert_eq!(session.jobs()[0].rounds[0].came, Came::Stopped);
+}
+
+#[test]
+fn a_round_that_never_ends_is_ended() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round(root.path());
+	planned(&mut session, &panes);
+	says(&mut session, panes[1], WORKS);
+	session.teams[0].alone.as_mut().unwrap().began = Some(0);
+	until(&mut session, &sent, &[], over);
+	let round = &session.jobs()[0].rounds[0];
+	assert_eq!((round.came, round.left), (Came::Partly, 1));
+	assert!(session.pane(panes[1]).is_none(), "its builder works on no more");
+	assert_eq!(command_of(&session, panes[0]), "tern acp --resume claude:a");
+}
+
+#[test]
+fn a_round_whose_job_was_deleted_leaves_its_chats_to_the_user_too() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round(root.path());
+	planned(&mut session, &panes);
+	session.delete_job(1).unwrap();
+	assert!(session.works_alone(), "it goes on");
+	session.stop_team(session.teams[0].id);
+	let asks = |session: &Session| command_of(session, panes[0]) == "tern acp --resume claude:a";
+	until(&mut session, &sent, &[], asks);
+	assert!(!session.works_alone());
+}
+
+#[test]
+fn a_job_with_an_agent_that_does_not_ask_first_does_not_start() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round(root.path());
+	session.stop_team(session.teams[0].id);
+	says(&mut session, panes[0], RESTS);
+	until(&mut session, &sent, &[], over);
+	let mut jobs = session.jobs().to_vec();
+	jobs[0].members[1].command = "omp".into();
+	session.pretend_jobs(jobs);
+	session.start_job(1).unwrap();
+	until(&mut session, &sent, &[], over);
+	assert_eq!(session.jobs()[0].rounds[0].came, Came::Failed);
 }
 
 #[test]
@@ -154,19 +258,37 @@ fn what_a_task_changed_beyond_its_approval_goes_back_to_its_builder() {
 }
 
 #[test]
-fn a_builder_whose_plan_is_nearly_used_up_is_relieved_but_not_by_the_reviewers_agent() {
+fn a_file_no_task_names_is_noticed() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, sent), panes) = round(root.path());
 	planned(&mut session, &panes);
 	says(&mut session, panes[1], WORKS);
+	std::fs::write(root.path().join("site/package.json"), "{}\n").unwrap();
+	let done = Act::Done { task: 1, note: "painted".into() };
+	session.team_act(panes[1], done).unwrap();
+	let back = |session: &Session| session.teams[0].tasks[0].state == TaskState::Working;
+	until(&mut session, &sent, &[], back);
+	let mut told = session.teams[0].log.iter();
+	assert!(told.any(|line| line.text.contains("package.json")));
+}
+
+#[test]
+fn a_builder_whose_plan_is_nearly_used_up_is_relieved_but_not_by_the_reviewers_agent() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, sent), panes) = round_of(root.path(), ["claude", "codex", "codex"]);
+	planned(&mut session, &panes);
+	says(&mut session, panes[1], WORKS);
 	uses(&mut session, panes[1], "69@99999999999 5@-");
-	assert!(command_of(&session, panes[1]).contains("claude"));
+	assert!(command_of(&session, panes[1]).contains("codex"));
 
 	uses(&mut session, panes[1], "71@99999999999 5@-");
-	assert_eq!(command_of(&session, panes[1]), "tern acp gemini --alone=src");
+	let command = command_of(&session, panes[1]);
+	assert_eq!(command, "tern acp claude --alone=src --mode=default");
+	let plans = &session.teams[0].alone.as_ref().unwrap().plans;
+	assert_eq!(*plans, vec![(String::from("codex"), 71)]);
 	let pane = session.pane_mut(panes[1]).unwrap();
 	(pane.exited, pane.restarting) = (None, false);
-	chatting(&mut session, panes[1], "gemini:d", &[]);
+	chatting(&mut session, panes[1], "claude:d", &[]);
 	let told = |session: &Session| hears(session, panes[1]).contains("paint it");
 	until(&mut session, &sent, &[], told);
 }
@@ -175,16 +297,14 @@ fn a_builder_whose_plan_is_nearly_used_up_is_relieved_but_not_by_the_reviewers_a
 fn a_round_with_every_plan_used_up_rests() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, _sent), panes) = round(root.path());
-	session
-		.agents
-		.pretend(["claude", "codex"].map(agent).into());
 	let soon = stencil_time::clock::now().as_second() + 3600;
 	planned(&mut session, &panes);
 	uses(&mut session, panes[2], &format!("90@{soon}"));
 	says(&mut session, panes[1], WORKS);
 	uses(&mut session, panes[1], &format!("90@{soon}"));
 	let command = command_of(&session, panes[1]);
-	assert_eq!(command, "tern acp --resume claude:b --alone=src", "it stops where it is");
+	let rests = "tern acp --resume claude:b --alone=src --mode=default";
+	assert_eq!(command, rests, "it stops where it is, and Gemini does not ask first");
 	assert!(session.teams[0].live());
 	assert!(session.works_alone());
 }
@@ -205,4 +325,7 @@ fn a_round_no_window_has_a_team_for_is_over() {
 	assert_eq!(came, [Came::Started, Came::Partly]);
 	let alone: &Option<Alone> = &session.teams[0].alone;
 	assert_eq!(alone.as_ref().unwrap().job, 1);
+	let job = &session.jobs()[0];
+	let lost = session.round_team(job, &job.rounds[1]).unwrap();
+	assert_eq!(lost.left_for_user().count(), 1, "its summary says what is left");
 }

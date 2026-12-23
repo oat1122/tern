@@ -47,6 +47,10 @@ pub struct Spent {
 	pub agent: String,
 	/// When it can work again.
 	pub until: Timestamp,
+	/// Its program ended or asks for a sign-in, which no plan brings back.
+	fell:      bool,
+	/// It works again, though it still says that its plan is used up.
+	tried:     bool,
 }
 
 /// Who works on.
@@ -68,19 +72,42 @@ pub struct Plans {
 
 impl Plans {
 	/// Agent `agent` has `used` percent of its plan behind it, which starts
-	/// over at `resets`. Whether it has to hand its work over.
+	/// over at `resets`; it is `busy` with a turn. Whether it has to hand its
+	/// work over. What it says only changes with a turn, so one that does not
+	/// say when it starts over gets a turn after each rest.
 	pub fn used(
 		&mut self,
 		agent: &str,
 		used: f32,
 		resets: Option<Timestamp>,
+		busy: bool,
 		now: Timestamp,
 	) -> bool {
 		if used < 100.0 - RESERVE {
 			return false;
 		}
+		let rested = self
+			.spent
+			.iter_mut()
+			.find(|s| s.agent == agent && s.until <= now);
+		if resets.is_none()
+			&& let Some(rested) = rested
+			&& (busy || !rested.tried)
+		{
+			rested.tried |= busy;
+			return false;
+		}
 		self.ran_out(agent, resets, now);
 		true
+	}
+
+	/// The program of agent `agent` ended, or it asks for something nobody is
+	/// there to give.
+	pub fn fell(&mut self, agent: &str, now: Timestamp) {
+		self.ran_out(agent, None, now);
+		if let Some(spent) = self.spent.iter_mut().find(|s| s.agent == agent) {
+			spent.fell = true;
+		}
 	}
 
 	/// Agent `agent` cannot work before `resets`. One that does not say when
@@ -91,7 +118,10 @@ impl Plans {
 		}
 		let until = resets.filter(|&at| at > now).unwrap_or(now + UNKNOWN);
 		self.spent.retain(|s| s.agent != agent);
-		self.spent.push(Spent { agent: agent.to_owned(), until });
+		let agent = agent.to_owned();
+		self
+			.spent
+			.push(Spent { agent, until, fell: false, tried: false });
 	}
 
 	/// Until when agent `agent` cannot work; `None`: it can.
@@ -113,6 +143,17 @@ impl Plans {
 			.min()
 			.map_or(Next::Nobody, Next::Rest)
 	}
+
+	/// The one of `agents` that is back first once its plan starts over, to
+	/// take a seat where another one cannot work at all; `apart` as in
+	/// [`Self::next`].
+	pub fn back(&self, agents: &[String], apart: &[&str], now: Timestamp) -> Option<String> {
+		let resting = self.spent.iter().filter(|s| s.until > now && !s.fell);
+		resting
+			.filter(|s| agents.contains(&s.agent) && !apart.contains(&s.agent.as_str()))
+			.min_by_key(|s| s.until)
+			.map(|s| s.agent.clone())
+	}
 }
 
 #[cfg(test)]
@@ -130,9 +171,9 @@ mod tests {
 	#[test]
 	fn work_goes_to_the_next_agent_and_back_once_the_plan_starts_over() {
 		let mut plans = Plans::default();
-		assert!(!plans.used("claude", 69.0, Some(at(60)), at(0)));
+		assert!(!plans.used("claude", 69.0, Some(at(60)), true, at(0)));
 		assert_eq!(plans.next(&agents(), &[], at(0)), Next::Agent("claude".into()));
-		assert!(plans.used("claude", 70.0, Some(at(60)), at(0)), "the rest is the user's");
+		assert!(plans.used("claude", 70.0, Some(at(60)), true, at(0)), "the rest is the user's");
 		assert_eq!(plans.next(&agents(), &[], at(0)), Next::Agent("codex".into()));
 		assert_eq!(plans.next(&agents(), &[], at(60)), Next::Agent("claude".into()));
 	}
@@ -142,6 +183,32 @@ mod tests {
 		let mut plans = Plans::default();
 		plans.ran_out("claude", Some(at(60)), at(0));
 		assert_eq!(plans.next(&agents(), &["codex"], at(0)), Next::Agent("omp".into()));
+	}
+
+	#[test]
+	fn an_agent_that_never_says_when_its_plan_starts_over_gets_a_turn_after_each_hour() {
+		let mut plans = Plans::default();
+		let mut rests = |busy, minute| plans.used("codex", 100.0, None, busy, at(minute));
+		assert!(rests(true, 0));
+		assert!(rests(false, 59));
+		assert!(!rests(false, 61), "it may try");
+		assert!(!rests(true, 62));
+		assert!(!rests(true, 70), "its turn is not cut short");
+		assert!(rests(false, 71), "that was no help");
+		assert!(rests(false, 130));
+		assert!(!rests(false, 132));
+	}
+
+	#[test]
+	fn a_seat_goes_back_to_an_agent_that_only_rests_not_to_one_that_fell() {
+		let mut plans = Plans::default();
+		plans.ran_out("codex", Some(at(200)), at(0));
+		plans.fell("claude", at(0));
+		assert_eq!(plans.next(&agents()[..2], &[], at(1)), Next::Rest(at(60)));
+		assert_eq!(plans.back(&agents(), &[], at(1)).as_deref(), Some("codex"));
+		assert_eq!(plans.back(&agents(), &["codex"], at(1)), None, "it reviews");
+		plans.fell("codex", at(2));
+		assert_eq!(plans.back(&agents(), &[], at(3)), None);
 	}
 
 	#[test]

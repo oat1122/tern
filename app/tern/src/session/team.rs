@@ -254,7 +254,7 @@ impl Kept {
 
 /// What git says of `dir`; `None` outside a repository.
 #[cfg(native)]
-pub(super) fn tree_of(dir: &Path) -> Option<Tree> {
+fn tree_of(dir: &Path) -> Option<Tree> {
 	let repo = stencil_vcs::git::GitRepo::discover(dir).ok()??;
 	let status = repo
 		.status()
@@ -324,7 +324,7 @@ fn settle(team: &mut Team, at: usize, pane: &mut Pane, tree: &Tree) -> bool {
 }
 
 /// The `tern acp` chat in `pane`, `<agent>:<session>`.
-fn acp(pane: &Pane) -> Option<String> {
+pub(super) fn acp(pane: &Pane) -> Option<String> {
 	match pane.reported_chat()? {
 		SessionHandle::Acp(chat) => Some(chat),
 		SessionHandle::Omp(_) => None,
@@ -609,7 +609,9 @@ impl Session {
 			if turned {
 				self.kept.save(team);
 			}
-			team.live() || open || !turned
+			// Its chats still have to be left to the user.
+			let answers = team.alone.as_ref().is_some_and(|alone| !alone.left);
+			team.live() || open || answers || !turned
 		});
 		changed |= teams.len() != before;
 		for team in teams.iter_mut().filter(|team| team.live()) {

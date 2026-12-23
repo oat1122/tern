@@ -179,7 +179,8 @@ pub fn read(diff: &str) -> Vec<Stop> {
 }
 
 /// Whether `line` has one of `marks` as code: not in a comment, nor as the end
-/// of a longer name (`commit(` is no `it(`).
+/// of a longer name (`commit(` is no `it(`) or, but for an assertion, as a
+/// method (`re.test(`; `self.assertEqual(` counts).
 fn marked(line: &str, marks: &[&str]) -> bool {
 	let line = line.trim_start();
 	if ["//", "/*", "* ", "--"].iter().any(|c| line.starts_with(c)) || line.starts_with("# ") {
@@ -189,8 +190,12 @@ fn marked(line: &str, marks: &[&str]) -> bool {
 		line.match_indices(mark).any(|(at, _)| {
 			let before = line[..at].chars().next_back();
 			let word = mark.starts_with(|c: char| c.is_ascii_alphanumeric());
-			!word
-				|| !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '"' | '\''))
+			let part = |c: char| {
+				c.is_alphanumeric()
+					|| matches!(c, '_' | '"' | '\'')
+					|| c == '.' && !mark.starts_with("assert")
+			};
+			!word || !before.is_some_and(part)
 		})
 	})
 }
@@ -333,6 +338,14 @@ mod tests {
 		let moved: Vec<&str> = moved.iter().map(String::as_str).collect();
 		let text = diff(&[("src/sum.rs", &test), ("tests/sum.rs", &moved)]);
 		assert_eq!(read(&text), []);
+	}
+
+	#[test]
+	fn checks_written_as_methods_count() {
+		for check in ["-\t\tself.assertEqual(add(1, 2), 3)", "-\t\tAssert.assertEquals(3, sum);"] {
+			let text = diff(&[("tests/sum", &["  def test_sum(self):", check])]);
+			assert_eq!(read(&text), [Stop::FewerChecks(1)], "{check}");
+		}
 	}
 
 	#[test]

@@ -428,7 +428,10 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			})?;
 			let reply = agents::team_act(&script, me, &act)?;
 			if let Act::Check { task } = act {
-				return check(&script, me, task, &args.command, Path::new(&reply));
+				// A second line says for how many seconds it may run.
+				let (log, most) = reply.split_once('\n').unwrap_or((reply.as_str(), ""));
+				let most = most.parse().ok().map(Duration::from_secs);
+				return check(&script, me, task, &args.command, Path::new(log), most);
 			}
 			reply
 		},
@@ -444,15 +447,16 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 
 /// `tern team check`: runs `command`, its output also going to the file `log`,
 /// and has the team of the agent in block `me` keep how it came out. Exits with
-/// what the command did.
+/// what the command did, which is stopped after `most`.
 fn check(
 	script: &Script,
 	me: u64,
 	task: u32,
 	command: &[String],
 	log: &Path,
+	most: Option<Duration>,
 ) -> Result<ExitCode, Fail> {
-	let (code, tail, log) = agents::run(command, log, &mut io::stdout())?;
+	let (code, tail, log) = agents::run(command, log, &mut io::stdout(), most)?;
 	// A whole script may be among it.
 	let cmd = crate::problems::line(&command.join(" "), 300);
 	let act = crate::team::Act::Checked { task, cmd, code, tail, log };
