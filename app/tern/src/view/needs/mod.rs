@@ -1491,7 +1491,8 @@ fn pick_row(app: &mut Tern, shelf: Shelf, front: Key, i: usize) {
 	run(app, shelf, front, act);
 }
 
-/// The reply typed in card `front`'s field goes to its pane, with a Return.
+/// The reply typed in card `front`'s field goes to its pane, with a Return, or
+/// to the builder of its team's stuck task.
 fn submit(app: &mut Tern, shelf: Shelf, front: Key) {
 	let Some(field) = surface(app, shelf)
 		.cards
@@ -1509,6 +1510,10 @@ fn submit(app: &mut Tern, shelf: Shelf, front: Key) {
 		app.ui.set_input_value(field, "");
 		focus_home(app, shelf);
 		app.render();
+		if matches!(front, Key::Team(..)) {
+			// Nothing else wakes a quiet window to hand out the task.
+			app.poll();
+		}
 	}
 }
 
