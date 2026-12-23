@@ -277,7 +277,8 @@ fn until(session: &mut Session, sent: &Sent, programs: &[&str], done: impl Fn(&S
 		Inspect { layout: None, panes: panes.collect(), clients: Vec::new(), revision: 0 };
 	for _ in 0..1000 {
 		session.poll();
-		for request in std::mem::take(&mut *sent.lock()) {
+		let asked = std::mem::take(&mut *sent.lock());
+		for request in asked {
 			if let Request::Inspect { id } = request {
 				let daemon = session.host(LOCAL).unwrap().link.client().unwrap();
 				daemon.replay(Reply::Inspect { id, inspect: inspect.clone() });

@@ -2,10 +2,9 @@
 //! handing each agent what it is to hear between its turns, and keeping it on
 //! disk ([`crate::team::ledger`]), from where the window takes it up again.
 
-use std::path::Path;
 #[cfg(native)]
 use std::{
-	path::PathBuf,
+	path::{Path, PathBuf},
 	sync::{Arc, OnceLock},
 	time::{Duration, Instant},
 };
@@ -649,14 +648,15 @@ impl Session {
 		}
 		let before = self.focus_id();
 		let mut others = team.members.iter().map(|member| member.pane);
-		let (beside, how) = match others.find(|&id| self.pane(id).is_some()) {
-			Some(id) => (Some(id), AgentPlacement::Split),
-			// A tab opens on the host of the one in view; the team is on this one.
-			None => {
-				let mut panes = self.panes.iter().map(|pane| pane.id);
-				(panes.find(|&id| host_of(id) == LOCAL), AgentPlacement::NewTab)
-			},
+		let member = others.find(|&id| self.pane(id).is_some());
+		let how = if member.is_some() {
+			AgentPlacement::Split
+		} else {
+			AgentPlacement::NewTab
 		};
+		// A tab opens on the host of the one in view; the team is on this one.
+		let mut panes = self.panes.iter().map(|pane| pane.id);
+		let beside = member.or_else(|| panes.find(|&id| host_of(id) == LOCAL));
 		let Some(beside) = beside else {
 			team.left(at);
 			self.kept.save(team);

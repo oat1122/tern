@@ -136,9 +136,11 @@ pub fn team_act(script: &Script, me: u64, act: &crate::team::Act) -> io::Result<
 	said(ask(script, &line, READ_TIMEOUT)?, "reply")
 }
 
-/// Runs `command`, what it prints going on to `out` and, its beginning and its
-/// end if it is long, to the file `log`. Its exit code, -1 if it was killed,
-/// the end of what it printed, and the file, if there is one now.
+/// Runs `command`, what it prints going on to `out` and to the file `log`, of a
+/// long one only the beginning and the end.
+///
+/// Answers its exit code, -1 if it was killed, the end of what it printed, and
+/// the file, if there is one now.
 ///
 /// # Errors
 /// When it cannot be run.

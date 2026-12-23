@@ -1268,19 +1268,18 @@ impl Team {
 			})
 		};
 		let role = member.role;
-		let open = self
-			.tasks
-			.iter()
-			.enumerate()
-			.filter(|(_, task)| match task.state {
+		let mut words: Vec<Word> = Vec::new();
+		for (i, task) in self.tasks.iter().enumerate() {
+			let open = match task.state {
 				TaskState::Working => task.owner == at,
 				TaskState::Review => role == Role::Reviewer,
 				_ => false,
-			});
-		let mut words: Vec<Word> = open
-			.filter(|(_, task)| !told(task.id))
-			.map(|(i, task)| Word { task: Some(task.id), ..self.carry_on(i, fresh, tree).into() })
-			.collect();
+			};
+			if open && !told(task.id) {
+				let text = self.carry_on(i, fresh, tree);
+				words.push(Word { task: Some(task.id), ..text.into() });
+			}
+		}
 		if role == Role::Lead && self.live() && !told(0) {
 			let on = self.lead_on(fresh);
 			words.extend(on.map(|text| Word { task: Some(0), ..text.into() }));
