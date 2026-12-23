@@ -87,6 +87,7 @@ fn render(t: &Transcript) -> Vec<Node<Msg>> {
 		name:     "Agent",
 		version:  "",
 		logo:     None,
+		hour12:   false,
 	};
 	Main::new().nodes(t, &cx).child_nodes().to_vec()
 }
@@ -235,6 +236,7 @@ fn an_edit_with_a_diff_carries_clawdis_props() {
 		name:     "Claude Code",
 		version:  "",
 		logo:     None,
+		hour12:   false,
 	};
 	let main = Main::new().nodes(&t, &cx);
 	let tool = find(&main, "tool").expect("a tool node");
@@ -704,6 +706,7 @@ fn a_claude_agents_child_calls_nest_under_it() {
 		name:     "Claude Code",
 		version:  "",
 		logo:     None,
+		hour12:   false,
 	};
 	let main = Main::new().nodes(&t, &cx);
 	let keys = main

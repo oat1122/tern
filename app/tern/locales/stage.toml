@@ -30022,6 +30022,10 @@ vi = "Phê duyệt"
 zh-Hans = "审批"
 zh-Hant = "核准請求"
 
+[stage.needs.open_team]
+en = "Open team"
+th = "เปิดห้องทีม"
+
 [stage.needs.approve]
 en = "Approve"
 ar = "موافقة"
@@ -57486,6 +57490,18 @@ th = "ตีกลับงานที่ {task}"
 en = "Stuck on task {task}"
 th = "ติดที่งานที่ {task}"
 
+[stage.team.takes_back]
+en = "Takes back task {task}"
+th = "ถอนงานที่ {task}"
+
+[stage.team.ended_silently]
+en = "{who} stopped twice without a report"
+th = "{who}หยุดไปสองครั้งโดยไม่รายงานผล"
+
+[stage.team.no_longer_runs]
+en = "{who} is no longer running"
+th = "{who}ไม่ได้ทำงานอยู่แล้ว"
+
 [stage.team.found_problem]
 en = "Found a problem"
 th = "เจอปัญหา"
@@ -57557,6 +57573,10 @@ th = "ยังไม่มีทีมทำงานอยู่"
 [stage.team.no_team_body]
 en = "Start one, or turn on Team in a chat. The members, their plan and what they say to each other show here."
 th = "เริ่มทีมใหม่ หรือเปิด Team ในแชต สมาชิก แผนงาน และสิ่งที่ทีมคุยกันจะอยู่ตรงนี้"
+
+[stage.team.makes_images]
+en = "makes images"
+th = "สร้างภาพ"
 
 [stage.team.count]
 en = "{count} teams"

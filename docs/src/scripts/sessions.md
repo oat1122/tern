@@ -149,11 +149,20 @@ of an ACP chat's composer and it knows it may. The team's room opens beside its
 chat and the builders and the reviewer in a tab after it; without `--with` and
 `--reviewer` it picks them from the installed agents.
 
+The lead decides who does what. `tern team agents` tells it what each installed
+agent is good at (Codex and Antigravity make images, Claude doesn't) and which
+models and efforts it offers, as far as a chat with it was opened before. A
+member is `[NAME=]AGENT[:MODEL[:EFFORT]]`; a model may be a part of its name, as
+long as only one matches.
+
 ```text
+tern team agents                                       who can join, and what each is good at
 tern team start --with claude,codex "GOAL"             start a team and lead it
+tern team start --with "Web=claude:sonnet:medium,Images=codex" --reviewer claude:opus:high "GOAL"
 tern team                                              the members and tasks
 tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
 tern team ready                                        hand the plan to you (lead)
+tern team drop 1 "TEXT"                                take back a task you did not approve yet (lead)
 tern team done 1 "TEXT"                                finished, review it (builder)
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
@@ -162,17 +171,19 @@ tern team send User "TEXT"                             a message to you
 ```
 
 In the team's room the members sit at their desks along the top, each with what
-it does now; the one at work types, letters fly from one to the other, and a
-click goes to its block. Below are what they told each other, as a chat, and the
-tasks. What you write there goes to the lead, which answers in the same chat.
-Once the plan is ready, the room lists it by who does what, over the **Approve
-plan** button. Only that button starts the work, not a word to the lead.
+it does now and the model it runs; the one at work types, letters fly from one
+to the other, and a click goes to its block. Below are what they told each
+other, as a chat, and the tasks. What you write there goes to the lead, which
+answers in the same chat. Once the plan is ready, the room lists it by who does
+what, over the **Approve plan** button. Only that button starts the work, not a
+word to the lead.
 
 The room is a block like any other: move it, zoom it or close it, the team goes
-on. While it is out of sight, a toast and a dot on the button tell you that the
-team waits for you or wrote to you; both lead back to the room, opened again if
-you closed it. It keeps the result of a team that ended until you close it or
-the same lead starts another team.
+on. While it is out of sight and the team waits for you, a card stays at the top
+right until you see to it; a plan is approved right there. A toast and a dot on
+the button tell you that someone wrote to you. All of them lead back to the
+room, opened again if you closed it. It keeps the result of a team that ended
+until you close it or the same lead starts another team.
 
 Several teams can work at once, each with its own room and tab; an agent works in
 one team at a time. A ring after the name of a lead's tab shows how much of its

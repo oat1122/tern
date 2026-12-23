@@ -32,7 +32,7 @@ pub use coretext::prefetch_rasterization;
 pub use coretext::{
 	Advances, FaceHandle, SizedHandle, drawable_fallback, fallback, glyph_mask, installed_families,
 	installed_generation, native_outline_glyph, prefetch_families, rasterize, register_font_folder,
-	system,
+	styled_sibling, system,
 };
 #[cfg(all(coretext, feature = "gfx"))]
 pub use coretext::{prepare_raster, rasterize_prepared};

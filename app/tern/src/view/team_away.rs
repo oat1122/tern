@@ -5,8 +5,8 @@ use stencil_i18n::tr;
 use stencil_kit::Empty;
 use tern_icons::Icon;
 
-use super::block::Factory;
-use crate::session::Session;
+use super::{Tern, block::Factory};
+use crate::{session::Session, team::Need};
 
 /// A team's room as a block.
 pub(super) static FACTORY: Factory = Factory {
@@ -31,4 +31,12 @@ pub(super) static FACTORY: Factory = Factory {
 /// What block `pane` is called in the team it works for: no team here.
 pub(super) const fn part_of(_: &Session, _: u64) -> Option<String> {
 	None
+}
+
+/// Goes to the room of the team of block `pane`: no team here.
+pub(super) const fn open(_: &mut Tern, _: u64) {}
+
+/// The tasks behind `need` of the team of block `pane`: no team here.
+pub(super) const fn waiting(_: &Session, _: u64, _: Need) -> Vec<String> {
+	Vec::new()
 }

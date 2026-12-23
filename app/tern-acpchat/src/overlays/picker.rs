@@ -20,6 +20,7 @@ use tern_sdk::{Key, Node, ui};
 use crate::{
 	Launch, Target,
 	config::{choices, current_name, select_of},
+	mentions,
 	msg::Msg,
 	overlay::{Action, Effect, Feed, ModelChoice, Overlay, Scope, Step},
 	search,
@@ -675,7 +676,10 @@ impl Picker {
 			.enumerate()
 			.map(|(i, text)| Row {
 				id:     i.to_string(),
-				label:  text.split_whitespace().collect::<Vec<_>>().join(" "),
+				label:  mentions::plain(text)
+					.split_whitespace()
+					.collect::<Vec<_>>()
+					.join(" "),
 				detail: None,
 				group:  None,
 				facts:  Map::new(),

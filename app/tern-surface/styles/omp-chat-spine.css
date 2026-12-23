@@ -480,11 +480,11 @@
 		margin: 0 0 4px;
 		padding-left: 0;
 	}
-	:scope.sf-main .sf-md .md ul:not(.tasks) > li {
+	:scope.sf-main .sf-md .md ul > li:not(.task) {
 		position: relative;
 		padding-left: 16px;
 	}
-	:scope.sf-main .sf-md .md ul:not(.tasks) > li::before {
+	:scope.sf-main .sf-md .md ul > li:not(.task)::before {
 		content: '';
 		position: absolute;
 		left: 3px;
@@ -494,13 +494,21 @@
 		border-radius: 50%;
 		background: var(--omp-mdListBullet, var(--t3));
 	}
+	/* beside items with a box: its words with theirs, the bullet in the box's middle */
+	:scope.sf-main .sf-md .md ul.tasks > li:not(.task) {
+		margin-left: 0;
+		padding-left: 26px;
+		&::before {
+			left: 6px;
+		}
+	}
 	:scope.sf-main .sf-md .md li > .li-t > :is(ul, ol) {
 		margin-top: 5px;
 	}
 	:scope.sf-main .sf-md .md li li {
 		color: var(--t2);
 	}
-	:scope.sf-main .sf-md .md ul ul:not(.tasks) > li::before {
+	:scope.sf-main .sf-md .md ul ul > li:not(.task)::before {
 		width: 5px;
 		height: 5px;
 		background: none;

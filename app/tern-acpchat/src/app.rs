@@ -33,6 +33,7 @@ use tern_sdk::{Options, Session, Surface, SurfaceOptions, wire::feature};
 
 use crate::{
 	Exit, Launch,
+	chats::Chats,
 	composer::Composer,
 	files::Files,
 	history::History,
@@ -144,6 +145,7 @@ fn chat(launch: Launch) -> Exit {
 			app.leave.exit = Some(Exit::Quit(code));
 		}
 		app.drain_install();
+		app.take_chats();
 		app.poll(&mut ui);
 		if let Some(method) = app.sign_in.login.take() {
 			let Some(next) = app.sign_in_here(ui, method) else {
@@ -404,6 +406,11 @@ struct Draft {
 	completion: Completion,
 	/// The working directory's files, for `@` completion.
 	files:      Files,
+	/// The other chats open in Tern, for `@` completion.
+	chats:      Chats,
+	/// The chat Tern was last told the `@` list stands on
+	/// ([`osc::POINT_VAR`]).
+	pointed:    Option<String>,
 	/// The OSC 5522 paste state machine.
 	paste:      Paste,
 	/// When an Esc armed the draft's clearing (a second Esc clears it).
@@ -413,19 +420,21 @@ struct Draft {
 /// What the view keeps between renders.
 struct Screen {
 	/// The `main` region's node cache.
-	main:  Main,
+	main:   Main,
 	/// Launch call and a separate node cache while reading its transcript.
-	child: Option<(String, Main)>,
+	child:  Option<(String, Main)>,
 	/// The welcome logo's bytes and blob id.
-	logo:  Option<(Vec<u8>, String)>,
+	logo:   Option<(Vec<u8>, String)>,
 	/// What pressing the last key again does, as a toast.
-	hint:  Option<String>,
+	hint:   Option<String>,
 	/// How many hints were given: each is a toast of its own.
-	hints: u64,
+	hints:  u64,
 	/// The field error last scrolled into view, by node id.
-	error: Option<String>,
+	error:  Option<String>,
+	/// The user's clock counts 12 hours.
+	hour12: bool,
 	/// Something changed since the last render.
-	dirty: bool,
+	dirty:  bool,
 }
 
 /// Leaving the chat: the armed Ctrl+C and the decided exit.
@@ -540,6 +549,8 @@ impl App {
 				composer:   Composer::new(history),
 				completion: Completion::default(),
 				files:      Files::default(),
+				chats:      Chats::default(),
+				pointed:    None,
 				paste:      Paste::new(),
 				escaped:    None,
 			},
@@ -550,6 +561,7 @@ impl App {
 				hint: None,
 				hints: 0,
 				error: None,
+				hour12: ui.tern.caps().hour12,
 				dirty: true,
 			},
 			leave: Leave::default(),

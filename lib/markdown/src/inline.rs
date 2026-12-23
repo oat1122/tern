@@ -202,6 +202,28 @@ const fn is_space(c: char) -> bool {
 	)
 }
 
+/// Whether `c` is of a script written without spaces between words (Thai,
+/// Lao, Burmese, Khmer, Chinese, Japanese). A `*` run between punctuation and
+/// such a letter sits at a word boundary the script never shows, so the
+/// letter counts as the whitespace `CommonMark` asks for there:
+/// `**คำ (วงเล็บ)**ครับ` is bold. `_` keeps the plain rule.
+const fn is_unspaced(c: char) -> bool {
+	matches!(
+		c,
+		'\u{E00}'..='\u{EFF}'
+			| '\u{1000}'..='\u{109F}'
+			| '\u{1780}'..='\u{17FF}'
+			| '\u{3005}'..='\u{3007}'
+			| '\u{3040}'..='\u{30FF}'
+			| '\u{31F0}'..='\u{31FF}'
+			| '\u{3400}'..='\u{4DBF}'
+			| '\u{4E00}'..='\u{9FFF}'
+			| '\u{F900}'..='\u{FAFF}'
+			| '\u{FF66}'..='\u{FF9F}'
+			| '\u{20000}'..='\u{3FFFD}'
+	)
+}
+
 /// Unicode punctuation in the CommonMark sense (categories `P` and `S`):
 /// ASCII punctuation and the punctuation and symbol blocks prose uses.
 const fn is_punct(c: char) -> bool {
@@ -449,8 +471,10 @@ fn after_star_run(s: &str, mut pos: usize) -> Option<char> {
 	s[pos..].chars().next()
 }
 
-/// CommonMark left- and right-flanking check for a `*`/`**` delimiter pair
-/// (mirroring `Parser::delim_run`).
+/// CommonMark left- and right-flanking check for a `*`/`**` delimiter pair.
+/// Stricter than `Parser::delim_run`, which also takes letters of
+/// [`is_unspaced`] scripts as word boundaries: what is written here must read
+/// the same in other Markdown apps.
 const fn is_star_flanking_pair(
 	before: Option<char>,
 	first_inner: char,
@@ -481,6 +505,7 @@ const fn is_star_flanking_pair(
 	let right_ok = !last_space && (!last_punct || after_space || after_punct);
 	left_ok && right_ok
 }
+
 /// A hex color written as 3, 6 or 8 hex digits (no `#`; the 4-digit CSS form
 /// is not a swatch).
 fn hex_color(hex: &str) -> Option<Rgba8> {
@@ -972,7 +997,10 @@ impl<'s, 'a> Scanner<'s, 'a> {
 			let left = !space_after && (!punct_after || space_before || punct_before);
 			let right = !space_before && (!punct_before || space_after || punct_after);
 			if ch == b'*' {
-				(left, right)
+				(
+					left || !space_after && before.is_some_and(is_unspaced),
+					right || !space_before && after.is_some_and(is_unspaced),
+				)
 			} else {
 				(left && (!right || punct_before), right && (!left || punct_after))
 			}
@@ -1352,6 +1380,25 @@ impl<'s, 'a> Scanner<'s, 'a> {
 		let mut end = rest
 			.find(|c: char| c.is_whitespace() || c == '<' || (in_brackets && c == ']'))
 			.unwrap_or(rest.len());
+		// A script without spaces runs on past the parenthesis around the link:
+		// `(https://example.com)ครับ`, `(https://example.com)**ครับ`.
+		let mut depth = 0usize;
+		for (at, c) in rest[..end].char_indices() {
+			match c {
+				'(' => depth += 1,
+				')' if depth > 0 => depth -= 1,
+				')' if rest[at..end]
+					.trim_start_matches([
+						')', ']', '*', '_', '~', '.', ',', ':', ';', '!', '?', '\'', '"',
+					])
+					.starts_with(|c: char| !c.is_ascii()) =>
+				{
+					end = at;
+					break;
+				},
+				_ => {},
+			}
+		}
 		let opens = xutf::UnitSet::new(b"(").count::<xutf::Utf8>(&rest.as_bytes()[..end]);
 		let mut closes = xutf::UnitSet::new(b")").count::<xutf::Utf8>(&rest.as_bytes()[..end]);
 		while end > scheme {

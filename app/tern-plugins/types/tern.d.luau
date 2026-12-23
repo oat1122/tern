@@ -1292,6 +1292,10 @@ export type BrowserResult = {
 export type AgentBlock = {
 	pane: number, command: string?, model: string?, cwd: string,
 	state: "idle" | "working" | "waiting_input" | "exited", last_message: string?,
+	--- The agent chat it shows, as `<agent>:<session>`; absent for any other agent.
+	chat: string?,
+	--- The icon that chat wears on its tab and in the `@` list (`sign-teal-anchor`), unlike any other open chat's.
+	sign: string?,
 	--- Why a queued prompt could not be delivered (for example, omp needs updating).
 	delivery_error: string?,
 	--- The session file of the omp it runs, a path on the pane's host, as `tern inspect --json` lists it.

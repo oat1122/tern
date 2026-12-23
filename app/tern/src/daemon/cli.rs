@@ -75,7 +75,7 @@ pub(crate) const COMMANDS: [&str; 37] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 63] = [
+pub(crate) const SYNTAX: [(&str, &str); 64] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -106,10 +106,11 @@ pub(crate) const SYNTAX: [(&str, &str); 63] = [
 	("agents", "tern agents transcript AGENT [--last N] [--json]"),
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
 	("team", "tern team                                 "),
-	("team", "tern team start [--with AGENT,...] [--reviewer AGENT] GOAL|-"),
+	("team", "tern team agents                          "),
+	("team", "tern team start [--with MEMBER,...] [--reviewer MEMBER] GOAL|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
-	("team", "tern team done|block TASK TEXT|-"),
+	("team", "tern team done|block|drop TASK TEXT|-"),
 	("team", "tern team pass|reject TASK TEXT|-"),
 	("team", "tern team send NAME TEXT|-"),
 	("problem", "tern problem [--all]                      "),
@@ -177,6 +178,7 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	Some("daemon.cli.team_summary"),
+	Some("daemon.cli.team_agents_summary"),
 	None,
 	None,
 	Some("daemon.cli.team_ready_summary"),
@@ -369,6 +371,16 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			.map(str::to_owned)
 			.collect()
 	};
+	#[cfg(desktop)]
+	if let ["agents"] = words {
+		let agents = crate::team::crew::describe(&crate::team::crew::installed());
+		if json {
+			print_json(&agents)?;
+		} else {
+			out(agents.trim_end());
+		}
+		return Ok(ExitCode::SUCCESS);
+	}
 	let act = match words {
 		[] => None,
 		["start", rest @ ..] => Some(Act::Start {
@@ -386,6 +398,7 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
 		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),
 		["block", id, rest @ ..] => Some(Act::Block { task: task(id)?, note: text(rest)? }),
+		["drop", id, rest @ ..] => Some(Act::Drop { task: task(id)?, note: text(rest)? }),
 		["send", to, rest @ ..] => Some(Act::Send { to: (*to).to_owned(), text: text(rest)? }),
 		_ => return Err(wrong()),
 	};

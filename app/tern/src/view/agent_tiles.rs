@@ -32,10 +32,20 @@ pub(super) struct Offer {
 	pub command: String,
 }
 
-/// The tile icon of the agent `command` starts ([`Offer::command`]).
+/// The id of the agent `command` starts ([`Offer::command`], with or without
+/// flags after it).
+pub(super) fn id_of(command: &str) -> &str {
+	let mut words = command.split_whitespace();
+	let program = words.next().unwrap_or(command);
+	let id = words
+		.find(|word| *word != "acp")
+		.filter(|word| !word.starts_with('-'));
+	id.unwrap_or(program)
+}
+
+/// The tile icon of the agent `command` starts ([`id_of`]).
 pub(super) fn icon_of(command: &str) -> Icon {
-	let id = command.split_whitespace().last().unwrap_or(command);
-	Program::named(id).icon()
+	Program::named(id_of(command)).icon()
 }
 
 /// Every agent that can start now, omp first, as the palette lists them.

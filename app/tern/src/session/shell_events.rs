@@ -23,6 +23,10 @@ pub const ACP_SESSION_VAR: &str = "tern_acp_session";
 /// another chat: `<n> <agent>:<session>` ([`parse_sent`]).
 pub const SENT_VAR: &str = "tern_acp_sent";
 
+/// The OSC 1337 user variable `tern acp` sets to the chat
+/// (`<agent>:<session>`) its composer's `@` list stands on, `-` for none.
+pub const POINT_VAR: &str = "tern_acp_point";
+
 /// The chat session a [`SENT_VAR`] report names; the count before it only
 /// tells two reports apart.
 pub fn parse_sent(value: &str) -> Option<&str> {

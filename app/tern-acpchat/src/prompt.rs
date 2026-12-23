@@ -19,6 +19,7 @@ use stencil_image::Format;
 
 use crate::{
 	composer::{Attachment, media_kind},
+	mentions::Mention,
 	model,
 	peers::Peer,
 };
@@ -41,18 +42,24 @@ pub fn team_mode() -> ContentBlock {
 		TEAM,
 		"The user ticked Team in Tern for this message: you may start other agents and lead them, \
 		 without being asked in words. If the message asks for work that splits into parts, don't \
-		 do it yourself; run in your shell:\n\n  tern team start \"the goal, with all a teammate \
-		 needs to know\"\n\nTern opens the team's room beside this chat and a builder and a \
-		 reviewer in a tab after it, and the command answers with how to lead them. `--with \
-		 \"claude,codex\"` picks the builders yourself (one to three) and `--reviewer claude` the \
-		 reviewer; an unknown name lists the installed agents. The user approves your plan in that \
-		 room before anyone starts. If you are in a team at work already, go on with it (`tern \
-		 team` shows it; the teams of other chats are not yours). If the message is from the team \
-		 itself (a teammate, a review, the end of the work), do only what it says. For a question \
-		 or a small change just answer or do it, without a team.\n\nThe user ticked Team to watch \
-		 the agents work and to approve their plan: don't put your own subagents or workflows in \
-		 the team's place, which they can't see. If you don't start a team for work that splits, or \
-		 the command fails, tell the user so and why in your next reply, before you go on.",
+		 do it yourself; make this your first command, before you look into the work, so the user \
+		 sees the team open (you explore and plan once it is):\n\n  tern team start \"the goal, \
+		 with what you already know\"\n\nTern opens the team's room beside this chat and a builder \
+		 and a reviewer in a tab after it, and the command answers with how to lead them. You \
+		 choose who does what: `tern team agents` lists the installed agents, what each is good at, \
+		 whether it makes images, and its models and efforts. Run it before you start the team when \
+		 a part of the work needs something you can't do, such as making images, when another agent \
+		 does it better, or to give a member a model or effort that fits its part. Then name one to \
+		 three builders, each [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \
+		 \"Web=claude:sonnet:medium,Images=codex\"` and the reviewer with `--reviewer \
+		 claude:opus:high`. The user approves your plan in that room before anyone starts. If you \
+		 are in a team at work already the command says so: go on with it (`tern team` shows it; the \
+		 teams of other chats are not yours). If the message is from the team itself (a teammate, a \
+		 review, the end of the work), do only what it says. For a question or a small change just \
+		 answer or do it, without a team.\n\nThe user ticked Team to watch the agents work and to \
+		 approve their plan: don't put your own subagents or workflows in the team's place, which \
+		 they can't see. If you don't start a team for work that splits, or the command fails, tell \
+		 the user so and why in your next reply, before you go on.",
 	)
 }
 
@@ -63,19 +70,19 @@ pub fn team_mode() -> ContentBlock {
 pub fn colab_mode() -> ContentBlock {
 	told(
 		COLAB,
-		"Colab is on in Tern for this message: you may start Google Colab machines with \
-		 the `colab` command and spend the account's compute units, without asking first. Use one \
-		 for work too heavy for this computer (big builds, training, long data jobs); do anything \
-		 small here.\n\n  colab new -s NAME [--high-mem | --gpu T4|L4|A100|H100]   start a \
-		 machine\n  colab upload -s NAME FILE /content/FILE   send a file\n  colab ssh -s NAME -- \
-		 'COMMAND' </dev/null   run a command on it\n  colab download -s NAME /content/FILE FILE   \
-		 fetch a file\n  colab stop -s NAME   shut it down\n\nTake the cheapest machine that does \
-		 the job, under a new name that says what it is for. Then:\n- A machine takes one ssh at a \
-		 time. Put anything long in a script that logs to /content/JOB.log and notes its start and \
-		 end in /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  \
-		 trap 'echo \"JOB exit $? $(date +%s)\" >> /content/tern.jobs' EXIT\n  trap 'exit 143' TERM \
-		 INT HUP\n  COMMAND > /content/JOB.log 2>&1\n\nJOB is one word that says what it does; \
-		 COMMAND comes last, or under `set -e`. Upload the script, start it with `nohup setsid bash \
+		"Colab is on in Tern for this message: you may start Google Colab machines with the `colab` \
+		 command and spend the account's compute units, without asking first. Use one for work too \
+		 heavy for this computer (big builds, training, long data jobs); do anything small \
+		 here.\n\n  colab new -s NAME [--high-mem | --gpu T4|L4|A100|H100]   start a machine\n  \
+		 colab upload -s NAME FILE /content/FILE   send a file\n  colab ssh -s NAME -- 'COMMAND' \
+		 </dev/null   run a command on it\n  colab download -s NAME /content/FILE FILE   fetch a \
+		 file\n  colab stop -s NAME   shut it down\n\nTake the cheapest machine that does the job, \
+		 under a new name that says what it is for. Then:\n- A machine takes one ssh at a time. Put \
+		 anything long in a script that logs to /content/JOB.log and notes its start and end in \
+		 /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  trap \
+		 'echo \"JOB exit $? $(date +%s)\" >> /content/tern.jobs' EXIT\n  trap 'exit 143' TERM INT \
+		 HUP\n  COMMAND > /content/JOB.log 2>&1\n\nJOB is one word that says what it does; COMMAND \
+		 comes last, or under `set -e`. Upload the script, start it with `nohup setsid bash \
 		 /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. From those files Tern's \
 		 Colab panel shows the user that it works and for how long, tells them when it ended or \
 		 failed, and follows the log. Watch it yourself with `colab download`, which needs no ssh. \
@@ -92,15 +99,25 @@ pub fn colab_mode() -> ContentBlock {
 }
 
 /// What Claude reads with a prompt that names other chats by their block's
-/// number, which `SendMessage` knows nothing of: who `peers` are.
-pub fn blocks(peers: &[(u64, Peer)]) -> ContentBlock {
+/// number, which `SendMessage` knows nothing of: who `peers` are, and that the
+/// `gone` ones hear nothing.
+pub fn blocks(peers: &[(u64, Peer)], gone: &[Mention<'_>]) -> ContentBlock {
 	let mut text = "The user names Claude Code sessions by the number of the Tern block they run \
-	                in. SendMessage doesn't take these numbers; send to the address instead:"
+	                in, bare or as [name](chat://NUMBER/sign). SendMessage doesn't take these \
+	                numbers; send to the address instead:"
 		.to_owned();
 	for (block, peer) in peers {
 		// A chat names itself after its prompts: keep it from closing the tag.
 		let name = peer.name().replace(['<', '>', '\n'], " ");
 		let _ = write!(text, "\n- {block}: \"{name}\", send to {}", peer.address());
+	}
+	for chat in gone {
+		let _ = write!(
+			text,
+			"\n- {}: \"{}\" isn't open any more: tell the user, and don't send to another session in \
+			 its place",
+			chat.block, chat.name
+		);
 	}
 	told(BLOCKS, &text)
 }
@@ -189,7 +206,8 @@ impl Prompt {
 /// The blocks for draft `text` typed in `cwd` with pasted `attachments`.
 ///
 /// - The text itself, as typed.
-/// - Each `@path` (or `@'quoted path'`) naming something under `cwd`: when
+/// - Each `@path` (or `@'quoted path'`) naming something under `cwd`, closing
+///   punctuation and Thai words run on to it left out ([`mentioned`]): when
 ///   `caps.embedded_context` and it is a UTF-8 file of at most 256 KiB, a
 ///   text `resource` `{uri, text, mimeType}`; else a `resource_link`
 ///   `{uri: "file://<abs>", name: <rel>}`.
@@ -224,13 +242,13 @@ pub fn build(
 			let Some(root) = &root else {
 				continue;
 			};
-			let Ok(abs) = fs::canonicalize(root.join(word)) else {
+			let Some(abs) = mentioned(root, &word) else {
 				continue;
 			};
 			let Ok(name) = abs.strip_prefix(root) else {
 				continue;
 			};
-			if name.is_empty() || !links.insert(abs.clone()) {
+			if !links.insert(abs.clone()) {
 				continue;
 			}
 			if let Some(kind) = FileType::from_path(&abs)
@@ -423,9 +441,42 @@ pub fn media_paths(text: &str) -> Option<(Vec<Attachment>, String)> {
 	(!files.is_empty()).then(|| (files, other.join(" ")))
 }
 
+/// What may close the sentence a path ends.
+const CLOSING: [char; 7] = ['.', ',', ';', ':', '!', '?', ')'];
+
+/// What `@word` names under `root`, but not `root` itself: the whole word,
+/// else what is left without the punctuation and the Thai, written without
+/// spaces, that ran on after the path.
+fn mentioned(root: &Path, word: &str) -> Option<PathBuf> {
+	let find = |path: &str| {
+		let abs = fs::canonicalize(root.join(path)).ok()?;
+		let inside = abs.strip_prefix(root).is_ok_and(|name| !name.is_empty());
+		inside.then_some(abs)
+	};
+	if let Some(found) = find(word) {
+		return Some(found);
+	}
+	let thai = |c: char| matches!(c, '\u{E00}'..='\u{E7F}');
+	let mut rest = word;
+	loop {
+		let mut cut = rest.trim_end_matches(CLOSING);
+		if cut.len() == rest.len() {
+			cut = rest.trim_end_matches(thai);
+		}
+		// A folder isn't meant by the missing file in it.
+		if cut.len() == rest.len() || cut.is_empty() || cut.ends_with(['/', '\\']) {
+			return None;
+		}
+		if let Some(found) = find(cut) {
+			return Some(found);
+		}
+		rest = cut;
+	}
+}
+
 /// `word` as an existing absolute image file, trailing punctuation allowed.
 fn file_path(word: &str) -> Option<(PathBuf, FileType)> {
-	let trimmed = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+	let trimmed = word.trim_end_matches(CLOSING);
 	std::iter::once(word)
 		.chain((trimmed != word).then_some(trimmed))
 		.map(Path::new)
@@ -571,6 +622,33 @@ mod tests {
 		let without = build(&text, &root, vec![pasted], &acp::PromptCapabilities::new());
 		assert_eq!(without.blocks.iter().filter_map(image).count(), 0);
 		assert_eq!((without.images.len(), without.dropped), (0, 4));
+	}
+
+	#[test]
+	fn mentions_end_before_punctuation_and_thai_run_on_to_them() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = fs::canonicalize(dir.path()).unwrap();
+		fs::create_dir(root.join("src")).unwrap();
+		for name in ["src/a.rs", "src/b.rs", "src/แผน.md", "src/c.rsครับ"] {
+			fs::write(root.join(name), "x").unwrap();
+		}
+		let names = |text: &str| -> Vec<String> {
+			build(text, &root, Vec::new(), &acp::PromptCapabilities::new())
+				.blocks
+				.into_iter()
+				.filter_map(|block| match block {
+					ContentBlock::ResourceLink(link) => Some(link.name),
+					_ => None,
+				})
+				.collect()
+		};
+		assert_eq!(names("แก้ @src/a.rs, (@src/b.rs) @src/b.rs)."), ["src/a.rs", "src/b.rs"]);
+		assert_eq!(names("ดู @src/a.rsครับ, แล้ว @src/b.rs)ด้วย"), [
+			"src/a.rs", "src/b.rs"
+		]);
+		assert_eq!(names("@src/แผน.mdครับ"), ["src/แผน.md"]);
+		assert_eq!(names("@src/c.rsครับ"), ["src/c.rsครับ"], "a file of that very name");
+		assert!(names("@src/ไม่มี @ครับ @. @src/a.rsx").is_empty(), "no folder in its place");
 	}
 
 	#[test]

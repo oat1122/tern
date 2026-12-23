@@ -1030,6 +1030,9 @@ pub struct AgentTurn {
 	/// the window it moved from knew: what an omp that reported its session
 	/// before this window saw its output runs (`Pane::omp_session`).
 	pub listed_omp_session: Option<String>,
+	/// The chat (`<agent>:<session>`) it shows and the sign that chat wears
+	/// ([`crate::signs`]).
+	pub sign:               Option<(String, tern_icons::Sign)>,
 }
 
 /// What a pane's program signalled: alerts, bells, finished turns and
@@ -1148,6 +1151,7 @@ impl Pane {
 				carly_turn: false,
 				launching: false,
 				listed_omp_session: None,
+				sign: None,
 			},
 			commands: PaneCommands {
 				handles:    shell_events::HandleTracker::new(),
@@ -1288,6 +1292,13 @@ impl Pane {
 	pub fn busy(&self) -> bool {
 		!self.hibernated
 			&& (self.working() || (self.commands.running.is_some() && !self.commands.reports))
+	}
+
+	/// The sign of the chat it shows ([`crate::signs`]); `None` once that
+	/// chat has ended and for anything but a chat.
+	pub fn sign(&self) -> Option<tern_icons::Sign> {
+		let (_, sign) = self.agent.sign.as_ref()?;
+		self.is_agent().then_some(*sign)
 	}
 
 	/// Whether its agent works on the prompt Carly handed it: the turn is

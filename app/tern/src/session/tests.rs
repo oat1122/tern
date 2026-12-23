@@ -484,6 +484,25 @@ fn an_agent_leads_the_team_it_starts_and_the_keyboard_stays() {
 	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
 	s.team_act(lead, add).expect("the lead plans");
 	assert!(s.lead_team(lead, "another".into(), crew()).is_err(), "one team at a time");
+
+	// What it waits on the user for stays in the inbox until that changes.
+	let listed = |s: &Session| -> Vec<(u64, String)> {
+		s.inbox
+			.entries()
+			.iter()
+			.map(|e| (e.pane, e.detail.clone()))
+			.collect()
+	};
+	let team = s.teams[0].id;
+	s.team_waits(team, Some("plan".into()));
+	s.team_waits(team, Some("quiet".into()));
+	assert_eq!(listed(&s), [(lead, "quiet".into())]);
+	s.close_pane(lead);
+	s.team_waits(team, Some("quiet".into()));
+	assert_eq!(listed(&s), [(beside[0], "quiet".into())], "another member tells it");
+	s.team_waits(team, None);
+	assert!(s.inbox.is_empty());
+	assert_eq!(s.pane(beside[0]).and_then(|p| p.signals.alert), None);
 }
 
 /// A lead, a builder and a reviewer, each running `command`.
@@ -568,6 +587,13 @@ fn teams_at_work_side_by_side_keep_apart() {
 		.find(|p| s.team_of(p.id).is_none() && p.team().is_none());
 	let shell = shell.expect("the first shell").id;
 	assert!(read(&s, shell).contains("Goal: one") && read(&s, shell).contains("Goal: two"));
+
+	let calls = |s: &Session| -> Vec<u64> { s.inbox.entries().iter().map(|e| e.pane).collect() };
+	s.team_waits(one, Some("plan".into()));
+	s.team_waits(two, Some("plan".into()));
+	assert_eq!(calls(&s).len(), 2, "each has its own entry");
+	s.team_waits(one, None);
+	assert_eq!(calls(&s), [leads[1]]);
 
 	s.stop_team(one);
 	assert_eq!(ring(&s, leads[0]), None);

@@ -164,6 +164,8 @@ pub mod picture;
 pub mod pip;
 pub mod place;
 pub mod plugins;
+#[cfg(desktop)]
+mod pointing;
 pub mod power_off;
 pub mod prefs;
 #[cfg(desktop)]
@@ -190,6 +192,8 @@ pub mod remoteworld;
 #[cfg(native)]
 pub mod replay;
 pub(crate) mod replica;
+#[cfg(desktop)]
+mod reply_bar;
 #[cfg(desktop)]
 pub mod report;
 pub mod retro;
@@ -1094,6 +1098,7 @@ impl Tern {
 		termlinks::install(&mut app);
 		#[cfg(desktop)]
 		{
+			reply_bar::install(&mut app);
 			managed::subscribe(&mut app);
 			cloud_env::install(&mut app);
 			pair::install(&mut app);

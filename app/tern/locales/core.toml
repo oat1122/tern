@@ -18636,6 +18636,51 @@ vi = "Trả lời bằng phần đã chọn"
 zh-Hans = "引用选中内容回复"
 zh-Hant = "引用選中內容回覆"
 
+[core.reply_bar.reply]
+en = "Reply"
+ar = "رد"
+bg = "Отговор"
+bn = "উত্তর দিন"
+cs = "Odpovědět"
+da = "Svar"
+de = "Antworten"
+el = "Απάντηση"
+es = "Responder"
+et = "Vasta"
+fa = "پاسخ"
+fi = "Vastaa"
+fil = "Sumagot"
+fr = "Répondre"
+he = "השב"
+hi = "जवाब दें"
+hr = "Odgovori"
+hu = "Válasz"
+id = "Balas"
+it = "Rispondi"
+ja = "返信"
+kk = "Жауап беру"
+ko = "답장"
+lt = "Atsakyti"
+ms = "Balas"
+nb = "Svar"
+nl = "Antwoorden"
+pl = "Odpowiedz"
+pt-BR = "Responder"
+pt-PT = "Responder"
+ro = "Răspunde"
+ru = "Ответить"
+si = "පිළිතුරු දෙන්න"
+sk = "Odpovedať"
+sr = "Одговори"
+sv = "Svara"
+th = "ตอบกลับ"
+tr = "Yanıtla"
+uk = "Відповісти"
+ur = "جواب دیں"
+vi = "Trả lời"
+zh-Hans = "回复"
+zh-Hant = "回覆"
+
 [core.menus.copy_table]
 en = "Copy table"
 ar = "نسخ الجدول"
@@ -19940,6 +19985,130 @@ ur = "لنک کھولیں"
 vi = "Mở liên kết"
 zh-Hans = "打开链接"
 zh-Hant = "開啟連結"
+
+[core.menus.sign]
+en = "Sign"
+th = "สัญลักษณ์"
+
+[core.signs.label]
+en = "{thing}, {color}"
+th = "{thing} สี{color}"
+
+[core.signs.anchor]
+en = "Anchor"
+th = "สมอ"
+
+[core.signs.apple]
+en = "Apple"
+th = "แอปเปิล"
+
+[core.signs.boat]
+en = "Boat"
+th = "เรือ"
+
+[core.signs.cherry]
+en = "Cherry"
+th = "เชอร์รี"
+
+[core.signs.crown]
+en = "Crown"
+th = "มงกุฎ"
+
+[core.signs.cup]
+en = "Cup"
+th = "ถ้วย"
+
+[core.signs.flower]
+en = "Flower"
+th = "ดอกไม้"
+
+[core.signs.gem]
+en = "Gem"
+th = "เพชร"
+
+[core.signs.ghost]
+en = "Ghost"
+th = "ผี"
+
+[core.signs.gift]
+en = "Gift"
+th = "ของขวัญ"
+
+[core.signs.glasses]
+en = "Glasses"
+th = "แว่น"
+
+[core.signs.guitar]
+en = "Guitar"
+th = "กีตาร์"
+
+[core.signs.headphones]
+en = "Headphones"
+th = "หูฟัง"
+
+[core.signs.key]
+en = "Key"
+th = "กุญแจ"
+
+[core.signs.leaf]
+en = "Leaf"
+th = "ใบไม้"
+
+[core.signs.mountain]
+en = "Mountain"
+th = "ภูเขา"
+
+[core.signs.pizza]
+en = "Pizza"
+th = "พิซซ่า"
+
+[core.signs.plane]
+en = "Plane"
+th = "เครื่องบิน"
+
+[core.signs.rocket]
+en = "Rocket"
+th = "จรวด"
+
+[core.signs.shirt]
+en = "Shirt"
+th = "เสื้อ"
+
+[core.signs.tent]
+en = "Tent"
+th = "เต็นท์"
+
+[core.signs.tree]
+en = "Tree"
+th = "ต้นไม้"
+
+[core.signs.trophy]
+en = "Trophy"
+th = "ถ้วยรางวัล"
+
+[core.signs.umbrella]
+en = "Umbrella"
+th = "ร่ม"
+
+[core.signs.color_teal]
+en = "teal"
+th = "เขียวน้ำทะเล"
+
+[core.signs.color_pink]
+en = "pink"
+th = "ชมพู"
+
+[core.signs.color_olive]
+en = "olive"
+th = "เขียวมะกอก"
+
+[core.signs.color_brown]
+en = "brown"
+th = "น้ำตาล"
+
+[core.signs.color_slate]
+en = "slate"
+th = "เทาฟ้า"
 
 [core.menus.color]
 en = "Color"

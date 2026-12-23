@@ -80,6 +80,11 @@ impl Browse {
 		Self { at: None, draft: String::new() }
 	}
 
+	/// Whether an entry shows in place of the draft.
+	pub(crate) const fn active(&self) -> bool {
+		self.at.is_some()
+	}
+
 	/// Ends browsing after submission.
 	pub(crate) fn reset(&mut self) {
 		self.at = None;

@@ -844,6 +844,7 @@ impl Chat {
 			path: std::ffi::OsString::new(),
 			fork: None,
 			block_of: None,
+			chats: None,
 			tern_version: "1.0.0".to_owned(),
 			exe: None,
 			mcp_servers: Vec::new(),
@@ -1687,15 +1688,15 @@ fn preempted_turns_quiet_cancellations_without_hiding_failures() {
 #[test]
 fn composer_placeholder_uses_session_title_once_named() {
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity", false)).unwrap(),
 		json!([{"t": "“Frame queue”", "s": "em"}])
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("   "), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("   "), "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(None, "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(None, "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 }
@@ -1839,4 +1840,113 @@ fn a_pasted_api_key_never_lands_in_the_draft() {
 	// The field took it: an empty one signs in with nothing.
 	chat.press("enter");
 	assert_eq!(chat.sent(1), ["authenticate"]);
+}
+
+/// The form `elicitation/create` that request `id` asks in `session`.
+fn form(id: u64, session: &str) -> Event {
+	let request = serde_json::from_value(json!({
+		"mode": "form", "sessionId": session, "message": "Which one?",
+		"requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}},
+	}))
+	.expect("an elicitation");
+	Event::Elicitation { id: json!(id), request, order: vec!["name".to_owned()] }
+}
+
+#[test]
+fn a_question_for_a_turn_being_stopped_is_answered_cancelled() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.app.event(&mut chat.ui, form(1, "s1"));
+	chat.app.show_waiting();
+	assert!(chat.app.overlays.modal(), "asked while the turn runs");
+	chat.app.cancel_turn(&mut chat.ui);
+	assert!(!chat.app.overlays.modal());
+
+	chat.app.event(&mut chat.ui, form(2, "s1"));
+	chat.app.show_waiting();
+	assert!(!chat.app.overlays.modal(), "the stop crossed it");
+	let answered = |wire: &[Value], id: u64| {
+		wire
+			.iter()
+			.any(|m| m["id"] == id && m["result"]["action"] == "cancel")
+	};
+	let wire = chat.wire_until(|wire| answered(wire, 2));
+	assert!(answered(&wire, 1) && answered(&wire, 2), "{wire:?}");
+
+	// Another session's question isn't the turn's.
+	chat.app.event(&mut chat.ui, form(3, "other"));
+	chat.app.show_waiting();
+	assert!(chat.app.overlays.modal());
+}
+
+#[test]
+fn prompts_queued_for_a_session_left_or_never_opened_go_back_to_the_composer() {
+	let new = |p: &Pending| matches!(p, Pending::New(..));
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("work", Delivery::Interrupt);
+	chat.submit("one", Delivery::FollowUp);
+	chat.submit("two", Delivery::FollowUp);
+	chat.submit("/new", Delivery::Interrupt);
+	assert!(chat.app.prompts.queue.is_empty());
+	assert_eq!(chat.app.draft.composer.text, "one\ntwo");
+
+	// Written for the new session: it goes there, or back if there is none.
+	chat.app.draft.composer.set("", None);
+	chat.submit("three", Delivery::Interrupt);
+	chat.reply(new, Err(RpcError::new(-32603, "no")));
+	assert!(chat.app.prompts.queue.is_empty());
+	assert_eq!(chat.app.draft.composer.text, "three");
+	assert_eq!(chat.prompted(1), ["work"]);
+
+	chat.app.draft.composer.set("", None);
+	chat.submit("/new", Delivery::Interrupt);
+	chat.submit("four", Delivery::Interrupt);
+	chat.reply(new, Ok(json!({"sessionId": "s2"})));
+	assert_eq!(chat.prompted(2), ["work", "four"]);
+	assert_eq!(chat.app.draft.composer.text, "");
+}
+
+#[test]
+fn a_command_after_a_rewind_still_leads_its_prompt() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("first", Delivery::Interrupt);
+	chat.stream("an answer");
+	chat.answer(Some("first"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("second", Delivery::Interrupt);
+	chat.answer(Some("second"), Ok(json!({"stopReason": "end_turn"})));
+	let entry = chat
+		.app
+		.transcript
+		.items()
+		.iter()
+		.rposition(|item| matches!(item.entry, Entry::User(_)))
+		.expect("a prompt");
+	chat.app.rewind(entry);
+	assert_eq!(chat.app.draft.composer.text, "second");
+	chat.reply(|p| matches!(p, Pending::New(..)), Ok(json!({"sessionId": "s2"})));
+	chat.submit("/compact now", Delivery::Interrupt);
+	assert_eq!(chat.prompted(3)[2], "/compact now");
+	let wire = chat.wire(4);
+	let prompt = wire.last().expect("the prompt")["params"]["prompt"].to_string();
+	assert!(prompt.contains("Prior conversation"), "{prompt}");
+}
+
+#[test]
+fn a_prompt_queued_before_a_rewind_follows_the_text_it_brings_back() {
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.submit("first", Delivery::Interrupt);
+	chat.answer(Some("first"), Ok(json!({"stopReason": "end_turn"})));
+	let entry = chat
+		.app
+		.transcript
+		.items()
+		.iter()
+		.position(|item| matches!(item.entry, Entry::User(_)))
+		.expect("a prompt");
+	chat.submit("/new", Delivery::Interrupt);
+	chat.submit("later", Delivery::Interrupt);
+	assert_eq!(chat.app.prompts.queue.len(), 1, "it waits for the session to open");
+	chat.app.rewind(entry);
+	assert!(chat.app.prompts.queue.is_empty());
+	assert_eq!(chat.app.draft.composer.text, "first\nlater");
 }

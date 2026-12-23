@@ -29,7 +29,7 @@ use stencil_ui::{
 	top_layer::{Anchor, AnchorPlacement, AnchorSizing},
 	ui,
 };
-use tern_icons::Icon;
+use tern_icons::{HUES, Icon, Sign, THINGS};
 use tern_surface::Misspelling;
 
 use super::{Tern, ask, browser, commands::Command, file, guard, keys, tabbar};
@@ -804,6 +804,9 @@ fn open_pane_menu(
 		items.push(MenuItem::separator());
 	}
 	items.extend(layout_items(app));
+	if let Some(sign) = app.session.pane(id).and_then(Pane::sign) {
+		items.push(sign_item(id, sign));
+	}
 	items.push(MenuItem::separator());
 	let mut tools = Vec::new();
 	if shell {
@@ -1827,6 +1830,38 @@ fn swatches(id: u64, current: Option<TabColor>) -> MenuChild {
 		);
 		tab_menu_skin(ui, host);
 	})
+}
+
+/// The Sign submenu of the chat in block `id`, which wears `worn`
+/// ([`crate::signs`]): every object in the color it has, then its object in
+/// every color. One another chat wears changes places with it.
+fn sign_item(id: u64, worn: Sign) -> MenuItem {
+	let signs = MenuChild::new(move |ui, slot| {
+		let button = |ui: &mut Document, slot: NodeId, sign: Sign| {
+			let label = crate::signs::label(sign);
+			ui!(retain ui, slot =>
+				<button class="tn-sg" class:on={sign == worn} role="menuitemradio"
+					aria-checked={(sign == worn).to_string()} aria-label={label.as_str()} title={label.as_str()}
+					on:click={move |doc: &mut Document, _| {
+						super::defer(doc, move |app| {
+							app.session.set_sign(id, sign);
+							app.render();
+						});
+					}}><i:{sign.icon()}/></button>
+			);
+		};
+		let host = ui!(retain ui, slot => <span class="tn-sgs"/>);
+		for thing in 0..THINGS.len() {
+			button(ui, host, Sign::new(thing, worn.hue()));
+		}
+		ui!(retain ui, host => <span class="tn-sgs-l" aria-hidden="true"/>);
+		for hue in 0..HUES.len() {
+			button(ui, host, Sign::new(worn.thing(), hue));
+		}
+		tab_menu_skin(ui, host);
+	});
+	let label = stencil_i18n::tr!("core.menus.sign");
+	MenuItem::submenu(label.clone(), vec![MenuItem::bare_row(label, signs)]).lead(worn.icon())
 }
 
 /// Opens the rename field under the tab switcher (or the active tab),

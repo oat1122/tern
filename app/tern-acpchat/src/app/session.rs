@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
 	Start,
+	choices::Choices,
 	config::{choices, select_of},
 	model::{Entry, Tone},
 	osc,
@@ -290,8 +291,9 @@ impl App {
 
 	/// A new session at the user's word: from the running agent, else from a
 	/// new run of the one that exited. The open conversation stays until the
-	/// new session opens.
+	/// new session opens; what was queued for it goes back to the composer.
 	pub(super) fn start_over(&mut self) {
+		self.unqueue_all();
 		if self.agent.client.is_some() || self.agent.install.is_some() {
 			self.new_session();
 		} else {
@@ -677,6 +679,10 @@ impl App {
 		self.session.id = Some(id);
 		self.sign_in.signed_out = false;
 		self.index_session(None);
+		let offered = Choices::of(&self.transcript.session.config, self.session.legacy.as_ref());
+		if let Err(err) = offered.note(&self.launch.state_dir, &self.launch.agent.id) {
+			tracing::warn!(%err, "noting the agent's models failed");
+		}
 		// The agent reads the account's usage through a live session, so it
 		// has a full snapshot only once one exists.
 		if self.agent.quota.supported {

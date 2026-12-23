@@ -4109,6 +4109,25 @@ fn folded_work_blocks_mount_as_stubs_or_not_at_all_and_do_not_delay_the_bottom_a
 	);
 }
 
+/// The steps a run holds under its "+N" show only as icons: a failed one
+/// among them colours its tool's, as its line would be.
+#[test]
+fn a_failed_step_held_by_a_run_shows_on_its_icon() {
+	for failed in [false, true] {
+		let mut pane = Pane::new();
+		pane.work = true;
+		let mut blocks = vec![json!({"id": "q", "k": "md", "p": {"text": "Fix it"}})];
+		blocks.extend((0..12).map(|i| {
+			let status = if failed && i == 1 { "error" } else { "done" };
+			bash(&format!("t{i}"), &format!("Step {i}"), status)
+		}));
+		blocks.push(answer("a"));
+		pane.main(&blocks);
+		assert!(!all(&pane, ".sf-work-more").is_empty(), "it holds some");
+		assert_eq!(!all(&pane, ".sf-work-more-ic.failed").is_empty(), failed);
+	}
+}
+
 /// A run holding far more steps under its "+N" than the engine mounts live
 /// rows: the steps it holds take no room and are no items of their own, so
 /// the window reaches the blocks after the run on the same screen.

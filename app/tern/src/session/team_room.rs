@@ -102,6 +102,13 @@ impl Session {
 			.map(|pane| pane.id)
 	}
 
+	/// Whether the tab shown has the room of team number `team` in it.
+	pub fn shows_room(&self, team: u64) -> bool {
+		let shown = self.visible();
+		let mut rooms = self.panes.iter().filter(|pane| pane.team() == Some(team));
+		rooms.any(|room| shown.contains(&room.id))
+	}
+
 	/// Goes to the room of team number `team`, opened again beside its lead if
 	/// it was closed, or with the lead gone beside the focused block. Its block.
 	pub fn show_room(&mut self, team: u64) -> u64 {

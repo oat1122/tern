@@ -16,9 +16,9 @@
 //! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
 //! room, opened again if it was closed. With several teams it says how many and
 //! opens a list of them, those that wait for the user first, whose plan can be
-//! approved right there. It wears a dot while a team waits on the user, and a
-//! toast, which leads to the room too, says so once when that starts out of
-//! sight of the room.
+//! approved right there. It wears a dot while a team waits on the user, which a
+//! card says too ([`crate::needs`]), or wrote to them out of sight of the room,
+//! which a toast shows once. Both lead to the room.
 
 use std::borrow::Cow;
 
@@ -29,19 +29,22 @@ use stencil_kit::{
 	TextAreaAction, TextAreaHandle, TextField, ToastLevel,
 };
 use stencil_math::Vec2;
-use stencil_ui::{Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, ui};
-use tern_icons::Icon;
+use stencil_ui::{
+	Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, top_layer::KeyScope, ui,
+};
+use tern_icons::{Icon, Sign};
 
 use super::{
-	Tern,
-	agent_tiles::{self, Offer},
+	Tern, agent_tiles,
 	block::{Factory, take_keys},
 	reactive::{self, Change, Phase, Reaction},
 	tabrow,
 };
 use crate::{
+	plugins::cx::agents::{effort, model},
+	program::Program,
 	session::{Pane, Session},
-	team::{Line, Member, Need, Phase as TeamPhase, Role, Said, Task, TaskState, Team},
+	team::{Line, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team, crew},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
@@ -84,13 +87,13 @@ pub struct Panel {
 #[derive(Clone, Copy, Default)]
 struct Seen {
 	/// [`Team::id`].
-	team:    u64,
-	/// It waited on the user.
-	waiting: bool,
+	team:   u64,
+	/// What it waited on the user for.
+	need:   Option<Need>,
 	/// How many lines its chat had.
-	lines:   usize,
+	lines:  usize,
 	/// Someone in it wrote to the user since its room was last in sight.
-	unread:  bool,
+	unread: bool,
 }
 
 /// The start form's fields.
@@ -240,6 +243,8 @@ fn popup(app: &mut Tern, fill: fn(&mut Tern, NodeId)) {
 		});
 	});
 	let ui = &mut app.ui;
+	// Esc closes the panel rather than stops the chat behind it.
+	ui.set_layer_key_scope(handle.root, KeyScope::Back);
 	ui.add_class(handle.root, "tn-team");
 	ui.attach_component_sheets(handle.root, HOST, &[SHEET]);
 	ui.on_action::<Action>(handle.root, |doc, action| {
@@ -315,13 +320,17 @@ fn sums_up(team: &Team) -> Cow<'static, str> {
 fn draw_list(app: &mut Tern, rows: NodeId) {
 	let mut teams: Vec<&Team> = app.session.teams.iter().collect();
 	teams.sort_by_key(|team| (team.needs_user().is_none(), !team.live()));
+	let sign = |team: &Team| {
+		let lead = app.session.pane(team.members[0].pane);
+		lead.and_then(Pane::sign).map_or(Icon::Users, Sign::icon)
+	};
 	let ui = &mut app.ui;
 	ui!(patch ui, rows =>
 		<div class="tn-team-teams">
 			for team in teams, key = team.id {
 				<div class="tn-team-row">
 					<button class="tn-team-go" on:click={Action::Room(team.id)}>
-						<i:users/>
+						<i:{sign(team)}/>
 						<span class="tn-team-g">{team.goal.lines().next().unwrap_or_default()}</span>
 						<span class="tn-team-l">{sums_up(team)}</span>
 						if let Some((done, count)) = team.done_of().filter(|_| !team.awaits_approval()) {
@@ -427,6 +436,13 @@ fn closed(app: &mut Tern) {
 	}
 }
 
+/// Goes to the room of the team the agent in block `pane` works for.
+pub(super) fn open(app: &mut Tern, pane: u64) {
+	if let Some(team) = app.session.team_of(pane).map(|team| team.id) {
+		go(app, team);
+	}
+}
+
 /// Closes the form or the list, if open.
 fn close(app: &mut Tern) {
 	if let Some(popover) = app.desktop.team.popover.take() {
@@ -435,78 +451,34 @@ fn close(app: &mut Tern) {
 	}
 }
 
-/// Who leads and reviews by default, the first one installed.
-const THINKERS: [&str; 3] = ["claude", "omp", "codex"];
-/// Who builds by default.
-const MAKERS: [&str; 3] = ["codex", "claude", "omp"];
-
-/// The command of the first of `ids` offered, else of the first offer.
-fn pick(offers: &[Offer], ids: &[&str]) -> String {
-	ids.iter()
-		.find_map(|id| offers.iter().find(|o| o.id == *id))
-		.unwrap_or(&offers[0])
-		.command
-		.clone()
+/// The members the user chose in the form, with a name each.
+fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
+	let unnamed = chosen
+		.into_iter()
+		.map(|(role, command)| (None, role, command))
+		.collect();
+	// Members without a name of their own can't have the same one.
+	seated(crew::seats(unnamed).unwrap_or_default())
 }
 
-/// The members with a name each, one word as the agents type them in
-/// `tern team send`.
-fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
-	let builders = chosen.iter().filter(|m| m.0 == Role::Builder).count();
-	let mut nth = 0;
-	chosen
+fn seated(seats: Vec<crew::Seat>) -> Vec<(String, Role, String)> {
+	seats
 		.into_iter()
-		.map(|(role, command)| {
-			let name = match role {
-				Role::Lead => String::from("Lead"),
-				Role::Reviewer => String::from("Reviewer"),
-				Role::Builder if builders == 1 => String::from("Builder"),
-				Role::Builder => {
-					nth += 1;
-					format!("Builder{nth}")
-				},
-			};
-			(name, role, command)
-		})
+		.map(|seat| (seat.name, seat.role, seat.command))
 		.collect()
 }
 
-/// The builders and the reviewer an agent asks for, of the agents `offers`
-/// holds; it names them by name or id, or leaves the choice to Tern.
-///
-/// # Errors
-/// An agent not offered; the error lists those that are, for the agent.
-fn crew(
-	offers: &[Offer],
-	with: &[String],
-	reviewer: Option<&str>,
-) -> Result<Vec<(String, Role, String)>, String> {
-	if offers.is_empty() {
-		return Err(String::from("no agent is installed; the user adds one in Settings › Agents"));
-	}
-	let find = |name: &str| {
-		offers
-			.iter()
-			.find(|o| o.id.eq_ignore_ascii_case(name) || o.name.eq_ignore_ascii_case(name))
-			.map(|o| o.command.clone())
-			.ok_or_else(|| {
-				let known: Vec<&str> = offers.iter().map(|o| o.id.as_str()).collect();
-				format!("there is no agent {name}; installed: {}", known.join(", "))
-			})
-	};
-	let mut chosen = Vec::new();
-	for name in with {
-		chosen.push((Role::Builder, find(name)?));
-	}
-	if chosen.is_empty() {
-		chosen.push((Role::Builder, pick(offers, &MAKERS)));
-	}
-	let reviewer = match reviewer {
-		Some(name) => find(name)?,
-		None => pick(offers, &THINKERS),
-	};
-	chosen.push((Role::Reviewer, reviewer));
-	Ok(named(chosen))
+/// The installed agents, for a lead to pick its team from.
+fn agents(app: &Tern) -> Vec<crew::Agent> {
+	agent_tiles::offers(&app.session.agents)
+		.into_iter()
+		.map(|offer| crew::Agent {
+			choices: crate::acp::choices(&offer.id),
+			id:      offer.id,
+			name:    offer.name,
+			command: offer.command,
+		})
+		.collect()
 }
 
 /// Starts a team led by the agent in block `lead`, as it asked
@@ -524,14 +496,19 @@ pub(super) fn start_led(
 	if !crate::session::hosts::on_this_machine(app.session.current_host()) {
 		return Err(String::from("a team works on this computer only, not on a remote host"));
 	}
-	let others = crew(&agent_tiles::offers(&app.session.agents), with, reviewer)?;
-	app.session.lead_team(lead, goal, others)?;
+	let others = crew::crew(&agents(app), with, reviewer)?;
+	app.session.lead_team(lead, goal, seated(others))?;
 	Ok(())
 }
 
 /// Fills the popover's `root` with the start form.
 fn form(app: &mut Tern, root: NodeId) {
 	let offers = agent_tiles::offers(&app.session.agents);
+	let first = |ids: &[&str]| -> Option<String> {
+		let id = ids.iter().find(|id| offers.iter().any(|o| o.id == **id));
+		let offer = offers.iter().find(|o| id.is_none_or(|id| o.id == *id))?;
+		Some(offer.command.clone())
+	};
 	let here = crate::session::hosts::on_this_machine(app.session.current_host());
 	let ui = &mut app.ui;
 	if offers.is_empty() || !here {
@@ -558,10 +535,10 @@ fn form(app: &mut Tern, root: NodeId) {
 		.expect("mounted TextArea")
 		.area();
 	let rows = [
-		(Role::Lead, tr!("stage.team.lead"), Some(pick(&offers, &THINKERS))),
-		(Role::Builder, tr!("stage.team.builder"), Some(pick(&offers, &MAKERS))),
+		(Role::Lead, tr!("stage.team.lead"), first(&crew::THINKERS)),
+		(Role::Builder, tr!("stage.team.builder"), first(&crew::MAKERS)),
 		(Role::Builder, tr!("stage.team.second_builder"), None),
-		(Role::Reviewer, tr!("stage.team.reviewer"), Some(pick(&offers, &THINKERS))),
+		(Role::Reviewer, tr!("stage.team.reviewer"), first(&crew::THINKERS)),
 	];
 	let mut members = Vec::new();
 	for (role, label, chosen) in rows {
@@ -701,6 +678,16 @@ fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 	app.poll();
 }
 
+/// Why something stopped, in the user's language when Tern says so and not an
+/// agent, whose words are `text`.
+fn why(team: &Team, stuck: Option<Stuck>, text: &str) -> String {
+	match stuck {
+		Some(Stuck::Silent(at)) => tr!("stage.team.ended_silently", who = part(team, at)),
+		Some(Stuck::Left(at)) => tr!("stage.team.no_longer_runs", who = part(team, at)),
+		None => text.to_owned(),
+	}
+}
+
 /// The class and word of a task's state.
 fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	match task.state {
@@ -713,14 +700,30 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
-/// What the team waits on the user for, in words.
-fn need(need: Need) -> Cow<'static, str> {
-	match need {
-		Need::Approval => tr!("stage.team.plan_ready"),
-		Need::Paused => tr!("stage.team.paused"),
-		Need::Stalled => tr!("stage.team.stalled"),
-		Need::Blocked => tr!("stage.team.a_task_waits"),
-	}
+/// The tasks behind `need` of the team of block `pane`, a line each: its
+/// number, who has it and what it is, or why it is stuck.
+pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
+	let state = match need {
+		Need::Approval => TaskState::Proposed,
+		Need::Blocked => TaskState::Blocked,
+		Need::Paused | Need::Stalled => return Vec::new(),
+	};
+	let Some(team) = session.team_of(pane) else {
+		return Vec::new();
+	};
+	let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
+	team
+		.tasks
+		.iter()
+		.filter(|task| task.state == state)
+		.map(|task| {
+			let what = match need {
+				Need::Blocked => first(&why(team, task.stuck, &task.note)),
+				_ => first(&task.text),
+			};
+			format!("{} · {} · {what}", task.id, part(team, task.owner))
+		})
+		.collect()
 }
 
 /// What the user should know of the team as a whole; `None` when its members
@@ -733,7 +736,7 @@ fn status(team: &Team, folded: bool) -> Option<Cow<'static, str>> {
 		_ => team
 			.needs_user()
 			.filter(|&n| folded || n != Need::Blocked)
-			.map(need),
+			.map(Need::words),
 	}
 }
 
@@ -812,12 +815,13 @@ fn called(task: &Task) -> String {
 	format!("{}. {title} · {}", task.id, state(task).1)
 }
 
-/// What the user reads for member `at`: its part, numbered as in its name
-/// when it shares it.
+/// What the user reads for member `at`: the name the lead gave it, else its
+/// part, numbered as in its name when it shares it.
 fn part(team: &Team, at: usize) -> String {
 	let member = &team.members[at];
 	let part = match member.role {
 		Role::Lead => tr!("stage.team.lead_name"),
+		Role::Builder if !crew::unnamed(&member.name) => return member.name.clone(),
 		Role::Builder => tr!("stage.team.builder"),
 		Role::Reviewer => tr!("stage.team.reviewer_name"),
 	};
@@ -831,16 +835,29 @@ fn part(team: &Team, at: usize) -> String {
 	}
 }
 
-/// What `member` runs as: its model or agent, and what that was picked for or
-/// how hard it thinks (`Opus 5.6 · High`). `None` while unknown.
-fn runs_as(member: &Member) -> Option<String> {
-	fn first<'a>(words: [&'a str; 2]) -> Option<&'a str> {
-		words.into_iter().find(|word| !word.is_empty())
+/// What the agent in `pane` runs as: the model its chat shows and how hard that
+/// thinks (`Opus 5.6 · High`), its name until it says so. A `builder` the lead
+/// picked no model for shows that it makes images, which other agents can't.
+/// `None` while its block runs no agent.
+fn runs_as(pane: &Pane, builder: bool) -> Option<String> {
+	let command = pane.agent.command.as_deref()?;
+	let id = agent_tiles::id_of(command);
+	let agent = match Program::named(id) {
+		Program::Agent | Program::Other => id,
+		program => program.label(),
+	};
+	let picked = command.contains(" --model") || command.contains(" --effort");
+	if builder && !picked && crew::makes_images(id) {
+		return Some(format!("{agent} · {}", tr!("stage.team.makes_images")));
 	}
-	let runs = first([&member.model, &member.agent]);
-	let how = first([&member.skill, &member.effort]);
-	let words: Vec<&str> = runs.into_iter().chain(how).collect();
-	(!words.is_empty()).then(|| words.join(" · "))
+	let runs = model(pane).filter(|model| !model.trim().is_empty());
+	let runs = runs.unwrap_or_else(|| agent.to_owned());
+	let Some(effort) = effort(pane) else {
+		return Some(runs);
+	};
+	let mut effort = effort.chars();
+	let first = effort.next().map(|c| c.to_uppercase().collect::<String>());
+	Some(format!("{runs} · {}{}", first.unwrap_or_default(), effort.as_str()))
 }
 
 /// The files a task may change, by name: the folders they are in are the
@@ -883,6 +900,7 @@ fn head(team: &Team, line: &Line) -> String {
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
 		Said::Back(task) => tr!("stage.team.sends_back", task = task),
 		Said::Blocked(task) => tr!("stage.team.is_stuck", task = task),
+		Said::Dropped(task) => tr!("stage.team.takes_back", task = task),
 		Said::Problem => tr!("stage.team.found_problem").into_owned(),
 	};
 	format!("{who} · {what}")
@@ -939,70 +957,73 @@ pub(super) fn seat(app: &mut Tern, pane: u64) -> Option<Vec2> {
 	(rect.w > 0.0).then(|| Vec2::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0))
 }
 
-/// Whether the tab shown has the room of team number `team` in it.
-fn in_sight(session: &Session, team: u64) -> bool {
-	let shown = session.visible();
-	let mut rooms = session
-		.panes
-		.iter()
-		.filter(|pane| pane.team() == Some(team));
-	rooms.any(|room| shown.contains(&room.id))
-}
-
-/// Puts the teams on the button and in the open list, and what of them is out
-/// of sight in toasts that lead to their rooms.
+/// Puts the teams on the button and in the open list; a letter to the user in
+/// a room out of sight shows in a toast that leads there, and what a team waits
+/// for in the inbox. [`crate::needs`] asks for that with a card.
 fn sync(app: &mut Tern) {
 	let seen = std::mem::take(&mut app.desktop.team.seen);
 	let several = app.session.teams.len() > 1;
 	let mut toasts = Vec::new();
+	let mut waits = Vec::new();
 	let mut now = Vec::new();
 	for team in &app.session.teams {
 		let was = seen.iter().find(|was| was.team == team.id);
 		let was = was.copied().unwrap_or_default();
-		let shut = !in_sight(&app.session, team.id);
-		let goal = team.goal.lines().next().unwrap_or_default();
-		let needs = team.needs_user();
+		let shut = !app.session.shows_room(team.id);
+		let need = team.needs_user();
 		let lines = team.log.len();
 		let from = if was.lines > lines { 0 } else { was.lines };
 		let letter = letter(team, from).filter(|_| shut);
 		now.push(Seen {
 			team: team.id,
-			waiting: needs.is_some(),
+			need,
 			lines,
 			unread: shut && lines > 0 && (was.unread || letter.is_some()),
 		});
-		if let Some((from, words)) = letter {
-			let from = if several {
-				format!("{from} · {goal}")
-			} else {
-				from
-			};
+		if let Some((mut from, words)) = letter {
+			if several {
+				let goal = team.goal.lines().next().unwrap_or_default();
+				from = format!("{from} · {goal}");
+			}
 			toasts.push((team.id, from, words));
 		}
-		if let Some(needs) = needs.filter(|_| shut && !was.waiting) {
-			let title = if several {
-				goal.to_owned()
-			} else {
-				tr!("stage.team.agent_team").into_owned()
-			};
-			toasts.push((team.id, title, need(needs).into_owned()));
+		if need != was.need {
+			// The inbox keeps it, and the system tells it, unless the room is in
+			// sight.
+			let said = need
+				.filter(|_| shut || !app.session.window_focused)
+				.map(|need| need.words().into_owned());
+			waits.push((team.id, said));
+		}
+	}
+	for was in seen {
+		if was.need.is_some() && !now.iter().any(|team| team.team == was.team) {
+			waits.push((was.team, None));
 		}
 	}
 	let panel = &mut app.desktop.team;
 	if let Some((button, count)) = panel.button {
-		let waits = now.iter().any(|team| team.waiting || team.unread);
-		app.ui.toggle_class(button, "tn-team-waits", waits);
+		let dot = now.iter().any(|team| team.need.is_some() || team.unread);
+		app.ui.toggle_class(button, "tn-team-waits", dot);
 		app.ui.toggle_class(button, "many", several);
 		let many = tr!("stage.team.count", count = now.len());
 		app.ui.set_text(count, if several { &many } else { "" });
 	}
 	panel.seen = now;
 	let list = panel.list;
-	for (team, title, words) in toasts {
+	for (team, from, words) in toasts {
 		let label = tr!("stage.team.show_room");
 		let level = ToastLevel::Info;
-		stencil_kit::toast_action(&mut app.ui, level, &title, &words, &label, "", move |doc| {
+		stencil_kit::toast_action(&mut app.ui, level, &from, &words, &label, "", move |doc| {
 			super::defer(doc, move |app| go(app, team));
+		});
+	}
+	if !waits.is_empty() {
+		super::defer(&mut app.ui, move |app| {
+			for (team, said) in waits {
+				app.session.team_waits(team, said);
+			}
+			app.render();
 		});
 	}
 	if let Some(list) = list {
@@ -1096,6 +1117,10 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		let command = pane.and_then(|p| p.agent.command.as_deref());
 		agent_tiles::icon_of(command.unwrap_or_default())
 	};
+	let runs = |at: usize| {
+		let member = &team.members[at];
+		runs_as(app.session.pane(member.pane)?, member.role == Role::Builder)
+	};
 	// What its program says it does right now tells more than its part.
 	let does = |at: usize| {
 		let (turn, words) = turn(team, at);
@@ -1138,7 +1163,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 				for at in seats, key = at {
 					<button class="tn-team-seat" on:click={Action::Show(team.members[at].pane)}>
 						for (i, line) in says(at).into_iter(), key = i {
-							<span class="tn-team-say">{line.text.lines().next().unwrap_or_default()}</span>
+							<span class="tn-team-say">{why(team, line.stuck, &line.text).lines().next().unwrap_or_default().to_owned()}</span>
 						}
 						<span class={looks(team, at)} aria-hidden="true">
 							<span class="tn-team-ant"/>
@@ -1151,8 +1176,8 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 						</span>
 						<span class="tn-team-n">{part(team, at)}</span>
 						<span class="tn-team-w">{does(at)}</span>
-						if let Some(made) = runs_as(&team.members[at]) {
-							<span class="tn-team-w tn-team-as">{made}</span>
+						if let Some(runs) = runs(at) {
+							<span class="tn-team-w tn-team-as">{runs}</span>
 						}
 					</button>
 				}
@@ -1180,7 +1205,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 										if matches!(line.said, Said::Blocked(_) | Said::Problem) { <i:warn/> }
 										{head(team, line)}
 									</span>
-									<div class="tn-team-bb" class:cut={long(&line.text) && !whole.contains(&i)}>{line.text.as_str()}</div>
+									<div class="tn-team-bb" class:cut={long(&line.text) && !whole.contains(&i)}>{why(team, line.stuck, &line.text)}</div>
 									if long(&line.text) {
 										<button class="tn-team-more" on:click={Action::Whole(i)}>
 											{if whole.contains(&i) { tr!("stage.team.less") } else { tr!("stage.team.more") }}</button>
@@ -1230,7 +1255,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 										<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
 									}
 									if task.state == TaskState::Blocked {
-										<span class="tn-team-why">{task.note.as_str()}</span>
+										<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
 									}
 									if task.state == TaskState::Proposed && !task.files.is_empty() {
 										<span class="tn-team-why">{files(task)}</span>
@@ -1276,40 +1301,6 @@ mod tests {
 	use crate::team::Act;
 
 	#[test]
-	fn an_agent_picks_its_crew_by_name_or_leaves_it_to_tern() {
-		let offer = |id: &str, name: &str| Offer {
-			id:      id.into(),
-			name:    name.into(),
-			icon:    Icon::Users,
-			version: String::new(),
-			command: format!("tern acp {id}"),
-		};
-		let offers = [offer("claude", "Claude Code"), offer("codex", "Codex")];
-		let crew = |with: &[&str], reviewer| {
-			let with: Vec<String> = with.iter().map(|&w| w.to_owned()).collect();
-			super::crew(&offers, &with, reviewer)
-		};
-		let member = |name: &str, role, id: &str| (name.to_owned(), role, format!("tern acp {id}"));
-		assert_eq!(
-			crew(&[], None),
-			Ok(vec![
-				member("Builder", Role::Builder, "codex"),
-				member("Reviewer", Role::Reviewer, "claude"),
-			])
-		);
-		assert_eq!(
-			crew(&["claude code", "CODEX"], Some("codex")),
-			Ok(vec![
-				member("Builder1", Role::Builder, "claude"),
-				member("Builder2", Role::Builder, "codex"),
-				member("Reviewer", Role::Reviewer, "codex"),
-			])
-		);
-		let error = crew(&["gemini"], None).expect_err("not installed");
-		assert!(error.contains("claude, codex"), "names what it can pick: {error}");
-	}
-
-	#[test]
 	fn the_path_marks_whose_turn_it_is() {
 		let mut team = Team::new("ship it".into(), vec![
 			(1, "Lead".into(), Role::Lead),
@@ -1348,6 +1339,19 @@ mod tests {
 		assert!(of(0).ends_with(&part(&team, 0)), "the goal, from the user: {}", of(0));
 		assert!(of(1).contains(&part(&team, 0)) && of(1).contains(&part(&team, 2)), "{}", of(1));
 		assert!(of(1).ends_with('1'), "names the task: {}", of(1));
+	}
+
+	#[test]
+	fn a_builder_goes_by_the_name_its_lead_gave_it() {
+		let team = Team::new("ship it".into(), vec![
+			(1, "Lead".into(), Role::Lead),
+			(2, "Images".into(), Role::Builder),
+			(3, "Builder".into(), Role::Builder),
+			(4, "Reviewer".into(), Role::Reviewer),
+		])
+		.expect("a whole team");
+		assert_eq!(part(&team, 1), "Images");
+		assert_eq!(part(&team, 2), tr!("stage.team.builder"));
 	}
 
 	#[test]

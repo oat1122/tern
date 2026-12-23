@@ -241,6 +241,13 @@ pub fn model(pane: &Pane) -> Option<String> {
 	doc.chat_model().map(|node| content(doc, node))
 }
 
+/// How hard that model thinks (`high`), where the chip says so.
+pub fn effort(pane: &Pane) -> Option<String> {
+	let doc = chat(pane)?.doc();
+	let glyph = ops::find(doc, doc.chat_model()?, &|node| node.kind() == Kind::Effort)?;
+	Some(glyph.props().get("level")?.as_str()?.to_owned())
+}
+
 /// How many messages a transcript holds unless asked otherwise.
 const TRANSCRIPT_LAST: usize = 50;
 /// The most messages a transcript holds.
@@ -268,6 +275,8 @@ fn row_with_message(app: &Tern, pane: &Pane, message: Option<String>) -> Json {
 	value["delivery_error"] = json!(pane.agent.error);
 	value["last_message"] = message.into();
 	value["omp_session_file"] = json!(pane.omp_session());
+	value["chat"] = json!(pane.agent.sign.as_ref().map(|(chat, _)| chat));
+	value["sign"] = json!(pane.sign().map(tern_icons::Sign::name));
 	value
 }
 
@@ -804,6 +813,22 @@ mod tests {
 	}
 
 	#[test]
+	fn effort_is_the_level_of_the_models_glyph() {
+		let mut session = Session::new(Settings::default(), PathBuf::from("/tmp"), true);
+		let id = session.new_agent(PathBuf::from("/tmp"), String::from("neutral-agent"), None);
+		neutral_composer(&mut session, id, json!({"composerPart": "model", "text": "Opus"}));
+		assert_eq!(effort(session.pane(id).unwrap()), None);
+		let glyph = json!({"id": "k/effort", "k": "effort", "p": {"level": "high"}});
+		let frame = json!({"sf": "s:1", "s": 2, "ops": [["add", "k/effort", "k", null, glyph]]});
+		let pane = session.pane_mut(id).unwrap();
+		pane.term.as_mut().unwrap().respond(|screen| {
+			screen.feed(format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
+		});
+		assert_eq!(effort(pane).as_deref(), Some("high"));
+		assert_eq!(model(pane).as_deref(), Some("Opus"));
+	}
+
+	#[test]
 	fn a_neutral_chat_is_prompted_in_its_composer_unfocused_but_not_while_it_asks() {
 		let mut app = Tern::new(Session::new(Settings::default(), PathBuf::from("/tmp"), true));
 		let id = app
@@ -1105,9 +1130,10 @@ mod tests {
 		let dialect_input = fixture(&mut app.session, dialect);
 		// Tern's own chats say theirs does.
 		let acp_input = fixture(&mut app.session, acp);
-		for (id, input, features) in
-			[(dialect, &dialect_input, json!(["send"])), (acp, &acp_input, json!(["send", "interrupt"]))]
-		{
+		for (id, input, features) in [
+			(dialect, &dialect_input, json!(["send"])),
+			(acp, &acp_input, json!(["send", "interrupt"])),
+		] {
 			let hello = json!({"q": "hello", "v": [1], "app": "claude", "features": features});
 			feed(&mut app.session, id, format!("\x1b_tsp;q;{hello}\x1b\\").as_bytes());
 			app.session

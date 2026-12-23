@@ -12,11 +12,12 @@ use stencil_acp::{
 
 use super::{
 	App, Status, Turn, Ui,
-	requests::{Cancel, Pending},
+	requests::{Cancel, Pending, Waiting},
 	sign_in::auth_need,
 };
 use crate::{
 	composer::Attachment,
+	mentions,
 	model::{self, Entry, Tone, User},
 	osc, peers, prompt,
 	transcript::{End, drawable, now_ms},
@@ -424,8 +425,11 @@ impl App {
 				&& self.launch.agent.id == "claude"
 			{
 				let peers = peers::in_blocks(text, block_of);
-				if !peers.is_empty() {
-					built.blocks.push(prompt::blocks(&peers));
+				let gone: Vec<_> = mentions::find(text)
+					.filter(|chat| !peers.iter().any(|(block, _)| *block == chat.block))
+					.collect();
+				if !peers.is_empty() || !gone.is_empty() {
+					built.blocks.push(prompt::blocks(&peers, &gone));
 				}
 			}
 		}
@@ -507,7 +511,13 @@ impl App {
 			return;
 		}
 		if let Some(history) = self.transcript.rewind_context() {
-			built.blocks.insert(0, history);
+			// An agent reads its own commands off the first block.
+			let at = if self.names_command(&prompt.text) {
+				built.blocks.len()
+			} else {
+				0
+			};
+			built.blocks.insert(at, history);
 		}
 		self.transcript.submit_user(User {
 			attachments: built.media,
@@ -586,6 +596,15 @@ impl App {
 		}
 	}
 
+	/// Every queued prompt back into the composer, oldest first and ahead of
+	/// the draft: they were written for a session the chat leaves, or for one
+	/// that didn't open.
+	pub(super) fn unqueue_all(&mut self) {
+		while !self.prompts.queue.is_empty() {
+			self.unqueue();
+		}
+	}
+
 	/// Esc while busy: `session/cancel`; the agent requests the turn scopes
 	/// (permissions, Cursor's asks, elicitations of the session or of the
 	/// prompt request) close, answered cancelled. A turn the agent started
@@ -621,10 +640,26 @@ impl App {
 			acp::AGENT_METHOD_NAMES.session_cancel,
 			&acp::CancelNotification::new(session.clone()),
 		);
-		let prompts = self.requests.ids(|p| matches!(p, Pending::Prompt(_)));
-		self.cancel_scoped(&Cancel { session: Some(&*session.0), requests: &prompts });
+		self.cancel_asks(&session);
 		if agent {
 			self.end_agent_turn(ui, (osc::State::Idle, None));
+		}
+	}
+
+	/// Answers what the agent asks for the turn in `session` cancelled.
+	fn cancel_asks(&mut self, session: &acp::SessionId) {
+		let prompts = self.requests.ids(|p| matches!(p, Pending::Prompt(_)));
+		self.cancel_scoped(&Cancel { session: Some(&*session.0), requests: &prompts });
+	}
+
+	/// The agent asks the user something: its sheet opens in turn. Asked for a
+	/// turn the user is stopping (the two crossed) it is answered cancelled.
+	pub(super) fn asked(&mut self, waiting: Waiting) {
+		self.requests.wait(waiting);
+		if self.prompts.turn.as_ref().is_some_and(|t| t.stopping)
+			&& let Some(session) = self.session.id.clone()
+		{
+			self.cancel_asks(&session);
 		}
 	}
 }

@@ -23,9 +23,13 @@
 //! it pauses. Every message says which agent sent it and that it is not the
 //! user's word.
 
-use std::{collections::VecDeque, fmt::Write as _};
+use std::{borrow::Cow, collections::VecDeque, fmt::Write as _};
 
 use serde::{Deserialize, Serialize};
+use stencil_i18n::tr;
+
+#[cfg(desktop)]
+pub mod crew;
 
 /// Most agents in a team, the lead included.
 pub const MAX_MEMBERS: usize = 5;
@@ -114,6 +118,9 @@ pub struct Task {
 	pub state: TaskState,
 	/// What was last said about it: the result, or why it is blocked.
 	pub note:  String,
+	/// Why it is blocked when no agent said so; [`Self::note`] says it to the
+	/// agents.
+	pub stuck: Option<Stuck>,
 	/// What its builder hears when it takes the task up again, instead of the
 	/// first brief.
 	resume:    Option<String>,
@@ -123,38 +130,39 @@ pub struct Task {
 	reminded:  bool,
 }
 
+/// What blocks a task without an agent saying so; members as indices into
+/// [`Team::members`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuck {
+	/// It ended its turn twice without a report.
+	Silent(usize),
+	/// It is no longer running.
+	Left(usize),
+}
+
 /// One agent of the team.
 #[derive(Clone, Debug)]
 pub struct Member {
 	/// Its block.
-	pub pane:   u64,
+	pub pane:  u64,
 	/// What the others call it.
-	pub name:   String,
+	pub name:  String,
 	/// Its part.
-	pub role:   Role,
+	pub role:  Role,
 	/// What it is to hear next, oldest first.
-	pub queue:  VecDeque<Word>,
+	pub queue: VecDeque<Word>,
 	/// It works on a turn, as last seen ([`Team::observe`]).
-	busy:       bool,
+	busy:      bool,
 	/// What it heard last is a letter.
-	reading:    bool,
+	reading:   bool,
 	/// Its program ended.
-	pub gone:   bool,
+	pub gone:  bool,
 	/// It asked another agent something and has heard nothing since.
-	asked:      bool,
+	asked:     bool,
 	/// Messages it sent each member since a task last moved on.
-	chatter:    Vec<u8>,
+	chatter:   Vec<u8>,
 	/// What its last [`Act`] answered.
-	pub reply:  String,
-	/// What it runs as, in words for the user, each empty where unknown: its
-	/// agent (`Codex`),
-	pub agent:  String,
-	/// its model (`Opus 5.6`),
-	pub model:  String,
-	/// how hard that thinks (`High`),
-	pub effort: String,
-	/// and what it was picked for (`makes images`).
-	pub skill:  String,
+	pub reply: String,
 }
 
 /// Something a member is to hear.
@@ -180,7 +188,7 @@ pub enum Act {
 	Start {
 		/// What the user asked for.
 		goal:     String,
-		/// The agents that build, by name or id; none: Tern picks one.
+		/// The agents that build ([`crew::crew`]); none: Tern picks one.
 		with:     Vec<String>,
 		/// The agent that reviews; `None`: Tern picks it.
 		reviewer: Option<String>,
@@ -196,6 +204,13 @@ pub enum Act {
 	},
 	/// The plan is complete (the lead).
 	Ready,
+	/// Takes a task the user has not approved out of the plan (the lead).
+	Drop {
+		/// Its number.
+		task: u32,
+		/// Why.
+		note: String,
+	},
 	/// A task is finished and can be reviewed (its builder).
 	Done {
 		/// Its number.
@@ -237,13 +252,15 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
 	/// Who says it (index into [`Team::members`]); `None`: the user.
-	pub from: Option<usize>,
+	pub from:  Option<usize>,
 	/// Whom to; `None`: the user, or everyone.
-	pub to:   Option<usize>,
+	pub to:    Option<usize>,
 	/// What it is about.
-	pub said: Said,
+	pub said:  Said,
 	/// The words; may be empty.
-	pub text: String,
+	pub text:  String,
+	/// No agent's words: `text` is what the agents read of this.
+	pub stuck: Option<Stuck>,
 }
 
 /// What a [`Line`] is about; tasks by their number.
@@ -267,12 +284,14 @@ pub enum Said {
 	Blocked(u32),
 	/// The user lets it go on.
 	GoOn(u32),
+	/// The lead takes it out of the plan.
+	Dropped(u32),
 	/// A problem was put on record.
 	Problem,
 }
 
 /// Why a team waits on the user.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Need {
 	/// The plan is ready to approve.
 	Approval,
@@ -282,6 +301,18 @@ pub enum Need {
 	Stalled,
 	/// A task cannot go on.
 	Blocked,
+}
+
+impl Need {
+	/// What to see to, in words.
+	pub fn words(self) -> Cow<'static, str> {
+		match self {
+			Self::Approval => tr!("stage.team.plan_ready"),
+			Self::Paused => tr!("stage.team.paused"),
+			Self::Stalled => tr!("stage.team.stalled"),
+			Self::Blocked => tr!("stage.team.a_task_waits"),
+		}
+	}
 }
 
 /// A team of agents working toward one goal.
@@ -302,6 +333,10 @@ pub struct Team {
 	/// Nobody works and nothing is queued, though tasks are open or there is
 	/// no plan yet: the user has to look.
 	stalled:     bool,
+	/// It paused by itself, over too many messages, rather than for the user.
+	halted:      bool,
+	/// How often it asked something of the user ([`Self::calls`]).
+	calls:       u64,
 	/// The number of the newest task, removed ones included.
 	last_id:     u32,
 	/// Messages the agents sent each other.
@@ -351,10 +386,6 @@ impl Team {
 				asked: false,
 				chatter: vec![0; len],
 				reply: String::new(),
-				agent: String::new(),
-				model: String::new(),
-				effort: String::new(),
-				skill: String::new(),
 			})
 			.collect();
 		let mut team = Self {
@@ -365,6 +396,8 @@ impl Team {
 			phase: Phase::Planning,
 			ready: false,
 			stalled: false,
+			halted: false,
+			calls: 0,
 			last_id: 0,
 			messages: 0,
 			letters: Vec::new(),
@@ -436,6 +469,19 @@ impl Team {
 		}
 	}
 
+	/// How often it asked something of the user so far: a call the user put
+	/// off comes back when this grows.
+	pub const fn calls(&self) -> u64 {
+		self.calls
+	}
+
+	/// [`Self::needs_user`], unless the user paused the team: they know.
+	pub fn calls_user(&self) -> Option<Need> {
+		self
+			.needs_user()
+			.filter(|&need| need != Need::Paused || self.halted)
+	}
+
 	/// Whether blocked `task` can go on: its builder is there to do it and the
 	/// reviewer to check it.
 	pub fn can_go_on(&self, task: &Task) -> bool {
@@ -481,7 +527,8 @@ impl Team {
 		if let Act::Done { note, .. }
 		| Act::Pass { note, .. }
 		| Act::Reject { note, .. }
-		| Act::Block { note, .. } = &act
+		| Act::Block { note, .. }
+		| Act::Drop { note, .. } = &act
 			&& (note.trim().is_empty() || note.len() > MAX_TEXT)
 		{
 			return Err(format!("say in 1 to {MAX_TEXT} bytes what you did, checked or need"));
@@ -499,9 +546,24 @@ impl Team {
 				if !std::mem::replace(&mut self.ready, true) {
 					self.tell(Some(me), None, Said::Plan, String::new());
 				}
+				self.calls += 1;
 				Ok(String::from(
-					"the user sees the plan now; end your turn, you hear from the team when needed",
+					"the user sees the plan now, with a button to approve it. Only that button starts \
+					 the tasks: if they tell you in words to go on, ask them to press it. End your \
+					 turn, you hear from the team when needed",
 				))
+			},
+			Act::Drop { task, note } => {
+				if role != Role::Lead {
+					return Err(String::from("only the lead takes a task out of the plan"));
+				}
+				let at = self.position(task)?;
+				if self.tasks[at].state != TaskState::Proposed {
+					return Err(format!("the user approved task {task} already; it stays"));
+				}
+				self.tell(Some(me), None, Said::Dropped(task), note);
+				self.take_out(at);
+				Ok(format!("task {task} is out of the plan"))
 			},
 			Act::Done { task, note } => {
 				let at = self.task(task, TaskState::Working)?;
@@ -511,8 +573,7 @@ impl Team {
 				let reviewer = self.with_role(Role::Reviewer);
 				self.tell(Some(me), Some(reviewer), Said::Done(task), note.clone());
 				if self.members[reviewer].gone {
-					let why = format!("{} is no longer running", self.members[reviewer].name);
-					self.stuck(at, why);
+					self.stuck(at, Stuck::Left(reviewer));
 					self.assign();
 					return Ok(format!(
 						"nobody is left to review task {task}; it waits for the user; end your turn"
@@ -568,12 +629,16 @@ impl Team {
 			files: files.into_iter().filter(|f| !f.trim().is_empty()).collect(),
 			state: TaskState::Proposed,
 			note: String::new(),
+			stuck: None,
 			resume: None,
 			rounds: 0,
 			reminded: false,
 		});
 		self.ready = false;
-		Ok(format!("task {id} proposed; run `tern team ready` when the plan is complete"))
+		Ok(format!(
+			"task {id} proposed; it waits for the user's approval, so run `tern team ready` when the \
+			 plan is complete"
+		))
 	}
 
 	/// Reviewer `me` sends `task` back to its builder, or to the user once it
@@ -625,7 +690,7 @@ impl Team {
 			self.messages += 1;
 			self.tell(Some(me), None, Said::Words, text.to_owned());
 			if self.live() && self.messages >= MAX_MESSAGES {
-				self.phase = Phase::Paused;
+				self.halt();
 			}
 			return Ok(String::from(
 				"the user reads it in the team's panel; don't wait for an answer",
@@ -660,7 +725,7 @@ impl Team {
 		self.letter(me, to);
 		self.stalled = false;
 		if self.messages >= MAX_MESSAGES {
-			self.phase = Phase::Paused;
+			self.halt();
 		}
 		Ok(format!("{} hears it after its current turn", self.members[to].name))
 	}
@@ -707,7 +772,7 @@ impl Team {
 	}
 
 	fn tell(&mut self, from: Option<usize>, to: Option<usize>, said: Said, text: String) {
-		self.log.push(Line { from, to, said, text });
+		self.log.push(Line { from, to, said, text, stuck: None });
 	}
 
 	/// The user approves the proposed tasks: the builders start.
@@ -739,23 +804,38 @@ impl Team {
 		else {
 			return;
 		};
+		// Before that the lead is still adding tasks.
+		let handed_in = self.ready || self.phase != Phase::Planning;
+		self.take_out(at);
+		let lead = self.with_role(Role::Lead);
+		if self.tasks.is_empty() && handed_in && !self.members[lead].gone {
+			let text = "The user took every task out of the plan. Ask what they want instead, then \
+			            propose tasks again with `tern team add` and `tern team ready`.";
+			self.members[lead].queue.push_back(text.to_owned().into());
+		}
+	}
+
+	/// Task `at` leaves the plan; a team left without any plans again.
+	fn take_out(&mut self, at: usize) {
 		self.tasks.remove(at);
 		self.progress();
 		if !self.tasks.is_empty() {
 			self.close();
 			return;
 		}
-		// Before that the lead is still adding tasks.
-		let handed_in = std::mem::take(&mut self.ready) || self.phase != Phase::Planning;
+		self.ready = false;
 		if self.phase == Phase::Running {
 			self.phase = Phase::Planning;
 		}
-		let lead = self.with_role(Role::Lead);
-		if handed_in && !self.members[lead].gone {
-			let text = "The user took every task out of the plan. Ask what they want instead, then \
-			            propose tasks again with `tern team add` and `tern team ready`.";
-			self.members[lead].queue.push_back(text.to_owned().into());
+	}
+
+	/// Pauses the team for the user to look at.
+	fn halt(&mut self) {
+		if self.phase != Phase::Paused {
+			self.halted = true;
+			self.calls += 1;
 		}
+		self.phase = Phase::Paused;
 	}
 
 	/// The user lets blocked task `id` go on, with `note` for its builder.
@@ -791,6 +871,7 @@ impl Team {
 		if !self.live() {
 			return;
 		}
+		self.halted = false;
 		if paused {
 			self.phase = Phase::Paused;
 		} else if self.phase == Phase::Paused {
@@ -835,8 +916,7 @@ impl Team {
 		let Some(task) = open else { return };
 		let id = self.tasks[task].id;
 		if std::mem::replace(&mut self.tasks[task].reminded, true) {
-			let note = format!("{} ended its turn twice without reporting", self.members[at].name);
-			self.stuck(task, note);
+			self.stuck(task, Stuck::Silent(at));
 			self.assign();
 			return;
 		}
@@ -863,7 +943,6 @@ impl Team {
 		self.members[at].queue.clear();
 		self.members[at].busy = false;
 		let reviewer = self.members[at].role == Role::Reviewer;
-		let note = format!("{} is no longer running", self.members[at].name);
 		for task in 0..self.tasks.len() {
 			let hit = match self.tasks[task].state {
 				TaskState::Proposed | TaskState::Todo | TaskState::Working => {
@@ -873,7 +952,7 @@ impl Team {
 				TaskState::Done | TaskState::Blocked => false,
 			};
 			if hit {
-				self.stuck(task, note.clone());
+				self.stuck(task, Stuck::Left(at));
 			}
 		}
 		self.assign();
@@ -944,6 +1023,7 @@ impl Team {
 		}
 		if std::mem::replace(&mut self.roused, true) || self.members[lead].gone {
 			self.stalled = true;
+			self.calls += 1;
 			return true;
 		}
 		let text = format!(
@@ -1040,17 +1120,34 @@ impl Team {
 	}
 
 	/// Task `at` cannot go on, though no member said so.
-	fn stuck(&mut self, at: usize, note: String) {
+	fn stuck(&mut self, at: usize, why: Stuck) {
 		let Task { owner, id, .. } = self.tasks[at];
-		self.tell(Some(owner), None, Said::Blocked(id), note.clone());
-		self.moved(at, TaskState::Blocked, note);
+		let text = match why {
+			Stuck::Silent(who) => {
+				format!("{} ended its turn twice without reporting", self.members[who].name)
+			},
+			Stuck::Left(who) => format!("{} is no longer running", self.members[who].name),
+		};
+		self.log.push(Line {
+			from:  Some(owner),
+			to:    None,
+			said:  Said::Blocked(id),
+			text:  text.clone(),
+			stuck: Some(why),
+		});
+		self.moved(at, TaskState::Blocked, text);
+		self.tasks[at].stuck = Some(why);
 	}
 
 	/// Moves task `at` on: the counters that watch for idling start over.
 	fn moved(&mut self, at: usize, state: TaskState, note: String) {
+		if state == TaskState::Blocked {
+			self.calls += 1;
+		}
 		let task = &mut self.tasks[at];
 		task.state = state;
 		task.note = note;
+		task.stuck = None;
 		task.reminded = false;
 		self.progress();
 	}
@@ -1128,7 +1225,9 @@ impl Team {
 			 \"src/a.rs,src/b/\" \"what to do, and how to tell it is done\"\n\n--files lists what \
 			 the task may change. Tasks naming the same file never run at once, so give each builder \
 			 files of its own where you can. When the plan is complete run `tern team ready` and end \
-			 your turn: the user approves it before anyone starts. `tern team` shows the tasks, \
+			 your turn: the user approves it with a button before anyone starts, and again whatever \
+			 you add later. `tern team drop NUMBER \"why\"` takes a task back that they have not \
+			 approved; do that first if they ask you to do it yourself. `tern team` shows the tasks, \
 			 `tern team send \"NAME\" \"…\"` writes to a member and `tern team send {USER} \"…\"` to \
 			 the user, in the team's panel. If the goal is unclear, ask the user before you \
 			 plan.\n\nThe user's goal:\n\n{}",

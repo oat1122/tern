@@ -15,7 +15,10 @@ use stencil_textbuf::segment::{
 };
 use tern_sdk::{Key, wire::Edit};
 
-use crate::history::{Browse, Dir, History};
+use crate::{
+	history::{Browse, Dir, History},
+	mentions,
+};
 
 /// Typing within this window joins one undo step.
 const UNDO_MERGE: Duration = Duration::from_millis(800);
@@ -231,6 +234,7 @@ impl Composer {
 		files.append(&mut self.attachments);
 		self.attachments = files;
 		self.redo.push(now);
+		self.browse.reset();
 		self.place(prev.cursor);
 		self.last_edit = None;
 		self.changed();
@@ -508,19 +512,30 @@ impl Composer {
 	}
 
 	/// Steps through the prompt history; stepping past the newest entry
-	/// restores the unsent draft. Returns whether history stepped.
+	/// restores the unsent draft. Leaving a draft is an undo step: editing the
+	/// entry ends browsing, and with it the way back down. Returns whether
+	/// history stepped.
 	fn browse_history(&mut self, dir: Dir) -> bool {
+		let left = !self.browse.active() && !self.text.is_empty();
 		let Some(text) = self.browse.step(&self.history, &self.text, dir) else {
 			return false;
 		};
+		if left {
+			self.save_undo();
+			self.redo.clear();
+		}
+		self.last_edit = None;
 		self.text = text;
 		self.place(self.text.len());
 		self.changed();
 		true
 	}
 
-	/// Moves the caret to byte offset `to`, ending the typing burst.
+	/// Moves the caret to byte offset `to`, ending the typing burst. A chat
+	/// named there is passed whole.
 	fn move_to(&mut self, to: usize) {
+		let to = mentions::across(&self.text, to)
+			.map_or(to, |chat| if to < self.at() { chat.start } else { chat.end });
 		if to != self.at() {
 			self.place(to.min(self.text.len()));
 			self.last_edit = None;
@@ -528,15 +543,23 @@ impl Composer {
 		}
 	}
 
-	/// Deletes bytes `[from, to)` as part of the typing burst.
+	/// Deletes bytes `[from, to)` as part of the typing burst, with the whole
+	/// of a chat named across either end.
 	fn remove(&mut self, from: usize, to: usize) {
 		if from == to {
 			return;
 		}
+		let (from, to) = self.whole(from, to);
 		self.record(true);
 		self.text.replace_range(from..to, "");
 		self.place(from);
 		self.changed();
+	}
+
+	/// `[from, to)` widened to hold whole the chats named across its ends.
+	fn whole(&self, from: usize, to: usize) -> (usize, usize) {
+		let across = |at| mentions::across(&self.text, at);
+		(across(from).map_or(from, |chat| chat.start), across(to).map_or(to, |chat| chat.end))
 	}
 
 	/// Deletes bytes `[from, to)` into the kill ring, as its own undo step.
@@ -544,6 +567,7 @@ impl Composer {
 		if from >= to {
 			return;
 		}
+		let (from, to) = self.whole(from, to);
 		self.kill = self.text[from..to].to_owned();
 		self.record(false);
 		self.text.replace_range(from..to, "");
@@ -559,18 +583,23 @@ impl Composer {
 			.last_edit
 			.is_some_and(|last| now.duration_since(last) <= UNDO_MERGE);
 		if !merge || !burst || self.undo.is_empty() {
-			self.undo.push_back(Snapshot {
-				text:   self.text.clone(),
-				cursor: self.byte_cursor,
-				files:  Vec::new(),
-			});
-			if self.undo.len() > UNDO_LIMIT {
-				self.undo.pop_front();
-			}
+			self.save_undo();
 		}
 		self.last_edit = merge.then_some(now);
 		self.redo.clear();
 		self.browse.reset();
+	}
+
+	/// Puts the text as it is on the undo stack.
+	fn save_undo(&mut self) {
+		self.undo.push_back(Snapshot {
+			text:   self.text.clone(),
+			cursor: self.byte_cursor,
+			files:  Vec::new(),
+		});
+		if self.undo.len() > UNDO_LIMIT {
+			self.undo.pop_front();
+		}
 	}
 
 	/// Marks a change for the next render.
@@ -715,6 +744,23 @@ mod tests {
 	}
 
 	#[test]
+	fn a_draft_left_for_the_history_comes_back_by_undo() {
+		let mut c = Composer::new(history(&["old"]));
+		typed(&mut c, "draft");
+		c.key(&key("up"));
+		typed(&mut c, "x");
+		assert_eq!(c.text, "oldx");
+		c.undo();
+		assert_eq!(c.text, "old");
+		c.undo();
+		assert_eq!(c.text, "draft");
+		c.key(&key("up"));
+		assert_eq!(c.text, "old", "the history starts over from the draft");
+		c.key(&key("down"));
+		assert_eq!(c.text, "draft");
+	}
+
+	#[test]
 	fn unicode_motion_and_undo_keep_wire_cursor_in_sync() {
 		let mut c = Composer::new(History::default());
 		c.set("a👩‍💻b", None);
@@ -727,6 +773,24 @@ mod tests {
 		assert_eq!(c.cursor, 6);
 		c.redo();
 		assert_eq!(c.cursor, 1);
+	}
+
+	#[test]
+	fn the_caret_passes_and_deletes_a_named_chat_whole() {
+		let chat = mentions::token("Docs", 8_589_934_592, "sign-teal-anchor");
+		let mut composer = Composer::new(History::default());
+		composer.set(format!("ask {chat} now"), None);
+		for _ in 0..4 {
+			composer.key(&Key::named("left"));
+		}
+		assert_eq!(composer.cursor, len16(&format!("ask {chat}")));
+		composer.key(&Key::named("left"));
+		assert_eq!(composer.cursor, 4);
+		composer.key(&Key::named("right"));
+		composer.key(&Key::named("backspace"));
+		assert_eq!(composer.text, "ask  now");
+		composer.undo();
+		assert_eq!(composer.text, format!("ask {chat} now"));
 	}
 
 	#[test]
