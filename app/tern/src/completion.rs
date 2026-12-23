@@ -451,6 +451,7 @@ const COMMANDS: &[Cmd] = &[
 				..cmd("add", "propose a task (the lead)")
 			},
 			cmd("ready", "hand the plan to the user (the lead)"),
+			cmd("resume", "let the paused team or a blocked task go on (the lead)"),
 			cmd("done", "report a task finished (its builder)"),
 			cmd("block", "say why a task cannot go on"),
 			cmd("pass", "accept a task (the reviewer)"),

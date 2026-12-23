@@ -238,12 +238,89 @@ fn a_team_that_only_talks_pauses_and_says_why_one_that_gets_tasks_done_does_not(
 	done(&mut team, ANN, 1).expect("Ann's");
 	pass(&mut team, REVIEWER, 1).expect("in review");
 	talk(&mut team, MAX_MESSAGES - 1);
-	assert_eq!(team.phase, Phase::Running, "a task was done in between");
-	talk(&mut team, 3);
+	assert!(team.next_prompt(0).is_none(), "a task was done in between");
+	talk(&mut team, 1);
+	let asked = team.next_prompt(0).expect("the lead is to see to it");
+	assert!(asked.contains("no task got done"), "{asked}");
+	assert_eq!(team.phase, Phase::Running);
+	talk(&mut team, MAX_MESSAGES + 2);
 	assert_eq!(team.phase, Phase::Paused);
 	assert_eq!(team.calls_user(), Some(Need::Paused));
 	let told = team.log.iter().filter(|line| line.said == Said::Talked);
 	assert_eq!(told.count(), 1);
+}
+
+/// The user types in the chat of the lead, which then works.
+fn typed(team: &mut Team) {
+	team.observe(0, false);
+	team.observe(0, true);
+}
+
+#[test]
+fn the_lead_lets_a_paused_team_go_on_once_the_user_spoke_to_it() {
+	let resume = || Act::Resume { task: None, note: String::new() };
+	for by_user in [true, false] {
+		let mut team = running(&[("Ann", "a")]);
+		typed(&mut team);
+		if by_user {
+			team.set_paused(true);
+		} else {
+			team.unsaved();
+		}
+		assert!(team.act(LEAD, resume()).is_err(), "its turn is from before the pause");
+		let send = Act::Send { to: "Ann".into(), text: "go on".into() };
+		let told = team.act(LEAD, send).expect("a letter");
+		assert!(told.contains("tern team resume"), "it hears what to do: {told}");
+		assert!(team.text(Some(LEAD)).contains("is paused"));
+		typed(&mut team);
+		assert!(team.act(ANN, resume()).is_err(), "a builder doesn't decide that");
+		assert_eq!(team.phase, Phase::Paused);
+		team.act(LEAD, resume()).expect("the user wants it");
+		assert_eq!(team.phase, Phase::Running);
+		assert!(team.next_prompt(1).is_some(), "Ann hears the lead");
+		assert!(!team.text(Some(LEAD)).contains("is paused"));
+	}
+	// What the user writes in the room counts too.
+	let mut team = running(&[("Ann", "a")]);
+	team.set_paused(true);
+	assert!(team.say("go on") && team.next_prompt(0).is_some());
+	team.act(LEAD, resume()).expect("the user wants it");
+	assert_eq!(team.phase, Phase::Running);
+}
+
+#[test]
+fn the_lead_hands_a_stuck_task_what_the_user_told_it() {
+	let mut team = running(&[("Ann", "a")]);
+	let stuck = Act::Block { task: 1, note: "which logo?".into() };
+	typed(&mut team);
+	team.act(ANN, stuck).expect("its own task");
+	team.observe(1, false);
+	assert!(team.text(Some(LEAD)).contains("which logo?"));
+	let go = || Act::Resume { task: Some(1), note: "the old one".into() };
+	assert!(team.act(LEAD, go()).is_err(), "the user has said nothing yet");
+	typed(&mut team);
+	team.act(LEAD, go()).expect("they told it");
+	assert_eq!(team.tasks[0].state, TaskState::Working);
+	let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(1)).collect();
+	assert!(heard.iter().any(|text| text.contains("the old one")), "{heard:?}");
+	assert!(team.act(LEAD, go()).is_err(), "it is no longer stuck");
+}
+
+#[test]
+fn what_the_user_does_for_a_team_that_paused_by_itself_gets_it_going() {
+	let mut team = running(&[("Ann", "a")]);
+	add(&mut team, "Bob", "b");
+	team.act(LEAD, Act::Ready).expect("a plan");
+	team.unsaved();
+	team.approve_plan();
+	assert_eq!(states(&team), [TaskState::Working, TaskState::Working]);
+
+	team
+		.act(ANN, Act::Block { task: 1, note: "which one?".into() })
+		.expect("its own task");
+	team.unsaved();
+	team.unblock(1, "the blue one");
+	assert_eq!(team.phase, Phase::Running);
 }
 
 #[test]

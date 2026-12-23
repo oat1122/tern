@@ -1695,6 +1695,10 @@ th = "AI ที่ชวนเข้าทีมได้: แต่ละตั
 en = "hand the proposed tasks to the user"
 th = "ส่งแผนงานให้ผู้ใช้อนุมัติ"
 
+[daemon.cli.team_resume_summary]
+en = "let the paused team or a blocked task go on, as the user told the lead"
+th = "ให้ทีมที่พักอยู่หรืองานที่ติดไปต่อ ตามที่ผู้ใช้บอกหัวหน้า"
+
 [daemon.cli.team_check_summary]
 en = "run a command that checks a task and keep how it came out"
 th = "รันคำสั่งที่ใช้ตรวจงาน และเก็บผลไว้"

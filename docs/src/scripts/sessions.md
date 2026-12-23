@@ -166,6 +166,8 @@ tern team drop 1 "TEXT"                                take back a task you did 
 tern team done 1 "TEXT"                                finished, review it (builder)
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
+tern team resume                                       the paused team goes on, as you told it (lead)
+tern team resume 1 "TEXT"                              so does a stuck task, with what you said (lead)
 tern team check 1 -- cargo test -p app                 run a check and keep how it came out
 tern team note 1 decided "TEXT"                        for whoever goes on with it (or: failed, next)
 tern team send Builder "TEXT"                          a message to a member
@@ -180,6 +182,11 @@ answers in the same chat. Once the plan is ready, the room lists it by who does
 what, over the **Approve plan** button; click a task to read all of it and where
 its files are. Only that button starts the work, not a word to the lead. A task
 that is stuck says what it needs: type your answer in its row, and it goes on.
+
+Agents that write each other 120 messages without finishing a task have the lead
+look into it; after as many again the team pauses. It goes on when you press
+**Resume**, approve a plan, answer a stuck task or tell the lead so, in the room
+or in its own chat. The lead can only do that after you wrote to it.
 
 The room is a block like any other: move it, zoom it or close it, the team goes
 on. While it is out of sight and the team waits for you, a card stays at the top
