@@ -785,6 +785,10 @@ pub struct SavedPane {
 	/// It is a Carly block (older structures have none).
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub(crate) carly:          bool,
+	/// The number of the agent team whose room it is (older structures have
+	/// none; a window from before them shows a shell there).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub(crate) team:           Option<u64>,
 	/// It is a chooser block (older structures have none; a window from
 	/// before them shows a shell there).
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -888,6 +892,7 @@ impl SavedPane {
 			explorer: p.explorer().cloned(),
 			github: p.github().cloned(),
 			carly: p.is_carly(),
+			team: p.team(),
 			chooser: p.is_chooser(),
 			workplane: p.workplane().copied(),
 			restored: false,
@@ -931,6 +936,8 @@ impl SavedPane {
 			Pane::canvas_block(id, cwd, canvas.clone())
 		} else if self.carly {
 			Pane::carly_block(id, cwd)
+		} else if let Some(team) = self.team {
+			Pane::team_block(id, cwd, team)
 		} else if self.chooser {
 			Pane::chooser_block(id, cwd)
 		} else if let Some(workplane) = self.workplane {
@@ -967,6 +974,7 @@ impl SavedPane {
 			&& self.workplane.is_none()
 			&& self.plugin.is_none()
 			&& !self.carly
+			&& self.team.is_none()
 			&& !self.chooser
 	}
 
@@ -4077,6 +4085,8 @@ fn saved_label(saved: &SavedPane) -> String {
 		"GitHub block"
 	} else if saved.carly {
 		"Carly block"
+	} else if saved.team.is_some() {
+		"Team room"
 	} else if saved.chooser {
 		"Block chooser"
 	} else if saved.command.is_some() {

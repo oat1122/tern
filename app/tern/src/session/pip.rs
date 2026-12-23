@@ -37,6 +37,9 @@ pub const PROFILE_SIZE: Size = Size::new(520.0, 320.0);
 pub const DISASM_SIZE: Size = Size::new(560.0, 380.0);
 /// A Carly `PiP`'s default outer size (a phone-like column of messages).
 pub const CARLY_SIZE: Size = Size::new(340.0, 420.0);
+/// A team room `PiP`'s default outer size (its members, tasks and chat over
+/// each other).
+pub const TEAM_SIZE: Size = Size::new(420.0, 480.0);
 /// How many `PiPs` one owner takes before a gentle warning.
 const MANY: usize = 8;
 /// Why a `PiP` became its tab's block: the block it floated over closed.
@@ -149,6 +152,7 @@ pub const fn default_size(pane: &Pane) -> Size {
 		Body::Profile(_) => PROFILE_SIZE,
 		Body::Disasm(_) => DISASM_SIZE,
 		Body::Carly => CARLY_SIZE,
+		Body::Team(_) => TEAM_SIZE,
 		// It never floats: any size will do.
 		Body::Workplane(_) => TERMINAL_SIZE,
 		Body::Chooser => FILE_SIZE,

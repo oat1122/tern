@@ -139,14 +139,15 @@ run **Restart session daemon** from the command palette.
 ## Agent teams from a shell
 
 The Agent team button starts a lead, one or two builders and a reviewer on one
-goal, each in a block of its own. The agents work through one task list with
-`tern team`, run from their own shells; you read it from any block with a bare
-`tern team`.
+goal. The lead's chat opens in a new tab with the team's room beside it, the
+others share a tab of their own right after it, out of your way. The agents work
+through one task list with `tern team`, run from their own shells; you read it
+from any block with a bare `tern team`.
 
 An agent can start a team too, and leads it: turn on **Team** in the **+** menu
-of an ACP chat's composer and it knows it may. Tern opens the builders and the
-reviewer beside it; without `--with` and `--reviewer` it picks them from the
-installed agents.
+of an ACP chat's composer and it knows it may. The team's room opens beside its
+chat and the builders and the reviewer in a tab after it; without `--with` and
+`--reviewer` it picks them from the installed agents.
 
 ```text
 tern team start --with claude,codex "GOAL"             start a team and lead it
@@ -160,12 +161,25 @@ tern team send Builder "TEXT"                          a message to a member
 tern team send User "TEXT"                             a message to you
 ```
 
-The button's panel is the team's room. The members sit at their desks along the
-top, each with what it does now; the one at work types, letters fly from one to
-the other, and a click opens its block. Below are what they told each other, as
-a chat, and the tasks. What you write there goes to the lead, which answers in
-the same chat. While the room is closed, a toast and a dot on the button tell
-you that someone wrote to you.
+In the team's room the members sit at their desks along the top, each with what
+it does now; the one at work types, letters fly from one to the other, and a
+click goes to its block. Below are what they told each other, as a chat, and the
+tasks. What you write there goes to the lead, which answers in the same chat.
+Once the plan is ready, the room lists it by who does what, over the **Approve
+plan** button. Only that button starts the work, not a word to the lead.
+
+The room is a block like any other: move it, zoom it or close it, the team goes
+on. While it is out of sight, a toast and a dot on the button tell you that the
+team waits for you or wrote to you; both lead back to the room, opened again if
+you closed it. It keeps the result of a team that ended until you close it or
+the same lead starts another team.
+
+Several teams can work at once, each with its own room and tab; an agent works in
+one team at a time. A ring after the name of a lead's tab shows how much of its
+team's work is done. The button then says how many teams there are and lists
+them, those that wait for you first, with **Approve plan** beside a plan that is
+ready. A bare `tern team` in a block outside every team shows all that are at
+work.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
 the plan, tasks the lead adds later included. Tasks that name the same file

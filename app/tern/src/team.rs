@@ -127,25 +127,34 @@ pub struct Task {
 #[derive(Clone, Debug)]
 pub struct Member {
 	/// Its block.
-	pub pane:  u64,
+	pub pane:   u64,
 	/// What the others call it.
-	pub name:  String,
+	pub name:   String,
 	/// Its part.
-	pub role:  Role,
+	pub role:   Role,
 	/// What it is to hear next, oldest first.
-	pub queue: VecDeque<Word>,
+	pub queue:  VecDeque<Word>,
 	/// It works on a turn, as last seen ([`Team::observe`]).
-	busy:      bool,
+	busy:       bool,
 	/// What it heard last is a letter.
-	reading:   bool,
+	reading:    bool,
 	/// Its program ended.
-	pub gone:  bool,
+	pub gone:   bool,
 	/// It asked another agent something and has heard nothing since.
-	asked:     bool,
+	asked:      bool,
 	/// Messages it sent each member since a task last moved on.
-	chatter:   Vec<u8>,
+	chatter:    Vec<u8>,
 	/// What its last [`Act`] answered.
-	pub reply: String,
+	pub reply:  String,
+	/// What it runs as, in words for the user, each empty where unknown: its
+	/// agent (`Codex`),
+	pub agent:  String,
+	/// its model (`Opus 5.6`),
+	pub model:  String,
+	/// how hard that thinks (`High`),
+	pub effort: String,
+	/// and what it was picked for (`makes images`).
+	pub skill:  String,
 }
 
 /// Something a member is to hear.
@@ -278,6 +287,8 @@ pub enum Need {
 /// A team of agents working toward one goal.
 #[derive(Clone, Debug)]
 pub struct Team {
+	/// Its number, which no other team has: when it started, in milliseconds.
+	pub id:      u64,
 	/// What the user asked for.
 	pub goal:    String,
 	/// Its agents.
@@ -304,6 +315,9 @@ pub struct Team {
 	roused:      bool,
 	/// The lead is to sum the work up; the team ends once it hears so.
 	closing:     bool,
+	/// Its room was open at the last look, so that one that ended goes with it
+	/// ([`crate::session::Session::poll_team`]).
+	pub shown:   bool,
 }
 
 impl Team {
@@ -337,9 +351,14 @@ impl Team {
 				asked: false,
 				chatter: vec![0; len],
 				reply: String::new(),
+				agent: String::new(),
+				model: String::new(),
+				effort: String::new(),
+				skill: String::new(),
 			})
 			.collect();
 		let mut team = Self {
+			id: u64::try_from(stencil_time::clock::now().as_millisecond()).unwrap_or_default(),
 			goal,
 			members,
 			tasks: Vec::new(),
@@ -352,6 +371,7 @@ impl Team {
 			log: Vec::new(),
 			roused: false,
 			closing: false,
+			shown: false,
 		};
 		let lead = team.with_role(Role::Lead);
 		let goal = team.goal.clone();
@@ -382,6 +402,14 @@ impl Team {
 	/// The team still hands work over, or would once resumed.
 	pub const fn live(&self) -> bool {
 		!matches!(self.phase, Phase::Finished | Phase::Stopped)
+	}
+
+	/// How many of its tasks are done, and how many there are; `None` before
+	/// the first.
+	pub fn done_of(&self) -> Option<(usize, usize)> {
+		let done = |task: &&Task| task.state == TaskState::Done;
+		let all = self.tasks.len();
+		(all > 0).then(|| (self.tasks.iter().filter(done).count(), all))
 	}
 
 	/// Tasks wait for the user's approval.

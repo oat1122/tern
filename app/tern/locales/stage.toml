@@ -57534,6 +57534,54 @@ th = "กางออก"
 en = "New team"
 th = "เริ่มทีมใหม่"
 
+[stage.team.room]
+en = "Team room"
+th = "ห้องทีม"
+
+[stage.team.tab]
+en = "Team · {goal}"
+th = "ทีม · {goal}"
+
+[stage.team.plan]
+en = "Plan"
+th = "แผนงาน"
+
+[stage.team.show_room]
+en = "Show team room"
+th = "ดูห้องทีม"
+
+[stage.team.no_team]
+en = "No team is at work"
+th = "ยังไม่มีทีมทำงานอยู่"
+
+[stage.team.no_team_body]
+en = "Start one, or turn on Team in a chat. The members, their plan and what they say to each other show here."
+th = "เริ่มทีมใหม่ หรือเปิด Team ในแชต สมาชิก แผนงาน และสิ่งที่ทีมคุยกันจะอยู่ตรงนี้"
+
+[stage.team.count]
+en = "{count} teams"
+th = "{count} ทีม"
+
+[stage.team.of]
+en = "{done} of {count}"
+th = "{done} จาก {count}"
+
+[stage.team.busy]
+en = "{count} at work"
+th = "{count} ตัวกำลังทำงาน"
+
+[stage.team.plan_waits]
+en = "Plan ready, waiting for you"
+th = "แผนพร้อมแล้ว รอคุณอนุมัติ"
+
+[stage.team.elsewhere]
+en = "Team rooms open on your computer"
+th = "ห้องทีมเปิดดูได้บนคอมพิวเตอร์"
+
+[stage.team.elsewhere_body]
+en = "The team goes on there. Its agents’ chats open here as usual."
+th = "ทีมยังทำงานต่อบนเครื่องนั้น ส่วนแชตของแต่ละตัวเปิดดูที่นี่ได้ตามปกติ"
+
 [stage.problems.title]
 en = "Problems agents found"
 th = "ปัญหาที่ AI เจอ"

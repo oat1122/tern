@@ -134,6 +134,7 @@ const FACTORIES: &[&Factory] = &[
 	&super::notebook::FACTORY,
 	&super::canvas::FACTORY,
 	&super::workplane::FACTORY,
+	&super::team::FACTORY,
 	&super::profiler::FACTORY,
 	&super::disasm::FACTORY,
 	&super::explorer::FACTORY,

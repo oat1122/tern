@@ -42,16 +42,17 @@ pub fn team_mode() -> ContentBlock {
 		"The user ticked Team in Tern for this message: you may start other agents and lead them, \
 		 without being asked in words. If the message asks for work that splits into parts, don't \
 		 do it yourself; run in your shell:\n\n  tern team start \"the goal, with all a teammate \
-		 needs to know\"\n\nTern opens a builder and a reviewer beside you and the command answers \
-		 with how to lead them. `--with \"claude,codex\"` picks the builders yourself (one to \
-		 three) and `--reviewer claude` the reviewer; an unknown name lists the installed agents. \
-		 The user approves your plan before anyone starts. If a team is already at work, go on with \
-		 it (`tern team` shows it). If the message is from the team itself (a teammate, a review, \
-		 the end of the work), do only what it says. For a question or a small change just answer \
-		 or do it, without a team.\n\nThe user ticked Team to watch the agents work and to approve \
-		 their plan: don't put your own subagents or workflows in the team's place, which they \
-		 can't see. If you don't start a team for work that splits, or the command fails, tell the \
-		 user so and why in your next reply, before you go on.",
+		 needs to know\"\n\nTern opens the team's room beside this chat and a builder and a \
+		 reviewer in a tab after it, and the command answers with how to lead them. `--with \
+		 \"claude,codex\"` picks the builders yourself (one to three) and `--reviewer claude` the \
+		 reviewer; an unknown name lists the installed agents. The user approves your plan in that \
+		 room before anyone starts. If you are in a team at work already, go on with it (`tern \
+		 team` shows it; the teams of other chats are not yours). If the message is from the team \
+		 itself (a teammate, a review, the end of the work), do only what it says. For a question \
+		 or a small change just answer or do it, without a team.\n\nThe user ticked Team to watch \
+		 the agents work and to approve their plan: don't put your own subagents or workflows in \
+		 the team's place, which they can't see. If you don't start a team for work that splits, or \
+		 the command fails, tell the user so and why in your next reply, before you go on.",
 	)
 }
 

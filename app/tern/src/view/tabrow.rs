@@ -30,6 +30,7 @@ struct Props {
 	post:   bool,
 	peer:   u32,
 	headed: bool,
+	work:   Option<(usize, usize)>,
 	locale: u64,
 	/// Its second line is its agent's activity, which its label speaks.
 	speaks: bool,
@@ -185,6 +186,11 @@ pub(super) struct Row<'a> {
 	pub on:      bool,
 	pub picked:  bool,
 	pub nth:     Option<usize>,
+	/// How far the agent team led from it is ([`Session::tab_progress`]): a
+	/// ring after its name.
+	///
+	/// [`Session::tab_progress`]: crate::session::Session::tab_progress
+	pub work:    Option<(usize, usize)>,
 	pub content: Content<'a>,
 }
 
@@ -211,6 +217,7 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 		post,
 		peer,
 		headed,
+		work: row.work,
 		locale: stencil_i18n::revision(),
 		speaks,
 	};
@@ -250,6 +257,10 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 		spoken.push_str(", ");
 		spoken.push_str(sub);
 	}
+	if let Some((done, count)) = row.work {
+		spoken.push_str(", ");
+		spoken.push_str(&stencil_i18n::tr!("stage.team.done_of", done = done, count = count));
+	}
 	let mut fc = None;
 	let mut cap = None;
 	ui!(patch doc, root =>
@@ -279,6 +290,15 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 						<span class="act">{sub}</span>
 					}
 				</span>
+			}
+			if let Some((done, count)) = row.work {
+				<svg class="tn-ring" viewBox="0 0 16 16" aria-hidden="true">
+					<circle class="tn-ring-t" cx="8" cy="8" r="6"/>
+					if done > 0 {
+						<circle class="tn-ring-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
+							stroke-dasharray={arc(done, count)}/>
+					}
+				</svg>
 			}
 			if bar || limited.is_some() {
 				<span class="tn-lim" aria-hidden="true" hidden={limited.is_none().then_some(true)}
@@ -318,6 +338,12 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 		);
 	}
 	true
+}
+
+/// The dashes of a progress ring's arc (`pathLength="1"`) for `done` of
+/// `count`.
+pub(super) fn arc(done: usize, count: usize) -> String {
+	format!("{:.3} 1", done as f64 / count.max(1) as f64)
 }
 
 fn wave(doc: &mut Document, node: NodeId, ahead: usize) {
@@ -373,6 +399,7 @@ mod tests {
 				on: true,
 				picked: false,
 				nth: Some(0),
+				work: None,
 				content: Content::Bar {
 					faces,
 					sub: "",

@@ -75,7 +75,7 @@ impl Alert {
 
 /// What a block shows: its own program, a web page, a file, the machine's
 /// processes, a repository, a database, a notebook, a task board, a
-/// host's display or the conversation with Carly.
+/// host's display, the conversation with Carly or an agent team's room.
 pub enum Body {
 	/// A program on a pseudoterminal (a shell or agent block).
 	Program,
@@ -111,6 +111,10 @@ pub enum Body {
 	/// A Carly block ([`carly`]); such a pane runs no program (the
 	/// conversation is each window's Carly).
 	Carly,
+	/// The room of the agent team with this number ([`team_room`]); such a pane
+	/// runs no program (the team is each window's). Only desktop windows show
+	/// the room.
+	Team(u64),
 	/// A Workplane ([`workplane`]): a plane its agents lie on as sheets,
 	/// the only block of its tab's split; such a pane runs no program.
 	Workplane(WorkplaneBlock),
@@ -147,6 +151,7 @@ impl Body {
 			Self::Profile(_) => tern_icons::Icon::Flame,
 			Self::Disasm(_) => tern_icons::Icon::Cpu,
 			Self::Carly => tern_icons::Icon::Message,
+			Self::Team(_) => tern_icons::Icon::Users,
 			Self::Workplane(_) => tern_icons::Icon::Diagram,
 			Self::Chooser => tern_icons::Icon::Plus,
 			Self::Explorer(_) => tern_icons::Icon::Folder,
@@ -1494,6 +1499,7 @@ impl Pane {
 			Body::Profile(block) => return Some(&block.process),
 			Body::Disasm(block) => return Some(block.name()),
 			Body::Carly => return Some(carly::TITLE),
+			Body::Team(_) => return Some(team_room::TITLE),
 			Body::Workplane(_) => return Some(workplane::TITLE),
 			Body::Chooser => return Some(chooser::TITLE),
 			Body::Explorer(block) => return Some(block.name()),
@@ -1683,6 +1689,7 @@ impl Pane {
 			Body::Canvas(_) => stencil_i18n::tr!("cli.session_pane.canvas"),
 			Body::Screen(_) => stencil_i18n::tr!("cli.session_pane.screen"),
 			Body::Carly => stencil_i18n::tr!("cli.session_pane.carly"),
+			Body::Team(_) => stencil_i18n::tr!("stage.team.room"),
 			Body::Workplane(_) => stencil_i18n::tr!("cli.session_pane.workplane"),
 			Body::Chooser => stencil_i18n::tr!("cli.session_pane.new_block"),
 			Body::File(file) if file.is_note() && file.title.is_none() => {

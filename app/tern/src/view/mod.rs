@@ -225,6 +225,9 @@ mod tabrow;
 pub mod tabswipe;
 #[cfg(desktop)]
 mod team;
+#[cfg(not(desktop))]
+#[path = "team_away.rs"]
+mod team;
 pub mod term_actions;
 pub mod term_blocks;
 pub mod term_history;

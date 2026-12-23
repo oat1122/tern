@@ -321,6 +321,9 @@ pub struct Block {
 	/// A Carly block.
 	#[serde(skip_serializing_if = "std::ops::Not::not")]
 	pub carly:          bool,
+	/// An agent team's room.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub team:           bool,
 	/// A chooser block: a new tab or split asking which block to open.
 	#[serde(skip_serializing_if = "std::ops::Not::not")]
 	pub chooser:        bool,
@@ -419,6 +422,9 @@ impl Block {
 		}
 		if let Some(process) = &self.profile {
 			return format!("{} of {process}", crate::session::profiler::TITLE);
+		}
+		if self.team {
+			return String::from(crate::session::team_room::TITLE);
 		}
 		if self.chooser {
 			return String::from(crate::session::chooser::TITLE);
@@ -860,6 +866,7 @@ impl Script {
 				.and_then(|p| p.profiler.as_ref())
 				.map(|b| b.process.clone()),
 			carly: saved.is_some_and(|p| p.carly),
+			team: saved.is_some_and(|p| p.team.is_some()),
 			chooser: saved.is_some_and(|p| p.chooser),
 			workplane: saved.is_some_and(|p| p.workplane.is_some()),
 			cols: info.map_or_default(|p| p.cols),
@@ -999,6 +1006,9 @@ impl Script {
 				if block.workplane {
 					names.push(String::from("workplane"));
 				}
+				if block.team {
+					names.push(String::from("team"));
+				}
 				if processes
 					&& block.live
 					&& block.exited.is_none()
@@ -1069,6 +1079,7 @@ impl Script {
 			explorer: None,
 			github: None,
 			carly: false,
+			team: None,
 			chooser: false,
 			workplane: None,
 			restored: false,
@@ -1893,6 +1904,7 @@ impl Script {
 				screen: None,
 				profiler: None,
 				carly: false,
+				team: None,
 				chooser: false,
 				workplane: None,
 				restored: false,
@@ -2001,6 +2013,7 @@ impl Script {
 			explorer: None,
 			github: None,
 			carly: false,
+			team: None,
 			chooser: false,
 			workplane: None,
 			restored: false,
@@ -2063,6 +2076,7 @@ impl Script {
 			explorer: None,
 			github: None,
 			carly: false,
+			team: None,
 			chooser: false,
 			workplane: None,
 			restored: false,
@@ -2125,6 +2139,7 @@ impl Script {
 			explorer: None,
 			github: None,
 			carly: false,
+			team: None,
 			chooser: false,
 			workplane: None,
 			restored: false,
@@ -3411,6 +3426,7 @@ mod tests {
 			explorer: None,
 			github: None,
 			carly: false,
+			team: None,
 			chooser: false,
 			workplane: None,
 			restored: false,

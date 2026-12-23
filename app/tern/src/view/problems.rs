@@ -291,10 +291,10 @@ impl Panel {
 /// the files for itself.
 static TOLD: Mutex<Vec<(PathBuf, u32, i64)>> = Mutex::new(Vec::new());
 
-/// Tells the team of the problems its members found, and the user of all.
+/// Tells each team of the problems its members found, and the user of all.
 fn announce(app: &mut Tern, mut news: Vec<(Store, Problem)>) {
 	let mut members = false;
-	if let Some(team) = &mut app.session.team {
+	for team in &mut app.session.teams {
 		for (_, problem) in &news {
 			if let Some(pane) = problem.found.pane {
 				members |= team.member_of(pane).is_some();

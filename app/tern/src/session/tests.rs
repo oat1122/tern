@@ -464,23 +464,114 @@ fn an_agent_leads_the_team_it_starts_and_the_keyboard_stays() {
 		]
 	};
 	assert!(s.lead_team(shell, "ship it".into(), crew()).is_err(), "a shell can't lead");
-	assert!(s.team.is_none());
+	assert!(s.teams.is_empty());
 
 	let lead = s.new_agent("/tmp".into(), "tern acp claude".into(), Some(AgentPlacement::NewTab));
 	s.focus(shell);
 	s.lead_team(lead, "ship it".into(), crew())
 		.expect("the agent leads");
 	assert_eq!(s.focus_id(), Some(shell));
-	let team = s.team.as_mut().expect("a team");
+	let team = s.teams.first_mut().expect("a team");
 	assert_eq!(team.members[0].pane, lead);
 	assert!(team.members[0].reply.contains("ship it"), "it reads its brief at once");
 	assert_eq!(team.next_prompt(0), None, "and doesn't hear it again");
 	let beside: Vec<u64> = team.members[1..].iter().map(|m| m.pane).collect();
 	let tab = s.tab_of(lead).expect("its tab");
-	assert!(beside.iter().all(|&pane| s.tab_of(pane) == Some(tab)));
+	let room = s.teams[0].id;
+	let room = s.room(room).expect("the team's room");
+	assert_eq!(s.tabs[tab].root.leaves(), [lead, room], "the room opens beside the lead");
+	assert_eq!(s.tabs[tab + 1].root.leaves(), beside, "the others share one tab, out of sight");
 	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
 	s.team_act(lead, add).expect("the lead plans");
 	assert!(s.lead_team(lead, "another".into(), crew()).is_err(), "one team at a time");
+}
+
+/// A lead, a builder and a reviewer, each running `command`.
+fn crew(command: &str) -> Vec<(String, crate::team::Role, String)> {
+	use crate::team::Role;
+	[("Lead", Role::Lead), ("Builder", Role::Builder), ("Reviewer", Role::Reviewer)]
+		.map(|(name, role)| (name.to_owned(), role, command.to_owned()))
+		.into()
+}
+
+#[test]
+fn a_team_that_ended_goes_with_its_room_or_when_its_lead_starts_another() {
+	use crate::team::Team;
+	let mut s = session();
+	s.start_team("ship it".into(), crew("tern acp claude"))
+		.expect("a team");
+	let (first, lead) = (s.teams[0].id, s.teams[0].members[0].pane);
+	assert_eq!(s.focus_id(), Some(lead), "the user goes on with the lead");
+	let room = s.room(first).expect("its room");
+	assert_eq!(s.tab_of(room), s.tab_of(lead));
+
+	s.poll_team();
+	s.close_pane(room);
+	s.poll_team();
+	assert_eq!(s.room(first), None);
+	assert!(s.team(first).is_some_and(Team::live), "the team goes on");
+	let room = s.show_room(first);
+	assert_eq!(s.focus_id(), Some(room));
+	assert_eq!(s.tab_of(room), s.tab_of(lead), "it opens beside the lead again");
+
+	s.stop_team(first);
+	s.poll_team();
+	assert!(s.team(first).is_some(), "the result stays");
+	s.lead_team(lead, "and again".into(), crew("tern acp codex").split_off(1))
+		.expect("its next team");
+	let second = s.teams[0].id;
+	assert_eq!((s.teams.len(), s.team(first).is_none()), (1, true));
+	assert_eq!(s.room(second), Some(room), "in the room of the one before");
+
+	s.close_pane(lead);
+	s.close_pane(room);
+	let room = s.show_room(second);
+	assert!(s.visible().contains(&room), "it opens without the lead too");
+	s.stop_team(second);
+	s.poll_team();
+	s.close_pane(room);
+	s.poll_team();
+	assert!(s.teams.is_empty(), "closed with its result seen");
+}
+
+#[test]
+fn teams_at_work_side_by_side_keep_apart() {
+	use crate::team::{Act, Team};
+	let mut s = session();
+	for goal in ["one", "two"] {
+		s.start_team(goal.into(), crew("tern acp claude"))
+			.expect("a team");
+	}
+	let [one, two] = [0, 1].map(|at| s.teams[at].id);
+	assert_ne!(one, two);
+	let leads = [0, 1].map(|at| s.teams[at].members[0].pane);
+	let builder = s.teams[0].members[1].pane;
+	for (team, lead) in [one, two].into_iter().zip(leads) {
+		let room = s.room(team).expect("its room");
+		assert_eq!(s.tab_of(room), s.tab_of(lead), "each room is beside its lead");
+	}
+
+	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
+	s.team_act(leads[1], add).expect("its lead plans");
+	assert_eq!((s.teams[0].tasks.len(), s.teams[1].tasks.len()), (0, 1));
+	let ring = |s: &Session, lead| s.tab_progress(&s.tabs[s.tab_of(lead).expect("its tab")]);
+	assert_eq!((ring(&s, leads[0]), ring(&s, leads[1])), (None, Some((0, 1))));
+
+	let others = || crew("tern acp codex").split_off(1);
+	assert!(s.lead_team(leads[0], "three".into(), others()).is_err(), "it leads one");
+	assert!(s.lead_team(builder, "three".into(), others()).is_err(), "it works in one");
+	let read = |s: &Session, pane| s.team_text(Some(pane)).expect("a team");
+	assert!(read(&s, builder).contains("Goal: one") && !read(&s, builder).contains("Goal: two"));
+	let shell = s
+		.panes
+		.iter()
+		.find(|p| s.team_of(p.id).is_none() && p.team().is_none());
+	let shell = shell.expect("the first shell").id;
+	assert!(read(&s, shell).contains("Goal: one") && read(&s, shell).contains("Goal: two"));
+
+	s.stop_team(one);
+	assert_eq!(ring(&s, leads[0]), None);
+	assert!(s.team(two).is_some_and(Team::live), "the other goes on");
 }
 
 #[test]

@@ -269,8 +269,9 @@ pub struct Session {
 	/// The ACP agents this machine can open chats with ([`crate::agents`]).
 	#[cfg(desktop)]
 	pub agents:            crate::agents::Agents,
-	/// The window's agent team, the last one once it ended ([`team`]).
-	pub team:              Option<crate::team::Team>,
+	/// The window's agent teams, oldest first ([`team`]): those at work, and
+	/// those that ended until their room closes or their lead starts another.
+	pub teams:             Vec<crate::team::Team>,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -806,7 +807,7 @@ impl Session {
 			repos,
 			#[cfg(desktop)]
 			agents: crate::agents::Agents::default(),
-			team: None,
+			teams: Vec::new(),
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),
@@ -4604,6 +4605,7 @@ pub mod shell_events;
 pub mod sqlite;
 mod summon;
 mod team;
+pub mod team_room;
 pub mod tmux;
 mod tmux_cc;
 mod web;

@@ -1,5 +1,6 @@
-//! The window's agent team ([`crate::team`]) over its blocks: starting it,
-//! and handing each agent what it is to hear between its turns.
+//! The window's agent teams ([`crate::team`]) over its blocks: starting one
+//! ([`super::team_room`] seats it), and handing each agent what it is to hear
+//! between its turns. An agent is at work in one team at a time.
 
 use super::{Pane, Session, shell_events::SessionHandle};
 use crate::{
@@ -16,40 +17,71 @@ fn unseated(members: &[(String, Role, String)]) -> impl Iterator<Item = (u64, St
 }
 
 impl Session {
+	/// Team number `id`.
+	pub fn team(&self, id: u64) -> Option<&Team> {
+		self.teams.iter().find(|team| team.id == id)
+	}
+
+	/// Team number `id`.
+	pub fn team_mut(&mut self, id: u64) -> Option<&mut Team> {
+		self.teams.iter_mut().find(|team| team.id == id)
+	}
+
+	/// The team the agent in block `pane` works for: the one still at work, else
+	/// the last one that ended.
+	pub fn team_of(&self, pane: u64) -> Option<&Team> {
+		let own = |team: &&Team| team.member_of(pane).is_some();
+		let teams = self.teams.iter().filter(own);
+		teams.max_by_key(|team| (team.live(), team.id))
+	}
+
+	/// What `tern team` reads in block `pane`: the team it works for, and
+	/// outside one every team at work, or the last one that ended. `None`
+	/// without a team.
+	pub fn team_text(&self, pane: Option<u64>) -> Option<String> {
+		if let Some(team) = pane.and_then(|pane| self.team_of(pane)) {
+			return Some(team.text(pane));
+		}
+		let live = self.teams.iter().filter(|team| team.live());
+		let live: Vec<String> = live.map(|team| team.text(pane)).collect();
+		if live.is_empty() {
+			self.teams.last().map(|team| team.text(pane))
+		} else {
+			Some(live.join("\n"))
+		}
+	}
+
 	/// Starts a team on `goal` in the folder a new block would open in: a
-	/// block per member, `(name, role, command)`, the lead's in a tab of its
-	/// own and the others beside it. The keyboard goes to the lead.
+	/// block per member, `(name, role, command)`, the lead's first, in a tab of
+	/// its own beside the team's room, and the others out of sight
+	/// ([`Self::arrange_team`]). The keyboard goes to the lead.
 	///
 	/// # Errors
-	/// A team still at work, or one [`Team::new`] refuses; no block opens.
+	/// What [`Team::new`] refuses; no block opens.
 	pub fn start_team(
 		&mut self,
 		goal: String,
 		members: Vec<(String, Role, String)>,
 	) -> Result<(), &'static str> {
-		self.no_live_team()?;
 		let mut team = Team::new(goal, unseated(&members).collect())?;
 		let dir = self.start_dir();
-		for (i, (_, _, command)) in members.into_iter().enumerate() {
-			let how = if i == 0 {
-				AgentPlacement::NewTab
-			} else {
-				AgentPlacement::Split
-			};
-			team.members[i].pane = self.new_agent(dir.clone(), command, Some(how));
-		}
+		let mut commands = members.into_iter().map(|(_, _, command)| command);
+		let lead = commands.next().ok_or("a team needs a lead")?;
+		team.members[0].pane = self.new_agent(dir, lead, Some(AgentPlacement::NewTab));
+		self.arrange_team(&mut team, commands);
 		self.focus(team.members[0].pane);
-		self.team = Some(team);
+		self.teams.push(team);
 		Ok(())
 	}
 
 	/// Starts a team on `goal` led by the agent already running in block
-	/// `lead`, each of `others` in a block beside it, in the lead's folder.
-	/// The keyboard stays where it is. The lead reads its brief as the reply.
+	/// `lead`: the team's room opens beside it, and `others` work out of sight
+	/// in the lead's folder ([`Self::arrange_team`]). The keyboard stays where
+	/// it is. The lead reads its brief as the reply.
 	///
 	/// # Errors
-	/// A block without an agent, a team still at work, or one [`Team::new`]
-	/// refuses; no block opens.
+	/// A block without an agent, one that works in a team already, or what
+	/// [`Team::new`] refuses; no block opens.
 	pub fn lead_team(
 		&mut self,
 		lead: u64,
@@ -59,30 +91,20 @@ impl Session {
 		if !self.pane(lead).is_some_and(Pane::is_agent) {
 			return Err("only an agent running in a block can lead a team");
 		}
-		self.no_live_team()?;
+		if let Some(team) = self.team_of(lead).filter(|team| team.live()) {
+			return Err(if team.members[0].pane == lead {
+				"your team is still at work; `tern team` shows it"
+			} else {
+				"you work in a team already, so you can't lead another"
+			});
+		}
 		let leader = (lead, String::from("Lead"), Role::Lead);
 		let members = std::iter::once(leader).chain(unseated(&others));
 		let mut team = Team::new(goal, members.collect())?;
-		let before = self.focus_id();
-		self.focus(lead);
-		let dir = self.start_dir();
-		for (member, (_, _, command)) in team.members[1..].iter_mut().zip(others) {
-			member.pane = self.new_agent(dir.clone(), command, Some(AgentPlacement::Split));
-		}
+		self.arrange_team(&mut team, others.into_iter().map(|(_, _, command)| command));
 		team.brief_lead();
-		self.team = Some(team);
-		if let Some(before) = before {
-			self.focus(before);
-		}
+		self.teams.push(team);
 		Ok(())
-	}
-
-	fn no_live_team(&self) -> Result<(), &'static str> {
-		if self.team.as_ref().is_some_and(Team::live) {
-			Err("a team is still at work")
-		} else {
-			Ok(())
-		}
 	}
 
 	/// The agent in block `pane` acts on its team.
@@ -90,7 +112,13 @@ impl Session {
 	/// # Errors
 	/// No team, or what [`Team::act`] refuses.
 	pub fn team_act(&mut self, pane: u64, act: Act) -> Result<(), String> {
-		let team = self.team.as_mut().ok_or("there is no team")?;
+		if self.teams.is_empty() {
+			return Err(String::from("there is no team"));
+		}
+		let id = self.team_of(pane).map(|team| team.id);
+		let team = id
+			.and_then(|id| self.team_mut(id))
+			.ok_or("you are not in a team")?;
 		let reply = team.act(pane, act)?;
 		if let Some(at) = team.member_of(pane) {
 			team.members[at].reply = reply;
@@ -114,19 +142,34 @@ impl Session {
 				Some((from, to.id))
 			})
 			.collect();
-		if let Some(team) = &mut self.team {
+		for team in &mut self.teams {
 			letters.append(&mut team.letters);
 		}
 		letters
 	}
 
-	/// Follows the members' turns and hands the idle ones their next message
-	/// ([`crate::plugins::ops::agents::poll`] delivers it). Whether the team
-	/// changed.
+	/// Follows the teams at work ([`Self::follow`]), and lets go of those that
+	/// ended once the user closed their room. Whether one changed.
 	pub(super) fn poll_team(&mut self) -> bool {
-		let Some(team) = self.team.as_mut().filter(|team| team.live()) else {
-			return false;
-		};
+		let mut teams = std::mem::take(&mut self.teams);
+		let before = teams.len();
+		teams.retain_mut(|team| {
+			let open = self.room(team.id).is_some();
+			let closed = std::mem::replace(&mut team.shown, open) && !open;
+			team.live() || !closed
+		});
+		let mut changed = teams.len() != before;
+		for team in teams.iter_mut().filter(|team| team.live()) {
+			changed |= self.follow(team);
+		}
+		self.teams = teams;
+		changed
+	}
+
+	/// Follows the turns of `team`'s members and hands the idle ones their next
+	/// message ([`crate::plugins::ops::agents::poll`] delivers it). Whether the
+	/// team changed.
+	fn follow(&mut self, team: &mut Team) -> bool {
 		let mut changed = false;
 		for at in 0..team.members.len() {
 			if team.members[at].gone {
@@ -157,10 +200,10 @@ impl Session {
 		changed | team.watch()
 	}
 
-	/// Interrupts nothing by itself: ends the team and answers the blocks of
-	/// the members still working, for the caller to interrupt.
-	pub fn stop_team(&mut self) -> Vec<u64> {
-		let Some(team) = &mut self.team else {
+	/// Interrupts nothing by itself: ends team number `id` and answers the
+	/// blocks of the members still working, for the caller to interrupt.
+	pub fn stop_team(&mut self, id: u64) -> Vec<u64> {
+		let Some(team) = self.teams.iter_mut().find(|team| team.id == id) else {
 			return Vec::new();
 		};
 		team.stop();

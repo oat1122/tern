@@ -91,8 +91,8 @@ pub enum Sess {
 	/// `command`.
 	#[op("team start {goal} {command}")]
 	TeamStart(String, String),
-	/// Answers the window's agent team as `team`, as the agent in that block
-	/// reads it.
+	/// Answers the agent team of that block as `team`, as the agent there reads
+	/// it, or for a block outside one every team at work.
 	///
 	/// `tern team` asks it of a window. Fails without a team.
 	#[op("team show [{agent}]")]
@@ -175,22 +175,20 @@ impl Sess {
 				return Ok(Settle::After(SETTLED_MS));
 			},
 			Self::Team(_) => {
-				return if s.team.is_some() {
+				return if !s.teams.is_empty() {
 					Ok(Settle::NONE)
 				} else {
 					Err(CommandError::Failed(tr!("daemon.cli.team_none").into_owned()))
 				};
 			},
 			Self::TeamAct(agent, act) => {
-				use crate::team::{Act, Team};
+				use crate::team::Act;
 				let act = serde_json::from_str(act)
 					.map_err(|error| CommandError::Failed(error.to_string()))?;
 				let pane = resolve_spec(&app.session, agent)
 					.ok_or_else(|| CommandError::Failed(tr!("daemon.cli.team_outside").into_owned()))?;
 				match act {
-					Act::Start { goal, with, reviewer }
-						if !app.session.team.as_ref().is_some_and(Team::live) =>
-					{
+					Act::Start { goal, with, reviewer } => {
 						super::team::start_led(app, pane, goal, &with, reviewer.as_deref())
 					},
 					act => app.session.team_act(pane, act),
@@ -224,12 +222,12 @@ impl Sess {
 				let pane = agent
 					.as_deref()
 					.and_then(|agent| resolve_spec(&app.session, agent));
-				let team = app.session.team.as_ref()?;
-				Some(serde_json::json!({ "team": team.text(pane) }))
+				let team = app.session.team_text(pane)?;
+				Some(serde_json::json!({ "team": team }))
 			},
 			Self::TeamAct(agent, _) => {
 				let pane = resolve_spec(&app.session, agent)?;
-				let team = app.session.team.as_ref()?;
+				let team = app.session.team_of(pane)?;
 				let member = &team.members[team.member_of(pane)?];
 				Some(serde_json::json!({ "reply": member.reply }))
 			},

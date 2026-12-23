@@ -190,6 +190,8 @@ pub struct TabRow {
 	pub color:    Option<TabColor>,
 	/// Its resource limits (a gauge shows while it has any).
 	pub limits:   Limits,
+	/// How far the agent team led from it is ([`Session::tab_progress`]).
+	pub work:     Option<(usize, usize)>,
 	/// The focused leaf's directory, and the pane count when split; in Rail
 	/// with [`Settings::tab_activity`](crate::settings::Settings), its
 	/// agent's activity instead while it reports one ([`Self::activity`]).
@@ -407,6 +409,7 @@ fn rows_in(app: &Tern, space: u64, picked: &[u64]) -> Vec<TabRow> {
 				title: deck.beside(title),
 				color: t.color,
 				limits: t.limits,
+				work: s.tab_progress(t),
 				// Where the tab lists show a second line (rail, side lists), it
 				// leads with what the tab's icons say in words: the state a
 				// glyph's tint and badge alone would leave to guess. With
@@ -899,6 +902,7 @@ pub fn mount(app: &mut Tern) {
 	let mut add_icon = None;
 	let mut blocks = None;
 	let mut team = None;
+	let mut team_count = None;
 	let mut colab = None;
 	let mut problems = None;
 	let mut problem_count = None;
@@ -951,7 +955,7 @@ pub fn mount(app: &mut Tern) {
 						on:click={|doc, _| super::defer(doc, toggle_prefs)}><i:gear/></button>
 					<button ref={&mut team} class="icon-btn tb-team" title={Command::AgentTeam.title()}
 						aria-label={stencil_i18n::tr!("stage.team.agent_team")} aria-haspopup="dialog" aria-expanded="false"
-						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><i class="tb-team-dot"/></button>
+						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><span ref={&mut team_count} class="tb-team-n"/><i class="tb-team-dot"/></button>
 					<button ref={&mut colab} class="icon-btn tb-colab" title={Command::Colab.title()}
 						aria-label="Colab" aria-haspopup="dialog" aria-expanded="false"
 						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/></button>
@@ -1011,7 +1015,11 @@ pub fn mount(app: &mut Tern) {
 	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
 	#[cfg(desktop)]
 	{
-		super::team::install(app, team.expect("mounted tabbar team"));
+		super::team::install(
+			app,
+			team.expect("mounted tabbar team"),
+			team_count.expect("mounted tabbar team count"),
+		);
 		super::colab::install(app, colab.expect("mounted tabbar colab"));
 		super::problems::install(
 			app,
@@ -1367,6 +1375,7 @@ fn patch_tab(doc: &mut Document, node: NodeId, rows: &[TabRow], i: usize) {
 		on:      row.on,
 		picked:  row.picked,
 		nth:     Some(i),
+		work:    row.work,
 		content: tabrow::Content::Bar {
 			faces:    &row.faces,
 			sub:      &row.sub,

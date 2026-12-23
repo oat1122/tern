@@ -1,23 +1,32 @@
-//! The Agent team panel under the tab bar's button (`styles/team.css`).
+//! An agent team's room, a block ([`Body::Team`](crate::session::Body::Team)),
+//! and the tab bar's button that starts a team and leads there
+//! (`styles/team.css`).
 //!
-//! Without a team at work it starts one: the goal, and which agent leads,
-//! builds and reviews ([`Session::start_team`]). While one works it is a room:
-//! the members at their desks along the top, each a robot that types while it
-//! works, says there what it last said and has its letters flown to it
-//! ([`super::letters`]); under them what they told each other as a chat
-//! ([`Team::log`]) beside the tasks, and a field that writes to the lead
-//! ([`Team::say`]). A robot opens its agent's block.
+//! The room opens beside the lead with its team
+//! ([`crate::session::team_room`]): the members at their desks along the top,
+//! each a robot that types while it works, says there what it last said and has
+//! its letters flown to it ([`super::letters`]); under them what they told each
+//! other as a chat ([`Team::log`]) beside the tasks, and a field that writes to
+//! the lead ([`Team::say`]). A plan that waits shows there by who does what,
+//! over the button that approves it; no agent can press that. A robot opens its
+//! agent's block. The room fills a block of any size, keeps the result of a
+//! team that ended, and closes with nothing lost.
 //!
-//! The button wears a dot while the team waits on the user, and a toast says
-//! so once when that starts.
+//! The button opens a form while no team is at work: the goal, and which agent
+//! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
+//! room, opened again if it was closed. With several teams it says how many and
+//! opens a list of them, those that wait for the user first, whose plan can be
+//! approved right there. It wears a dot while a team waits on the user, and a
+//! toast, which leads to the room too, says so once when that starts out of
+//! sight of the room.
 
 use std::borrow::Cow;
 
 use stencil_i18n::tr;
 use stencil_kit::{
-	FieldAction, FieldHandle, Popover, PopoverAnchor, PopoverDismiss, PopoverFocus, PopoverHandle,
-	Select, SelectHandle, SelectOption, SubmitPolicy, TextArea, TextAreaAction, TextAreaHandle,
-	TextField, ToastLevel,
+	Empty, EmptySkin, FieldAction, FieldHandle, Popover, PopoverAnchor, PopoverDismiss,
+	PopoverFocus, PopoverHandle, Select, SelectHandle, SelectOption, SubmitPolicy, TextArea,
+	TextAreaAction, TextAreaHandle, TextField, ToastLevel,
 };
 use stencil_math::Vec2;
 use stencil_ui::{Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, ui};
@@ -26,34 +35,61 @@ use tern_icons::Icon;
 use super::{
 	Tern,
 	agent_tiles::{self, Offer},
+	block::{Factory, take_keys},
 	reactive::{self, Change, Phase, Reaction},
+	tabrow,
 };
 use crate::{
-	session::Session,
-	team::{Line, Need, Phase as TeamPhase, Role, Said, Task, TaskState, Team},
+	session::{Pane, Session},
+	team::{Line, Member, Need, Phase as TeamPhase, Role, Said, Task, TaskState, Team},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
-/// The panel's sheet host.
+/// The sheet host of the form and the room.
 const HOST: &str = "tn-team";
 
-/// The panel's state.
+/// A team's room as a block.
+pub(super) static FACTORY: Factory = Factory {
+	accepts: |_, pane| pane.team().is_some(),
+	prepare: None,
+	mount:   |mut cx| {
+		cx.chrome(Icon::Users, "team");
+		Box::new(mount(cx.ui, cx.slots.body, cx.pane.id))
+	},
+	sync:    None,
+	detach:  None,
+	focus:   Some(|app, id| take_keys::<Room>(app, id, Room::holds_focus, Room::focus)),
+	fit:     None,
+	head:    None,
+	phone:   None,
+};
+
+/// The state of the button, its form and list, and what every room shares.
 #[derive(Default)]
 pub struct Panel {
-	/// The tab bar's button.
-	button:  Option<NodeId>,
+	/// The tab bar's button, and where it says how many teams there are.
+	button:  Option<(NodeId, NodeId)>,
+	/// The form's or the list's, while one shows.
 	popover: Option<PopoverHandle>,
-	/// The start form, while it shows.
 	form:    Option<Form>,
-	/// The room, while it shows.
-	room:    Option<Room>,
-	/// Its desks are folded to a row of names, and its tasks to their rings.
+	list:    Option<NodeId>,
+	/// A room's desks are folded to a row of names, and its tasks to their
+	/// rings.
 	folded:  [bool; 2],
-	/// The team waited on the user at the last look.
+	/// The teams as of the last look.
+	seen:    Vec<Seen>,
+}
+
+/// What the window knew of a team at the last look.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+	/// [`Team::id`].
+	team:    u64,
+	/// It waited on the user.
 	waiting: bool,
-	/// How many lines its chat had then.
+	/// How many lines its chat had.
 	lines:   usize,
-	/// Someone wrote to the user since the room was last open.
+	/// Someone in it wrote to the user since its room was last in sight.
 	unread:  bool,
 }
 
@@ -64,9 +100,12 @@ struct Form {
 	members: Vec<(Role, SelectHandle<String>)>,
 }
 
-/// The parts of the room that outlive a change of the team.
+/// The parts of a room that outlive a change of the team.
 struct Room {
-	/// Holds what [`sync`] draws.
+	root:  NodeId,
+	/// Stands in for the rest while the window has no team.
+	none:  NodeId,
+	/// Holds what [`draw`] draws.
 	view:  NodeId,
 	/// The row with the field.
 	foot:  NodeId,
@@ -79,13 +118,36 @@ struct Room {
 	keep:  bool,
 }
 
-/// What the panel's controls do.
+impl Room {
+	/// Whether the keyboard is in the room already.
+	fn holds_focus(&self, ui: &Document) -> bool {
+		ui.focused()
+			.is_some_and(|at| at == self.root || ui.ancestors(at).any(|node| node == self.root))
+	}
+
+	/// Gives the keyboard to the field, and to the chat once nobody hears it.
+	fn focus(&self, ui: &mut Document) {
+		let to = if !ui.has_class(self.foot, "off") {
+			self.field.input
+		} else if !ui.has_class(self.view, "off") {
+			chat(ui, self.view).unwrap_or(self.root)
+		} else {
+			self.root
+		};
+		ui.focus(to);
+	}
+}
+
+/// What the controls of the form and the room do.
 #[derive(Clone, Copy)]
 enum Action {
 	Start,
-	/// Shows the start form in place of an ended team.
-	Again,
-	Approve,
+	/// Shows the start form.
+	New,
+	/// Goes to the room of a team.
+	Room(u64),
+	/// Approves the plan of a team.
+	Approve(u64),
 	Pause(bool),
 	Stop,
 	/// Takes a task out of the plan.
@@ -114,20 +176,48 @@ impl Reaction for View {
 	}
 }
 
-/// Takes the tab bar's `button` and follows the team from there.
-pub(super) fn install(app: &mut Tern, button: NodeId) {
-	app.desktop.team.button = Some(button);
+/// Draws the team in its room, a block.
+struct Draw;
+
+impl Reaction for Draw {
+	/// The block.
+	type Props = u64;
+
+	const PHASE: Phase = Phase::Blocks;
+
+	fn react(app: &mut Tern, owner: NodeId, &pane: &u64, _: Change) {
+		draw(app, owner, pane);
+	}
+}
+
+/// Takes the tab bar's `button`, with `count` in it, and follows the teams from
+/// there.
+pub(super) fn install(app: &mut Tern, button: NodeId, count: NodeId) {
+	app.desktop.team.button = Some((button, count));
 	reactive::install::<View>(&mut app.ui, button, ());
 	app.ui.attach_component_sheets(button, HOST, &[SHEET]);
 }
 
-/// Opens the panel, or closes it.
+/// What the tab bar's button does: goes to the room of the one team at work,
+/// opens the list of several, else the form that starts one; or closes what it
+/// opened.
 pub fn toggle(app: &mut Tern) {
-	if let Some(popover) = app.desktop.team.popover.take() {
-		popover.close(&mut app.ui);
-		closed(app);
+	if app.desktop.team.popover.is_some() {
+		close(app);
 		return;
 	}
+	match app.session.teams[..] {
+		[ref team] if team.live() => {
+			let team = team.id;
+			go(app, team);
+		},
+		[] | [_] => popup(app, form),
+		_ => popup(app, list),
+	}
+}
+
+/// Opens a popover at the button for `fill` to fill.
+fn popup(app: &mut Tern, fill: fn(&mut Tern, NodeId)) {
 	super::menus::close(app);
 	super::palette::close(app);
 	// Layouts without the bar's tools and narrow windows draw no button.
@@ -135,6 +225,7 @@ pub fn toggle(app: &mut Tern) {
 		.desktop
 		.team
 		.button
+		.map(|(button, _)| button)
 		.filter(|&button| app.ui.box_size(button).w > 0.0);
 	let popover = Popover::new()
 		.prefer(Side::Below)
@@ -153,29 +244,130 @@ pub fn toggle(app: &mut Tern) {
 	ui.attach_component_sheets(handle.root, HOST, &[SHEET]);
 	ui.on_action::<Action>(handle.root, |doc, action| {
 		let action = *action;
-		super::defer(doc, move |app| act(app, action));
+		super::defer(doc, move |app| act(app, None, action));
 		true
 	});
 	if let Some(button) = button {
 		ui.set_attr(button, "aria-expanded", "true");
 	}
+	let root = handle.root;
 	app.desktop.team.popover = Some(handle);
-	if app.session.team.is_some() {
-		let root = app.desktop.team.popover.as_ref().map(|p| p.root);
-		room(app, root);
-	} else {
-		form(app);
+	fill(app, root);
+}
+
+/// Goes to the room of team number `team`, opened again if it was closed.
+fn go(app: &mut Tern, team: u64) {
+	super::menus::close(app);
+	super::palette::close(app);
+	app.session.show_room(team);
+	app.render();
+}
+
+/// Fills the popover's `root` with the list of teams, which [`sync`] keeps.
+fn list(app: &mut Tern, root: NodeId) {
+	let ui = &mut app.ui;
+	ui.add_class(root, "tn-team-pick");
+	let mut rows = NodeId::default();
+	ui!(retain ui, root => <div class="tn-team-teams" ref={&mut rows}/>);
+	ui.on_event(root, EventKind::KeyDown, |doc, ev| {
+		if ev.mods.primary || ev.mods.secondary || ev.mods.alt {
+			return;
+		}
+		let stops = doc.tab_stops(ev.current);
+		let at = stops.iter().position(|&stop| stop == ev.target);
+		let Some(to) = at.and_then(|at| {
+			stencil_kit::list_jump(ev, at, stops.len(), stencil_kit::ListboxQuery::Empty)
+		}) else {
+			return;
+		};
+		stencil_kit::focus::focus(doc, stops[to]);
+		ev.prevent();
+		ev.stop();
+	});
+	app.desktop.team.list = Some(rows);
+	sync(app);
+	if let Some(&first) = app.ui.tab_stops(rows).first() {
+		app.ui.focus(first);
 	}
 }
 
-/// Fills the panel's `root` with the team's room.
-fn room(app: &mut Tern, root: Option<NodeId>) {
-	let Some(root) = root else {
-		return;
-	};
+/// What `team` does, in a line of the list.
+fn sums_up(team: &Team) -> Cow<'static, str> {
+	if team.awaits_approval() {
+		return tr!("stage.team.plan_waits");
+	}
+	if let Some(status) = status(team, true) {
+		return status;
+	}
+	let mut at = 0..team.members.len();
+	let busy = at
+		.clone()
+		.filter(|&at| turn(team, at).0 == Turn::On)
+		.count();
+	match at.next() {
+		Some(lead) if busy == 0 => turn(team, lead).1,
+		_ => tr!("stage.team.busy", count = busy).into(),
+	}
+}
+
+/// Puts the teams in the open list, those that wait for the user first and
+/// those that ended last.
+fn draw_list(app: &mut Tern, rows: NodeId) {
+	let mut teams: Vec<&Team> = app.session.teams.iter().collect();
+	teams.sort_by_key(|team| (team.needs_user().is_none(), !team.live()));
 	let ui = &mut app.ui;
-	ui.add_class(root, "tn-team-room");
+	ui!(patch ui, rows =>
+		<div class="tn-team-teams">
+			for team in teams, key = team.id {
+				<div class="tn-team-row">
+					<button class="tn-team-go" on:click={Action::Room(team.id)}>
+						<i:users/>
+						<span class="tn-team-g">{team.goal.lines().next().unwrap_or_default()}</span>
+						<span class="tn-team-l">{sums_up(team)}</span>
+						if let Some((done, count)) = team.done_of().filter(|_| !team.awaits_approval()) {
+							<span class="tn-team-far">
+								<span class="tn-team-c">{tr!("stage.team.of", done = done, count = count)}</span>
+								<svg class="tn-ring" viewBox="0 0 16 16" aria-hidden="true">
+									<circle class="tn-ring-t" cx="8" cy="8" r="6"/>
+									if done > 0 {
+										<circle class="tn-ring-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
+											stroke-dasharray={tabrow::arc(done, count)}/>
+									}
+								</svg>
+							</span>
+						}
+					</button>
+					if team.awaits_approval() {
+						<button class="btn accent" on:click={Action::Approve(team.id)}>{tr!("stage.team.approve")}</button>
+					}
+				</div>
+			}
+			<button class="tn-team-new" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
+		</div>
+	);
+}
+
+/// Mounts the room of block `pane` into its `body`; [`draw`] fills it.
+fn mount(ui: &mut Document, body: NodeId, pane: u64) -> Room {
+	let (mut root, mut none) = (NodeId::default(), NodeId::default());
 	let (mut view, mut foot) = (NodeId::default(), NodeId::default());
+	ui!(retain ui, body => <div class="tn-team-room" tabindex="-1" ref={&mut root}/>);
+	ui.attach_component_sheets(root, HOST, &[SHEET]);
+	ui.on_action::<Action>(root, move |doc, action| {
+		let action = *action;
+		super::defer(doc, move |app| act(app, Some(pane), action));
+		true
+	});
+	ui!(retain ui, root => <div class="tn-team-none off" ref={&mut none}/>);
+	let empty = Empty::default()
+		.icon(Icon::Users)
+		.title(tr!("stage.team.no_team"))
+		.body(tr!("stage.team.no_team_body"))
+		.skin(EmptySkin::default())
+		.mount(ui, none);
+	ui!(retain ui, empty.actions =>
+		<button class="btn" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
+	);
 	ui!(retain ui, root => <div class="tn-team-view" ref={&mut view}/>);
 	ui!(retain ui, root => <div class="tn-team-foot" ref={&mut foot}/>);
 	ui.on_event(view, EventKind::KeyDown, move |doc, ev| {
@@ -210,16 +402,15 @@ fn room(app: &mut Tern, root: Option<NodeId>) {
 		<button class="icon-btn" title={tr!("stage.team.say")} aria-label={tr!("stage.team.say")}
 			on:click={Action::Say}><i:arrow-up/></button>
 	);
-	ui.on_action::<FieldAction>(field.root, |doc, action| {
+	ui.on_action::<FieldAction>(field.root, move |doc, action| {
 		let sends = matches!(action, FieldAction::Submit(_));
 		if sends {
-			super::defer(doc, |app| act(app, Action::Say));
+			super::defer(doc, move |app| act(app, Some(pane), Action::Say));
 		}
 		sends
 	});
-	app.desktop.team.room =
-		Some(Room { view, foot, field, lines: 0, whole: Vec::new(), keep: false });
-	sync(app);
+	reactive::install::<Draw>(ui, root, pane);
+	Room { root, none, view, foot, field, lines: 0, whole: Vec::new(), keep: false }
 }
 
 /// The chat in the room's `view`, once it is drawn.
@@ -230,22 +421,17 @@ fn chat(ui: &Document, view: NodeId) -> Option<NodeId> {
 
 fn closed(app: &mut Tern) {
 	app.desktop.team.form = None;
-	app.desktop.team.room = None;
-	if let Some(button) = app.desktop.team.button {
+	app.desktop.team.list = None;
+	if let Some((button, _)) = app.desktop.team.button {
 		app.ui.set_attr(button, "aria-expanded", "false");
 	}
 }
 
-/// Closes the panel, if open.
+/// Closes the form or the list, if open.
 fn close(app: &mut Tern) {
-	if app.desktop.team.popover.is_some() {
-		toggle(app);
-	}
-}
-
-fn clear(ui: &mut Document, root: NodeId) {
-	while let Some(&child) = ui.children(root).last() {
-		ui.remove(child);
+	if let Some(popover) = app.desktop.team.popover.take() {
+		popover.close(&mut app.ui);
+		closed(app);
 	}
 }
 
@@ -343,17 +529,11 @@ pub(super) fn start_led(
 	Ok(())
 }
 
-/// Fills the panel with the start form.
-fn form(app: &mut Tern) {
-	let Some(root) = app.desktop.team.popover.as_ref().map(|p| p.root) else {
-		return;
-	};
+/// Fills the popover's `root` with the start form.
+fn form(app: &mut Tern, root: NodeId) {
 	let offers = agent_tiles::offers(&app.session.agents);
 	let here = crate::session::hosts::on_this_machine(app.session.current_host());
-	app.desktop.team.room = None;
 	let ui = &mut app.ui;
-	ui.remove_class(root, "tn-team-room");
-	clear(ui, root);
 	if offers.is_empty() || !here {
 		let why = if here {
 			tr!("stage.team.no_agents")
@@ -454,42 +634,46 @@ fn start(app: &mut Tern) {
 	app.render();
 }
 
-fn with_team(session: &mut Session, change: impl FnOnce(&mut Team)) {
-	if let Some(team) = &mut session.team {
+fn with_team(session: &mut Session, team: Option<u64>, change: impl FnOnce(&mut Team)) {
+	if let Some(team) = team.and_then(|id| session.team_mut(id)) {
 		change(team);
 	}
 }
 
-fn act(app: &mut Tern, action: Action) {
+/// Does `action`, taken in the room of block `room`, in the form or the list.
+fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 	let session: &mut Session = &mut app.session;
+	let team = room.and_then(|id| session.pane(id)?.team());
 	match action {
 		Action::Start => return start(app),
-		Action::Again => return form(app),
+		Action::New => {
+			close(app);
+			return popup(app, form);
+		},
+		Action::Room(team) => {
+			close(app);
+			return go(app, team);
+		},
 		Action::Stop => {
-			for pane in session.stop_team() {
+			for pane in team.map_or_default(|team| session.stop_team(team)) {
 				if let Err(error) = crate::plugins::ops::agents::interrupt(app, pane) {
 					tracing::warn!(pane, error, "cannot interrupt a team's agent");
 				}
 			}
 		},
-		Action::Show(pane) => {
-			session.focus(pane);
-			close(app);
-		},
-		Action::Approve => with_team(session, Team::approve_plan),
-		Action::Pause(paused) => with_team(session, |team| team.set_paused(paused)),
-		Action::Drop(task) => with_team(session, |team| team.drop_task(task)),
-		Action::Go(task) => with_team(session, |team| team.unblock(task, "")),
+		Action::Show(pane) => session.focus(pane),
+		Action::Approve(team) => with_team(session, Some(team), Team::approve_plan),
+		Action::Pause(paused) => with_team(session, team, |team| team.set_paused(paused)),
+		Action::Drop(task) => with_team(session, team, |team| team.drop_task(task)),
+		Action::Go(task) => with_team(session, team, |team| team.unblock(task, "")),
 		Action::Say => {
-			let Some(room) = &app.desktop.team.room else {
+			let Some(room) = room.and_then(|id| app.stage.registered::<Room>(id)) else {
 				return;
 			};
 			let field = room.field;
 			let text = field.value(&app.ui);
-			let heard = app
-				.session
-				.team
-				.as_mut()
+			let heard = team
+				.and_then(|id| app.session.team_mut(id))
 				.is_some_and(|team| team.say(&text));
 			if !heard {
 				return;
@@ -501,7 +685,7 @@ fn act(app: &mut Tern, action: Action) {
 			*folded = !*folded;
 		},
 		Action::Whole(line) => {
-			let Some(room) = &mut app.desktop.team.room else {
+			let Some(room) = room.and_then(|id| app.stage.registered_mut::<Room>(id)) else {
 				return;
 			};
 			room.keep = true;
@@ -615,6 +799,13 @@ fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
 		})
 }
 
+/// What block `pane` is called in the team it works for, for its header;
+/// `None` for a block outside it.
+pub(super) fn part_of(session: &Session, pane: u64) -> Option<String> {
+	let team = session.team_of(pane)?;
+	Some(part(team, team.member_of(pane)?))
+}
+
 /// What a screen reader calls `task`: its row may be folded to its ring.
 fn called(task: &Task) -> String {
 	let title = task.text.lines().next().unwrap_or_default();
@@ -638,6 +829,18 @@ fn part(team: &Team, at: usize) -> String {
 	} else {
 		format!("{part} {nth}")
 	}
+}
+
+/// What `member` runs as: its model or agent, and what that was picked for or
+/// how hard it thinks (`Opus 5.6 · High`). `None` while unknown.
+fn runs_as(member: &Member) -> Option<String> {
+	fn first<'a>(words: [&'a str; 2]) -> Option<&'a str> {
+		words.into_iter().find(|word| !word.is_empty())
+	}
+	let runs = first([&member.model, &member.agent]);
+	let how = first([&member.skill, &member.effort]);
+	let words: Vec<&str> = runs.into_iter().chain(how).collect();
+	(!words.is_empty()).then(|| words.join(" · "))
 }
 
 /// The files a task may change, by name: the folders they are in are the
@@ -720,45 +923,110 @@ fn looks(team: &Team, at: usize) -> String {
 }
 
 /// The middle of the robot of the agent in block `pane`, in viewport pixels,
-/// while the room shows it: its letters fly there.
+/// while a room in sight shows it: its letters fly there.
 pub(super) fn seat(app: &mut Tern, pane: u64) -> Option<Vec2> {
-	let room = app.desktop.team.room.as_ref()?;
-	let at = app.session.team.as_ref()?.member_of(pane)?;
+	let shown = app.session.visible();
+	let mut rooms = app.stage.registered_entries::<Room>();
+	let (view, at) = rooms.find_map(|(id, room)| {
+		let its = app.session.pane(id).filter(|_| shown.contains(&id))?.team();
+		Some((room.view, app.session.team(its?)?.member_of(pane)?))
+	})?;
 	let bots = app
 		.ui
-		.query_all_in(room.view, ".tn-team-seat .tn-team-bot")
+		.query_all_in(view, ".tn-team-seat .tn-team-bot")
 		.ok()?;
 	let rect = app.ui.rect(*bots.get(at)?).raw();
 	(rect.w > 0.0).then(|| Vec2::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0))
 }
 
-/// Puts the team on the button and, while open, in the panel.
+/// Whether the tab shown has the room of team number `team` in it.
+fn in_sight(session: &Session, team: u64) -> bool {
+	let shown = session.visible();
+	let mut rooms = session
+		.panes
+		.iter()
+		.filter(|pane| pane.team() == Some(team));
+	rooms.any(|room| shown.contains(&room.id))
+}
+
+/// Puts the teams on the button and in the open list, and what of them is out
+/// of sight in toasts that lead to their rooms.
 fn sync(app: &mut Tern) {
-	let team = app.session.team.as_ref();
-	let needs = team.and_then(Team::needs_user);
-	let waiting = needs.is_some();
+	let seen = std::mem::take(&mut app.desktop.team.seen);
+	let several = app.session.teams.len() > 1;
+	let mut toasts = Vec::new();
+	let mut now = Vec::new();
+	for team in &app.session.teams {
+		let was = seen.iter().find(|was| was.team == team.id);
+		let was = was.copied().unwrap_or_default();
+		let shut = !in_sight(&app.session, team.id);
+		let goal = team.goal.lines().next().unwrap_or_default();
+		let needs = team.needs_user();
+		let lines = team.log.len();
+		let from = if was.lines > lines { 0 } else { was.lines };
+		let letter = letter(team, from).filter(|_| shut);
+		now.push(Seen {
+			team: team.id,
+			waiting: needs.is_some(),
+			lines,
+			unread: shut && lines > 0 && (was.unread || letter.is_some()),
+		});
+		if let Some((from, words)) = letter {
+			let from = if several {
+				format!("{from} · {goal}")
+			} else {
+				from
+			};
+			toasts.push((team.id, from, words));
+		}
+		if let Some(needs) = needs.filter(|_| shut && !was.waiting) {
+			let title = if several {
+				goal.to_owned()
+			} else {
+				tr!("stage.team.agent_team").into_owned()
+			};
+			toasts.push((team.id, title, need(needs).into_owned()));
+		}
+	}
 	let panel = &mut app.desktop.team;
-	let shut = panel.popover.is_none();
-	let was = std::mem::replace(&mut panel.waiting, waiting);
-	let lines = team.map_or(0, |team| team.log.len());
-	let seen = std::mem::replace(&mut panel.lines, lines);
-	let letter = team
-		.filter(|_| shut)
-		.and_then(|team| letter(team, if seen > lines { 0 } else { seen }));
-	panel.unread = shut && lines > 0 && (panel.unread || letter.is_some());
-	if let Some(button) = panel.button {
-		app.ui
-			.toggle_class(button, "tn-team-waits", waiting || panel.unread);
+	if let Some((button, count)) = panel.button {
+		let waits = now.iter().any(|team| team.waiting || team.unread);
+		app.ui.toggle_class(button, "tn-team-waits", waits);
+		app.ui.toggle_class(button, "many", several);
+		let many = tr!("stage.team.count", count = now.len());
+		app.ui.set_text(count, if several { &many } else { "" });
 	}
-	if let Some((from, words)) = letter {
-		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &from, &words);
+	panel.seen = now;
+	let list = panel.list;
+	for (team, title, words) in toasts {
+		let label = tr!("stage.team.show_room");
+		let level = ToastLevel::Info;
+		stencil_kit::toast_action(&mut app.ui, level, &title, &words, &label, "", move |doc| {
+			super::defer(doc, move |app| go(app, team));
+		});
 	}
-	if let Some(needs) = needs.filter(|_| shut && !was) {
-		let title = tr!("stage.team.agent_team");
-		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
+	if let Some(list) = list {
+		draw_list(app, list);
+	}
+}
+
+/// Puts the team in the room of block `pane`, whose root is `owner`.
+fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
+	if !app.session.visible().contains(&pane) {
+		return;
 	}
 	let [desks, side] = app.desktop.team.folded;
-	let (Some(room), Some(team)) = (&mut app.desktop.team.room, &app.session.team) else {
+	// The exiting block may still be sliding out when its id is reused.
+	let room = app.stage.registered_mut::<Room>(pane);
+	let Some(room) = room.filter(|room| room.root == owner) else {
+		return;
+	};
+	let team = app.session.pane(pane).and_then(Pane::team);
+	let team = team.and_then(|id| app.session.team(id));
+	app.ui.toggle_class(room.none, "off", team.is_some());
+	app.ui.toggle_class(room.view, "off", team.is_none());
+	let Some(team) = team else {
+		app.ui.add_class(room.foot, "off");
 		return;
 	};
 	// What the arrow of a part does next.
@@ -783,9 +1051,9 @@ fn sync(app: &mut Tern) {
 		&& chat(ui, view).is_none_or(|log| ui.node(log).scroll[1] >= ui.max_scroll(log)[1] - 24.0);
 	if room.keep {
 		// Another look may come before that line has its new length.
-		ui.after_layout(view, |doc| {
-			super::defer(doc, |app| {
-				if let Some(room) = &mut app.desktop.team.room {
+		ui.after_layout(view, move |doc| {
+			super::defer(doc, move |app| {
+				if let Some(room) = app.stage.registered_mut::<Room>(pane) {
 					room.keep = false;
 				}
 			});
@@ -799,9 +1067,25 @@ fn sync(app: &mut Tern) {
 	let whole = &room.whole;
 
 	// In the plan's order, so a task keeps its place as it moves on; only one
-	// that waits for the user comes first.
+	// that waits for the user comes first. What the user approves shows by who
+	// does it, before what they approved.
+	let plan = team.awaits_approval();
+	let side = side && !plan;
 	let mut tasks: Vec<&Task> = team.tasks.iter().collect();
-	tasks.sort_by_key(|t| t.state != TaskState::Blocked);
+	if plan {
+		tasks.sort_by_key(|t| (t.state != TaskState::Proposed, t.owner));
+	} else {
+		tasks.sort_by_key(|t| t.state != TaskState::Blocked);
+	}
+	let proposed = |task: &Task| plan && task.state == TaskState::Proposed;
+	// The first of each builder's proposed tasks names it.
+	let firsts: Vec<u32> = team
+		.members
+		.iter()
+		.enumerate()
+		.filter_map(|(at, _)| tasks.iter().find(|t| proposed(t) && t.owner == at))
+		.map(|task| task.id)
+		.collect();
 	let count = tasks.len();
 	let done = tasks.iter().filter(|t| t.state == TaskState::Done).count();
 	let paused = team.phase == TeamPhase::Paused;
@@ -819,7 +1103,7 @@ fn sync(app: &mut Tern) {
 			.session
 			.pane(team.members[at].pane)
 			.filter(|_| turn == Turn::On)
-			.and_then(crate::session::Pane::activity)
+			.and_then(Pane::activity)
 			.and_then(|text| text.lines().next())
 			.filter(|text| !text.trim().is_empty());
 		now.map_or_else(|| words.into_owned(), str::to_owned)
@@ -839,7 +1123,7 @@ fn sync(app: &mut Tern) {
 		<div class="tn-team-all">
 			<div class="tn-team-h">
 				<h2 class="tn-team-t">{goal}</h2>
-				if count > 0 {
+				if count > 0 && !plan {
 					<span class="tn-team-c">{tr!("stage.team.done_of", done = done, count = count)}</span>
 				}
 				if team.live() {
@@ -847,7 +1131,7 @@ fn sync(app: &mut Tern) {
 						{if paused { tr!("stage.team.resume") } else { tr!("stage.team.pause") }}</button>
 					<button class="btn sm quiet" on:click={Action::Stop}>{tr!("stage.team.stop")}</button>
 				} else {
-					<button class="btn sm accent" on:click={Action::Again}>{tr!("stage.team.new_team")}</button>
+					<button class="btn sm accent" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
 				}
 			</div>
 			<div class="tn-team-desks" class:folded={desks}>
@@ -867,12 +1151,15 @@ fn sync(app: &mut Tern) {
 						</span>
 						<span class="tn-team-n">{part(team, at)}</span>
 						<span class="tn-team-w">{does(at)}</span>
+						if let Some(made) = runs_as(&team.members[at]) {
+							<span class="tn-team-w tn-team-as">{made}</span>
+						}
 					</button>
 				}
 				<button class="icon-btn tn-team-lid" title={lid(desks)} aria-label={tr!("stage.team.members")} aria-expanded={if desks { "false" } else { "true" }}
 					on:click={Action::Fold(0)}><i:chev-r/></button>
 			</div>
-			<div class="tn-team-both" class:folded={side}>
+			<div class="tn-team-both" class:folded={side} class:plan={plan}>
 				<div class="tn-team-log" role="log" aria-live="polite" tabindex="0" aria-label={tr!("stage.team.chat")}>
 					for (i, line) in team.log.iter().enumerate(), key = i {
 						<div class={if event(line).is_some() { "tn-team-event" } else { "tn-team-line" }}
@@ -917,24 +1204,31 @@ fn sync(app: &mut Tern) {
 				</div>
 				<div class="tn-team-side">
 					<div class="tn-team-sh">
-						<h3 class="tn-team-st">{tr!("stage.team.tasks")}</h3>
-						<button class="icon-btn tn-team-lid" title={lid(side)} aria-label={tr!("stage.team.tasks")} aria-expanded={if side { "false" } else { "true" }}
-							on:click={Action::Fold(1)}><i:chev-r/></button>
+						<h3 class="tn-team-st">{if plan { tr!("stage.team.plan") } else { tr!("stage.team.tasks") }}</h3>
+						if !plan {
+							<button class="icon-btn tn-team-lid" title={lid(side)} aria-label={tr!("stage.team.tasks")} aria-expanded={if side { "false" } else { "true" }}
+								on:click={Action::Fold(1)}><i:chev-r/></button>
+						}
 					</div>
-					if count > 0 {
-						<div class="tn-team-bar" aria-hidden="true"><span class="tn-team-fill" style:--v={done * 100 / count}/></div>
-					} else {
+					if count == 0 {
 						<p class="tn-team-note">{tr!("stage.team.no_tasks")}</p>
+					} else if !plan {
+						<div class="tn-team-bar" aria-hidden="true"><span class="tn-team-fill" style:--v={done * 100 / count}/></div>
 					}
 					<div class="tn-team-list" role="list">
 						for task in tasks, key = task.id {
 							<div class={format!("tn-team-r {}", state(task).0)} role="listitem" aria-label={called(task)}>
+								if firsts.contains(&task.id) {
+									<span class="tn-team-by">{part(team, task.owner)}</span>
+								}
 								<span class="tn-team-k" aria-hidden="true">
 									if task.state == TaskState::Done { <i:check/> } else { {task.id.to_string()} }
 								</span>
 								<span class="tn-team-x">
 									<span class="tn-team-d">{task.text.lines().next().unwrap_or_default()}</span>
-									<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
+									if !proposed(task) {
+										<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
+									}
 									if task.state == TaskState::Blocked {
 										<span class="tn-team-why">{task.note.as_str()}</span>
 									}
@@ -958,7 +1252,7 @@ fn sync(app: &mut Tern) {
 				<div class="tn-team-ask">
 					<p class="tn-team-s" role="status">{status}</p>
 					if team.awaits_approval() {
-						<button class="btn accent" on:click={Action::Approve}>{tr!("stage.team.approve")}</button>
+						<button class="btn accent" on:click={Action::Approve(team.id)}>{tr!("stage.team.approve")}</button>
 					} else if side && team.needs_user() == Some(Need::Blocked) {
 						<button class="btn sm" on:click={Action::Fold(1)}>{tr!("stage.team.show_task")}</button>
 					}

@@ -175,6 +175,21 @@ Select text in a file block and choose **Send selection to agent** ⌥⌘L
 and line numbers. In a git diff, selected or gutter-picked lines go as a
 `diff` of just those lines; see [Git](git.md#sending-code-to-an-agent).
 
+## Agent team
+
+The **Agent team** button in the tab bar puts several agents on one goal: a lead
+plans it, builders do the tasks and a reviewer checks each one. You can also turn
+on **Team** in the **+** menu of an agent's chat, and it starts a team when the
+job asks for one.
+
+The team's room opens beside the lead's chat and shows who does what, the tasks
+and what they say to each other. Nobody changes a file before you press
+**Approve plan** there. The other agents work in a tab of their own; click one in
+the room to go to its chat. You can close the room at any time: the team goes on,
+and the button opens it again. Several teams can work at once; the button then
+lists them. [Agent teams from a
+shell](../scripts/sessions.md#agent-teams-from-a-shell) has the commands.
+
 ## Google Colab
 
 The Colab button in the tab bar (or **Colab** in the palette) lists the

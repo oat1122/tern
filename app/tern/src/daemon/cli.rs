@@ -2202,6 +2202,7 @@ fn block_line(block: &Block, detail: bool) -> String {
 		&& block.board.is_none()
 		&& block.screen.is_none()
 		&& block.profile.is_none()
+		&& !block.team
 		&& !block.chooser
 		&& !block.workplane
 	{

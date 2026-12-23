@@ -58,7 +58,7 @@ pub(super) fn install(app: &mut Tern, owner: NodeId) {
 /// Flies an envelope from block `from` to block `to`, unless neither shows or
 /// both stand behind the same tab.
 fn fly(app: &mut Tern, from: u64, to: u64) {
-	// In the open team room it goes from robot to robot, and the chat there
+	// In an open team room it goes from robot to robot, and the chat there
 	// says what it is.
 	let seats = super::team::seat(app, from).zip(super::team::seat(app, to));
 	let (start, end, at_tab) = if let Some((start, end)) = seats {
@@ -77,7 +77,7 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 	if start.distance(end) < 1.0 {
 		return;
 	}
-	let member = app.session.team.as_ref().and_then(|team| {
+	let member = app.session.team_of(from).and_then(|team| {
 		let sender = team.members.iter().find(|m| m.pane == from)?;
 		Some(sender.name.clone())
 	});

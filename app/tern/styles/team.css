@@ -1,7 +1,9 @@
-/* The Agent team panel (view/team.rs); its tab bar button's dot is in
-   layouts.css. The start form is a column of rows. The room is one surface
-   parted by hairlines: the members at their desks, their chat beside the
-   tasks, and the field that writes to them. */
+/* An agent team (view/team.rs); its tab bar button's dot is in layouts.css.
+   The start form, a popover, is a column of rows. The room fills a block and is
+   one surface parted by hairlines: the members at their desks, their chat
+   beside the tasks, and the field that writes to them. It follows its block
+   (@container team): a narrow one lays the tasks over the chat, a low one folds
+   the desks to names. */
 @layer defaults;
 
 :host(.tn-team) {
@@ -22,12 +24,23 @@
 	font: 13px/18px var(--sans);
 	zoom: var(--tn-zoom, 1);
 }
+/* the list of several teams: a row each, its plan's button beside it */
+:host(.tn-team-pick) {
+	width: 470px;
+	padding: 6px;
+}
 :host(.tn-team-room) {
-	gap: 0;
-	width: 880px;
-	height: min(720px, calc(100vh - 80px));
-	max-height: none;
-	padding: 0;
+	container: team / size;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--bg-3);
+	color: var(--t1);
+	font: 13px/18px var(--sans);
+	outline: none;
 }
 
 :host {
@@ -76,11 +89,106 @@
 		opacity: 0.45;
 		pointer-events: none;
 	}
+	/* the list of teams */
+	.tn-team-teams {
+		min-height: 0;
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+	.tn-team-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding-right: 12px;
+		border-radius: calc(var(--r-card) - 6px);
+		&:hover {
+			background: var(--fill-1);
+		}
+		&:focus-within {
+			background: var(--row-cur);
+		}
+		> .btn {
+			flex: none;
+		}
+	}
+	.tn-team-go {
+		flex: 1;
+		min-width: 0;
+		display: grid;
+		grid-template-columns: 16px minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 2px 12px;
+		padding: 10px 0 10px 12px;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		cursor: default;
+		outline: none;
+		svg.ico {
+			width: 16px;
+			height: 16px;
+			color: var(--t2);
+		}
+	}
+	.tn-team-g {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 14px;
+		line-height: 20px;
+	}
+	.tn-team-l {
+		grid-column: 2;
+		grid-row: 2;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--t2);
+	}
+	.tn-team-far {
+		grid-column: 3;
+		grid-row: 1 / span 2;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.tn-team-new {
+		display: block;
+		width: 100%;
+		margin-top: 6px;
+		padding: 10px 12px;
+		border: 0;
+		border-top: 1px solid var(--l1);
+		background: none;
+		color: var(--t2);
+		font: inherit;
+		text-align: start;
+		cursor: default;
+		outline: none;
+		&:hover,
+		&:focus-visible {
+			color: var(--t1);
+		}
+	}
 	/* the room */
-	.tn-team-view {
+	.tn-team-view,
+	.tn-team-none {
 		flex: 1;
 		min-height: 0;
 		display: flex;
+		zoom: var(--tn-zoom, 1);
+	}
+	.tn-team-none {
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+	}
+	.tn-team-view.off,
+	.tn-team-foot.off,
+	.tn-team-none.off {
+		display: none;
 	}
 	.tn-team-all {
 		flex: 1;
@@ -114,71 +222,55 @@
 	.folded > .tn-team-side .tn-team-lid svg {
 		transform: rotate(0deg);
 	}
+	/* a row of heads, names and what they do; the desks need height (below) */
 	.tn-team-desks {
 		position: relative;
 		flex: none;
 		display: flex;
+		align-items: center;
 		justify-content: space-evenly;
-		/* the arrow's column stays free on both sides, or the desks would not be in the middle */
-		padding: 0 40px 8px;
+		padding: 0 8px 8px;
 		border-bottom: 1px solid var(--l1);
-	}
-	.tn-team-seat {
-		position: relative;
-		flex: 1 1 0;
-		min-width: 0;
-		max-width: 200px;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		/* the room over a head for what it says */
-		padding: 40px 4px 8px;
-		border: 0;
-		border-radius: var(--r-card);
-		background: none;
-		color: inherit;
-		font: inherit;
-		text-align: center;
-		cursor: default;
-		&:hover {
-			background: var(--fill-1);
-		}
-	}
-	.tn-team-desks > .tn-team-lid {
-		position: absolute;
-		right: 8px;
-		bottom: 8px;
-	}
-	/* folded: a row of heads, names and what they do */
-	.tn-team-desks.folded {
-		align-items: center;
-		padding: 4px 48px 8px 8px;
-		.tn-team-seat {
-			display: grid;
-			grid-template-columns: auto minmax(0, 1fr);
-			align-items: center;
-			column-gap: 8px;
-			padding: 6px 8px;
-			text-align: start;
-		}
 		.tn-team-bot {
 			grid-row: 1 / span 2;
 			width: 4.4em;
 			height: 4.2em;
 			font-size: 7px;
 		}
-		.tn-team-n {
-			margin-top: 0;
-		}
-		.tn-team-say,
-		.tn-team-arm,
-		.tn-team-screen,
-		.tn-team-desk {
-			display: none;
+	}
+	.tn-team-seat {
+		position: relative;
+		flex: 1 1 0;
+		min-width: 0;
+		max-width: 200px;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		column-gap: 8px;
+		padding: 6px 8px;
+		border: 0;
+		border-radius: var(--r-card);
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		cursor: default;
+		&:hover {
+			background: var(--fill-1);
 		}
 	}
+	.tn-team-desks > .tn-team-lid,
+	.tn-team-seat .tn-team-say,
+	.tn-team-seat .tn-team-arm,
+	.tn-team-seat .tn-team-screen,
+	.tn-team-seat .tn-team-desk {
+		display: none;
+	}
 	.tn-team-n {
-		margin-top: 8px;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font-weight: 600;
 	}
 	.tn-team-w {
@@ -188,6 +280,10 @@
 		white-space: nowrap;
 		color: var(--t2);
 		font-size: 12px;
+	}
+	/* what it runs as */
+	.tn-team-as {
+		color: var(--t3);
 	}
 	/* what it last said, over its head for a while */
 	.tn-team-say {
@@ -401,6 +497,10 @@
 		scrollbar-width: thin;
 		outline: none;
 	}
+	/* a plan to approve gets the wider half */
+	.tn-team-both.plan {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+	}
 	/* few lines stand at the field, as in any chat */
 	.tn-team-log > :first-child {
 		margin-top: auto;
@@ -587,12 +687,10 @@
 		gap: 8px;
 		padding: 12px 16px;
 		border-top: 1px solid var(--l1);
+		zoom: var(--tn-zoom, 1);
 		> :first-child {
 			flex: 1;
 			min-width: 0;
-		}
-		&.off {
-			display: none;
 		}
 	}
 	.tn-team-list {
@@ -606,6 +704,7 @@
 	.tn-team-r {
 		flex: none;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-start;
 		gap: 10px;
 		padding: 12px 0;
@@ -617,6 +716,11 @@
 		> .icon-btn {
 			flex: none;
 		}
+	}
+	/* whose tasks follow, in a plan to approve */
+	.tn-team-by {
+		flex: 0 0 100%;
+		font-weight: 600;
 	}
 	/* a task's number in a ring: turning at work, a check once done */
 	.tn-team-k {
@@ -774,26 +878,158 @@
 	}
 }
 
-@media (max-width: 760px) {
+/* Room for the desks: who sits there, what it last said over its head. */
+@container team (height >= 620px) {
 	:host {
-		.tn-team-both {
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: minmax(0, 1fr) fit-content(50%);
+		.tn-team-desks:not(.folded) {
+			align-items: stretch;
+			/* the arrow's column stays free on both sides, or the desks would not be in the middle */
+			padding: 0 40px 8px;
+			.tn-team-seat {
+				display: flex;
+				flex-direction: column;
+				padding: 40px 4px 8px;
+				text-align: center;
+			}
+			.tn-team-bot {
+				width: 10.8em;
+				height: 9.2em;
+				font-size: 10px;
+			}
+			.tn-team-n {
+				margin-top: 8px;
+			}
+			.tn-team-say,
+			.tn-team-arm,
+			.tn-team-desk {
+				display: block;
+			}
+			.tn-team-screen {
+				display: grid;
+			}
 		}
+		.tn-team-desks.folded {
+			padding-right: 48px;
+		}
+		.tn-team-desks > .tn-team-lid {
+			display: grid;
+			position: absolute;
+			right: 8px;
+			bottom: 8px;
+		}
+	}
+}
+
+/* A narrow block: the tasks over the chat. */
+@container team (width < 640px) {
+	:host {
+		.tn-team-both,
+		.tn-team-both.plan,
 		.tn-team-both.folded {
 			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: fit-content(42%) minmax(0, 1fr);
+		}
+		.tn-team-both.plan {
+			grid-template-rows: fit-content(72%) minmax(0, 1fr);
+		}
+		.tn-team-side {
+			grid-row: 1;
+			border-left: 0;
+			border-bottom: 1px solid var(--l1);
+		}
+		.tn-team-log {
+			grid-row: 2;
+		}
+		.tn-team-both.folded {
+			.tn-team-side {
+				flex-direction: row;
+				gap: 8px;
+				padding: 4px 12px 4px 16px;
+			}
 			.tn-team-list {
+				order: -1;
+				flex: 1;
 				flex-direction: row;
 				gap: 8px;
 			}
+			.tn-team-sh {
+				margin: 0;
+			}
+			.tn-team-r {
+				padding: 4px 0;
+			}
+		}
+	}
+}
+@container team (width < 640px) and (height >= 620px) {
+	:host .tn-team-desks:not(.folded) {
+		padding: 8px 40px 8px 8px;
+		.tn-team-seat {
+			padding: 8px 4px;
+		}
+		.tn-team-bot {
+			font-size: 7px;
+		}
+		.tn-team-say {
+			display: none;
+		}
+	}
+}
+@container team (width < 480px) {
+	:host {
+		.tn-team-all .tn-team-h {
+			padding: 12px;
+			.tn-team-c {
+				display: none;
+			}
+		}
+		.tn-team-log,
+		.tn-team-ask,
+		.tn-team-foot {
+			padding: 12px;
 		}
 		.tn-team-side {
-			max-height: 168px;
-			border-left: 0;
-			border-top: 1px solid var(--l1);
+			padding-left: 12px;
 		}
-		.tn-team-desks .tn-team-bot {
-			font-size: 7px;
+	}
+}
+@container team (width < 480px) and (height >= 620px) {
+	:host .tn-team-desks:not(.folded) .tn-team-bot {
+		font-size: 6px;
+	}
+}
+/* Heads and names side by side would leave no room for either. */
+@container team (width < 560px) and (height < 620px) {
+	:host .tn-team-desks {
+		.tn-team-seat {
+			display: flex;
+			flex-direction: column;
+			padding: 4px;
+			text-align: center;
+		}
+		.tn-team-w {
+			display: none;
+		}
+	}
+}
+/* Low and narrow holds one of the two: the plan while it waits, else the chat. */
+@container team (width < 640px) and (height < 440px) {
+	:host {
+		.tn-team-both,
+		.tn-team-both.plan,
+		.tn-team-both.folded {
+			grid-template-rows: minmax(0, 1fr);
+		}
+		.tn-team-side,
+		.plan .tn-team-log {
+			display: none;
+		}
+		.plan .tn-team-side {
+			display: flex;
+			border-bottom: 0;
+		}
+		.tn-team-log {
+			grid-row: 1;
 		}
 	}
 }
