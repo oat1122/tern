@@ -3,9 +3,11 @@
 use stencil_acp::{acp, ext::legacy};
 use tern_sdk::{View, ui, wire::RevealAt};
 
-use super::{App, DIALOG_ID, INPUT_ID, Ui, input::EXIT_ARM};
+use super::{App, CLAUDE, DIALOG_ID, INPUT_ID, Ui, input::EXIT_ARM};
 use crate::{
 	config::{choices, current_name, select_of},
+	osc,
+	overlays::completion::Completion,
 	transcript::now_ms,
 	view::{Context, dock},
 };
@@ -20,10 +22,12 @@ pub(super) fn legacy_current(models: &legacy::Models) -> &str {
 }
 
 /// The composer's placeholder: the session's title (italic in smart quotes, as
-/// omp draws it) once named, else the agent's ask hint.
-pub(super) fn placeholder(title: Option<&str>, agent: &str) -> ui::Text {
+/// omp draws it) once named, else the agent's ask hint; `chats`: `@` lists the
+/// open ones too.
+pub(super) fn placeholder(title: Option<&str>, agent: &str, chats: bool) -> ui::Text {
 	match title.map(str::trim).filter(|t| !t.is_empty()) {
 		Some(title) => ui::span(format!("“{title}”")).style("em").into(),
+		None if chats => stencil_i18n::tr!("app_render.ask_commands_chats", agent = agent).into(),
 		None => stencil_i18n::tr!("app_render.ask_commands_files", agent = agent).into(),
 	}
 }
@@ -74,6 +78,41 @@ impl App {
 		}
 	}
 
+	/// Whether `@` lists the other chats: only Claude Code takes messages from
+	/// them, and only from its own kind.
+	fn names_chats(&self) -> bool {
+		self.launch.agent.id == CLAUDE && self.launch.chats.is_some()
+	}
+
+	/// Asks which other chats are open while the caret stands in an `@token`.
+	fn ask_chats(&mut self) {
+		if self.names_chats()
+			&& let Some(hook) = &self.launch.chats
+			&& Completion::wants_chats(&self.draft.composer)
+		{
+			let wake = self.wake();
+			self.draft.chats.ask(hook, wake);
+		}
+	}
+
+	/// Takes the open chats once the window answered.
+	pub(super) fn take_chats(&mut self) {
+		if self.draft.chats.take() {
+			self.draft.completion.chats_changed();
+			self.screen.dirty = true;
+		}
+	}
+
+	/// Tells Tern which chat the `@` list stands on, so it shows the user which
+	/// one that is.
+	fn point(&mut self, ui: &mut Ui) {
+		let pointed = self.draft.completion.pointed();
+		if pointed != self.draft.pointed.as_deref() {
+			ui.raw(&osc::user_var(osc::POINT_VAR, pointed.unwrap_or("-")));
+			self.draft.pointed = pointed.map(str::to_owned);
+		}
+	}
+
 	/// Renders the whole view (only while the surface is open) and moves
 	/// the caret to the field that should hold it.
 	pub(super) fn render(&mut self, ui: &mut Ui) {
@@ -93,11 +132,13 @@ impl App {
 		if modal {
 			self.draft.completion.dismiss();
 		} else {
+			self.ask_chats();
 			let commands = self.all_commands();
 			self.draft.completion.update(
 				&self.draft.composer,
 				&commands,
 				&self.transcript.session.commands,
+				self.draft.chats.list(),
 				&mut self.draft.files,
 				&self.launch.cwd,
 			);
@@ -148,8 +189,11 @@ impl App {
 		let usage = self.transcript.session.usage.as_ref();
 		let readonly =
 			self.agent.client.is_none() || self.sign_in.signed_out || self.agent.install.is_some();
-		let placeholder =
-			placeholder(self.transcript.session.title.as_deref(), self.launch.agent.name.as_str());
+		let placeholder = placeholder(
+			self.transcript.session.title.as_deref(),
+			self.launch.agent.name.as_str(),
+			self.names_chats(),
+		);
 		let ghost = if modal {
 			String::new()
 		} else {
@@ -204,6 +248,7 @@ impl App {
 			tracing::warn!(%err, "rendering the chat failed");
 			return;
 		}
+		self.point(ui);
 		let focus = self
 			.overlays
 			.focus(INPUT_ID, DIALOG_ID)

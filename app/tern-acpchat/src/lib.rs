@@ -6,11 +6,13 @@ use stencil_acp::{Dirs, acp, catalog::Agent};
 
 mod agy;
 mod app;
+mod chats;
 mod composer;
 mod config;
 mod files;
 mod history;
 mod i18n;
+mod mentions;
 mod model;
 mod msg;
 mod offer;
@@ -39,6 +41,7 @@ mod transcript;
 mod view;
 
 pub use app::run;
+pub use chats::{ChatState, ChatsHook, OpenChat};
 pub use offer::{Offer, offer};
 
 /// What a fork asks the pane to open.
@@ -85,6 +88,9 @@ pub struct Launch {
 	/// The number of the block process `pid` runs in; `None` outside a daemon
 	/// pane.
 	pub block_of:      Option<fn(u32) -> Option<u64>>,
+	/// Tells which chats are open in the window's other blocks, for `@`;
+	/// `None` outside a daemon pane.
+	pub chats:         Option<ChatsHook>,
 	/// Tern's version, for `clientInfo`.
 	pub tern_version:  String,
 	/// The program that runs this Tern from a console (`tern::exe`: on

@@ -40,6 +40,39 @@ fn a_letter_reaches_a_chat_that_ran_before_this_window() {
 	assert_eq!(session.take_letters(), [(5, 77)]);
 }
 
+/// Another chat's `@` list stands on a chat until its own chat ends.
+#[test]
+fn a_list_points_at_the_block_of_the_chat_it_stands_on() {
+	use stencil_encoding::base64::{Engine as _, STANDARD};
+	use stencil_term::{Inbox, Screen, Terminal};
+
+	use crate::session::tests::Played;
+
+	let mut session = Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true);
+	for (id, chat) in [(5, "claude:here"), (77, "claude:abc")] {
+		let mut screen = Screen::new(80, 24);
+		let chat = STANDARD.encode(chat);
+		screen.feed(format!("\x1b]1337;SetUserVar=tern_acp_session={chat}\x07").as_bytes());
+		let mut pane = Pane::new(id, std::env::temp_dir(), Some("tern acp claude".to_owned()));
+		pane.term = Some(Terminal::remote(screen, Played, &Inbox::new()));
+		session.panes.push(pane);
+	}
+	session.give_signs();
+	let signs: Vec<_> = session.panes.iter().filter_map(Pane::sign).collect();
+	assert_eq!(signs.len(), 2);
+	assert_ne!(signs[0], signs[1]);
+	session.pointed = Some((5, "claude:abc".into()));
+	assert_eq!(session.pointed(), Some(77));
+	session.pointed = Some((5, "claude:here".into()));
+	assert_eq!(session.pointed(), None, "itself");
+	session.set_sign(5, signs[1]);
+	let swapped: Vec<_> = session.panes.iter().filter_map(Pane::sign).collect();
+	assert_eq!(swapped, [signs[1], signs[0]]);
+	session.panes.remove(0);
+	session.pointed = Some((5, "claude:abc".into()));
+	assert_eq!(session.pointed(), None, "its chat is gone");
+}
+
 #[cfg(desktop)]
 #[test]
 fn restart_is_one_replacement_even_if_the_mirror_missed_the_wake() {

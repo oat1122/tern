@@ -670,6 +670,48 @@
 		}
 	}
 
+	/* the tab of the chat another one's `@` list stands on (view/pointing.rs): a plate of the page's ink well past
+   the open tab's, its name in full ink */
+	:is(.tt, .nav-row)[data-pointed] {
+		color: var(--t1);
+		background: rgb(from var(--t1) r g b/22%);
+	}
+
+	/* a chat's signs in its menu (menus.rs sign_item): the objects in the color it has, then that object in each
+   color; the one it wears on a plate */
+	.tn-sgs {
+		display: grid;
+		grid-template-columns: repeat(6, 30px);
+		gap: 2px;
+	}
+	.tn-sg {
+		display: grid;
+		place-items: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+		> .ico {
+			width: 20px;
+			height: 20px;
+		}
+		&:hover {
+			background: var(--fill-2);
+		}
+		&.on {
+			background: var(--fill-3);
+		}
+		&:focus-visible {
+			outline: none;
+			box-shadow: 0 0 0 1px var(--accent);
+		}
+	}
+	.tn-sgs-l {
+		grid-column: 1 / -1;
+		height: 1px;
+		margin: 4px 0;
+		background: var(--l1);
+	}
+
 	/* the tab menu's swatches: the colors, the current one ringed over a gap; a
    click on it takes the color off, which its × says under the pointer */
 	.tn-tc-sws {

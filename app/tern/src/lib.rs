@@ -135,6 +135,7 @@ pub mod session;
 pub mod settings;
 #[cfg(desktop)]
 pub mod signed;
+pub mod signs;
 #[cfg(all(unix, hosts))]
 pub mod snippet;
 #[cfg(all(unix, hosts))]

@@ -15,7 +15,10 @@ use stencil_textbuf::segment::{
 };
 use tern_sdk::{Key, wire::Edit};
 
-use crate::history::{Browse, Dir, History};
+use crate::{
+	history::{Browse, Dir, History},
+	mentions,
+};
 
 /// Typing within this window joins one undo step.
 const UNDO_MERGE: Duration = Duration::from_millis(800);
@@ -519,8 +522,11 @@ impl Composer {
 		true
 	}
 
-	/// Moves the caret to byte offset `to`, ending the typing burst.
+	/// Moves the caret to byte offset `to`, ending the typing burst. A chat
+	/// named there is passed whole.
 	fn move_to(&mut self, to: usize) {
+		let to = mentions::across(&self.text, to)
+			.map_or(to, |chat| if to < self.at() { chat.start } else { chat.end });
 		if to != self.at() {
 			self.place(to.min(self.text.len()));
 			self.last_edit = None;
@@ -528,15 +534,23 @@ impl Composer {
 		}
 	}
 
-	/// Deletes bytes `[from, to)` as part of the typing burst.
+	/// Deletes bytes `[from, to)` as part of the typing burst, with the whole
+	/// of a chat named across either end.
 	fn remove(&mut self, from: usize, to: usize) {
 		if from == to {
 			return;
 		}
+		let (from, to) = self.whole(from, to);
 		self.record(true);
 		self.text.replace_range(from..to, "");
 		self.place(from);
 		self.changed();
+	}
+
+	/// `[from, to)` widened to hold whole the chats named across its ends.
+	fn whole(&self, from: usize, to: usize) -> (usize, usize) {
+		let across = |at| mentions::across(&self.text, at);
+		(across(from).map_or(from, |chat| chat.start), across(to).map_or(to, |chat| chat.end))
 	}
 
 	/// Deletes bytes `[from, to)` into the kill ring, as its own undo step.
@@ -544,6 +558,7 @@ impl Composer {
 		if from >= to {
 			return;
 		}
+		let (from, to) = self.whole(from, to);
 		self.kill = self.text[from..to].to_owned();
 		self.record(false);
 		self.text.replace_range(from..to, "");
@@ -727,6 +742,24 @@ mod tests {
 		assert_eq!(c.cursor, 6);
 		c.redo();
 		assert_eq!(c.cursor, 1);
+	}
+
+	#[test]
+	fn the_caret_passes_and_deletes_a_named_chat_whole() {
+		let chat = mentions::token("Docs", 8_589_934_592, "sign-teal-anchor");
+		let mut composer = Composer::new(History::default());
+		composer.set(format!("ask {chat} now"), None);
+		for _ in 0..4 {
+			composer.key(&Key::named("left"));
+		}
+		assert_eq!(composer.cursor, len16(&format!("ask {chat}")));
+		composer.key(&Key::named("left"));
+		assert_eq!(composer.cursor, 4);
+		composer.key(&Key::named("right"));
+		composer.key(&Key::named("backspace"));
+		assert_eq!(composer.text, "ask  now");
+		composer.undo();
+		assert_eq!(composer.text, format!("ask {chat} now"));
 	}
 
 	#[test]

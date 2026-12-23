@@ -84,6 +84,7 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 	let Some(name) = member.or_else(|| app.session.pane(from).map(|pane| pane.label())) else {
 		return;
 	};
+	let sign = app.session.pane(from).and_then(crate::session::Pane::sign);
 	let note = NOTE * super::zoom::factor(app);
 	let (left, right) = (end.x < note, end.x > view.w - note);
 	let ui = &mut app.ui;
@@ -93,7 +94,12 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 		<div class="tn-letter" class:below={at_tab} class:start={left} class:end={right && !left} aria-hidden="true">
 			<i class="tn-letter-e"/>
 			if seats.is_none() {
-				<span class="tn-letter-n">{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+				<span class="tn-letter-n">
+					if let Some(sign) = sign {
+						<i:{sign.icon()}/>
+					}
+					<span>{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+				</span>
 			}
 		</div>
 	);

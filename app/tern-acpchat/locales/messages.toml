@@ -4549,6 +4549,18 @@ vi = "{method} · khóa API"
 zh-Hans = "{method} · API 密钥"
 zh-Hant = "{method} · API 金鑰"
 
+[overlays_completion.chat_idle]
+en = "Idle"
+th = "ว่าง"
+
+[overlays_completion.chat_working]
+en = "Working"
+th = "กำลังทำงาน"
+
+[overlays_completion.chat_waiting]
+en = "Waiting for you"
+th = "รอคุณ"
+
 [overlays_completion.no_files]
 en = "No files"
 ar = "لا توجد ملفات"
@@ -15799,6 +15811,10 @@ ur = "{count, plural, one {{count} تصویر شامل نہیں کی گئی} oth
 vi = "Đã bỏ qua {count, plural, other {{count} hình ảnh}} {agent} không thể nhận: quá lớn hoặc quá nhiều"
 zh-Hans = "已省略 {count, plural, other {{count} 张图片}}：图片过大或数量过多，{agent} 无法接收"
 zh-Hant = "已省略 {count, plural, other {{count} 張圖片}}：圖片過大或數量過多，{agent} 無法接收"
+
+[app_render.ask_commands_chats]
+en = "Ask {agent} — / commands · @ chats & files"
+th = "ถาม {agent} — / คำสั่ง · @ แชตและไฟล์"
 
 [app_render.ask_commands_files]
 en = "Ask {agent} — / commands · @ files"

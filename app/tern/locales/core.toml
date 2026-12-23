@@ -19941,6 +19941,130 @@ vi = "Mở liên kết"
 zh-Hans = "打开链接"
 zh-Hant = "開啟連結"
 
+[core.menus.sign]
+en = "Sign"
+th = "สัญลักษณ์"
+
+[core.signs.label]
+en = "{thing}, {color}"
+th = "{thing} สี{color}"
+
+[core.signs.anchor]
+en = "Anchor"
+th = "สมอ"
+
+[core.signs.apple]
+en = "Apple"
+th = "แอปเปิล"
+
+[core.signs.boat]
+en = "Boat"
+th = "เรือ"
+
+[core.signs.cherry]
+en = "Cherry"
+th = "เชอร์รี"
+
+[core.signs.crown]
+en = "Crown"
+th = "มงกุฎ"
+
+[core.signs.cup]
+en = "Cup"
+th = "ถ้วย"
+
+[core.signs.flower]
+en = "Flower"
+th = "ดอกไม้"
+
+[core.signs.gem]
+en = "Gem"
+th = "เพชร"
+
+[core.signs.ghost]
+en = "Ghost"
+th = "ผี"
+
+[core.signs.gift]
+en = "Gift"
+th = "ของขวัญ"
+
+[core.signs.glasses]
+en = "Glasses"
+th = "แว่น"
+
+[core.signs.guitar]
+en = "Guitar"
+th = "กีตาร์"
+
+[core.signs.headphones]
+en = "Headphones"
+th = "หูฟัง"
+
+[core.signs.key]
+en = "Key"
+th = "กุญแจ"
+
+[core.signs.leaf]
+en = "Leaf"
+th = "ใบไม้"
+
+[core.signs.mountain]
+en = "Mountain"
+th = "ภูเขา"
+
+[core.signs.pizza]
+en = "Pizza"
+th = "พิซซ่า"
+
+[core.signs.plane]
+en = "Plane"
+th = "เครื่องบิน"
+
+[core.signs.rocket]
+en = "Rocket"
+th = "จรวด"
+
+[core.signs.shirt]
+en = "Shirt"
+th = "เสื้อ"
+
+[core.signs.tent]
+en = "Tent"
+th = "เต็นท์"
+
+[core.signs.tree]
+en = "Tree"
+th = "ต้นไม้"
+
+[core.signs.trophy]
+en = "Trophy"
+th = "ถ้วยรางวัล"
+
+[core.signs.umbrella]
+en = "Umbrella"
+th = "ร่ม"
+
+[core.signs.color_teal]
+en = "teal"
+th = "เขียวน้ำทะเล"
+
+[core.signs.color_pink]
+en = "pink"
+th = "ชมพู"
+
+[core.signs.color_olive]
+en = "olive"
+th = "เขียวมะกอก"
+
+[core.signs.color_brown]
+en = "brown"
+th = "น้ำตาล"
+
+[core.signs.color_slate]
+en = "slate"
+th = "เทาฟ้า"
+
 [core.menus.color]
 en = "Color"
 ar = "اللون"

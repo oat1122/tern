@@ -31,8 +31,9 @@ use std::{
 	collections::BTreeMap,
 	ffi::{OsStr, OsString},
 	io::Write as _,
-	path::PathBuf,
+	path::{Path, PathBuf},
 	process::{Command, ExitCode},
+	sync::Arc,
 };
 
 use stencil_acp::{
@@ -40,11 +41,16 @@ use stencil_acp::{
 	catalog::{self, Agent, Custom, Inputs},
 	registry,
 };
-use tern_acpchat::{Exit, ForkHook, ForkRequest, Forward, Launch, Start, Target};
+use tern_acpchat::{
+	ChatState, ChatsHook, Exit, ForkHook, ForkRequest, Forward, Launch, OpenChat, Start, Target,
+};
 
 use self::args::Invocation;
 use crate::{
-	daemon::identity::{PANE_ENV, PANE_SOCKET_ENV},
+	daemon::{
+		identity::{PANE_ENV, PANE_SOCKET_ENV},
+		script::Script,
+	},
 	exec,
 	settings::{
 		Settings,
@@ -341,6 +347,7 @@ fn run_chat(
 		block_of: in_pane.then_some(block_of),
 		#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 		block_of: None,
+		chats: in_pane.then(|| Arc::new(other_chats) as ChatsHook),
 		tern_version: crate::VERSION.to_owned(),
 		exe: crate::exe().map(str::to_owned),
 		mcp_servers,
@@ -358,6 +365,53 @@ fn block_of(pid: u32) -> Option<u64> {
 	crate::daemon::process::environ(pid)
 		.iter()
 		.find_map(|var| var.strip_prefix(PANE_ENV)?.strip_prefix('=')?.parse().ok())
+}
+
+/// The Claude chats in the window's other blocks; `None` when the window does
+/// not answer.
+fn other_chats() -> Option<Vec<OpenChat>> {
+	let asked = Script::connect_here().and_then(|script| {
+		let here = script.pane_here();
+		Ok((here, crate::daemon::agents::list(&script)?))
+	});
+	match asked {
+		Ok((here, rows)) => Some(
+			rows
+				.iter()
+				.filter(|row| here.is_none() || row["pane"].as_u64() != here)
+				.filter_map(open_chat)
+				.collect(),
+		),
+		Err(error) => {
+			tracing::warn!(%error, "the window does not say which chats are open");
+			None
+		},
+	}
+}
+
+/// The Claude chat an agent's `row` tells of; `None` for any other agent and
+/// for a chat that ended.
+fn open_chat(row: &serde_json::Value) -> Option<OpenChat> {
+	let text = |key: &str| row[key].as_str().unwrap_or_default();
+	let chat = Some(text("chat")).filter(|chat| chat.starts_with("claude:"))?;
+	let sign = tern_icons::Sign::named(text("sign"))?;
+	let state = match text("state") {
+		"idle" => ChatState::Idle,
+		"working" => ChatState::Working,
+		"waiting_input" => ChatState::Waiting,
+		_ => return None,
+	};
+	let place = Path::new(text("cwd")).file_name().unwrap_or_default();
+	Some(OpenChat {
+		block: row["pane"].as_u64()?,
+		chat: chat.to_owned(),
+		name: text("title").to_owned(),
+		sign: sign.name().to_owned(),
+		sign_name: crate::signs::label(sign),
+		state,
+		last: text("last_message").to_owned(),
+		place: place.to_string_lossy().into_owned(),
+	})
 }
 
 /// Whether Tern serves agent `id`'s file and terminal tools: unless
@@ -414,6 +468,22 @@ fn passthrough(cli: &str, args: &[impl AsRef<OsStr>]) -> ExitCode {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn only_open_claude_chats_are_offered() {
+		let row = |chat: &str, state: &str| {
+			serde_json::json!({
+				"pane": 8_589_934_592_u64, "chat": chat, "sign": "sign-teal-anchor", "state": state,
+				"title": "Docs", "last_message": "Done.", "cwd": "/work/site",
+			})
+		};
+		let chat = open_chat(&row("claude:a", "waiting_input")).expect("an open chat");
+		assert_eq!((chat.block, chat.state), (8_589_934_592, ChatState::Waiting));
+		assert_eq!((chat.name.as_str(), chat.place.as_str()), ("Docs", "site"));
+		assert_eq!(open_chat(&row("codex:a", "idle")), None);
+		assert_eq!(open_chat(&row("claude:a", "exited")), None);
+		assert_eq!(open_chat(&serde_json::json!({ "pane": 7, "state": "idle" })), None);
+	}
 
 	#[test]
 	fn tern_serves_tools_unless_the_agent_uses_its_own() {

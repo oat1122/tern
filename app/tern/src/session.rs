@@ -61,6 +61,7 @@ use stencil_term::{
 #[cfg(native)]
 use stencil_term::{ShellIntegration, SpawnOptions};
 use stencil_thread::Wake;
+use tern_icons::Sign;
 #[cfg(desktop)]
 use tern_plugins::clock::Clock;
 use tern_surface::Chat;
@@ -271,6 +272,11 @@ pub struct Session {
 	pub agents:            crate::agents::Agents,
 	/// The window's agent team, the last one once it ended ([`team`]).
 	pub team:              Option<crate::team::Team>,
+	/// The sign each chat wears ([`crate::signs`]).
+	signs:                 crate::signs::Signs,
+	/// The block whose `@` list is open and the chat (`<agent>:<session>`) it
+	/// stands on.
+	pointed:               Option<(u64, String)>,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -807,6 +813,8 @@ impl Session {
 			#[cfg(desktop)]
 			agents: crate::agents::Agents::default(),
 			team: None,
+			signs: crate::signs::Signs::open(ephemeral),
+			pointed: None,
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),
@@ -1040,6 +1048,63 @@ impl Session {
 			program,
 			pane.command_word(),
 		)
+	}
+
+	/// Gives each chat that came up without a sign its own, unlike those of
+	/// the other chats here ([`crate::signs`]).
+	fn give_signs(&mut self) {
+		for at in 0..self.panes.len() {
+			let Some(shell_events::SessionHandle::Acp(chat)) = self.panes[at].reported_chat() else {
+				continue;
+			};
+			if matches!(&self.panes[at].agent.sign, Some((of, _)) if *of == chat) {
+				continue;
+			}
+			let others = self.panes.iter().enumerate();
+			let others: Vec<Sign> = others
+				.filter(|&(other, _)| other != at)
+				.filter_map(|(_, pane)| pane.sign())
+				.collect();
+			let sign = self.signs.give(&chat, &others);
+			self.panes[at].agent.sign = Some((chat, sign));
+		}
+	}
+
+	/// The block of the chat another one's `@` list stands on.
+	pub fn pointed(&self) -> Option<u64> {
+		let (from, chat) = self.pointed.as_ref()?;
+		// A chat that ended leaves its list behind.
+		self.pane(*from)?.sign()?;
+		let chat = Some(shell_events::SessionHandle::Acp(chat.clone()));
+		let to = self
+			.panes
+			.iter()
+			.find(|pane| pane.reported_chat() == chat)?;
+		(to.id != *from).then_some(to.id)
+	}
+
+	/// Has the chat in block `pane` wear `sign`; a chat here that wore it
+	/// takes the other's.
+	pub fn set_sign(&mut self, pane: u64, sign: Sign) {
+		let Some((chat, old)) = self.pane(pane).and_then(|p| p.agent.sign.clone()) else {
+			return;
+		};
+		if old == sign {
+			return;
+		}
+		let worn = self.panes.iter_mut().filter_map(|p| p.agent.sign.as_mut());
+		for (other, worn) in worn {
+			let now = if *other == chat {
+				sign
+			} else if *worn == sign {
+				old
+			} else {
+				continue;
+			};
+			*worn = now;
+			self.signs.set(other, now);
+		}
+		self.touch();
 	}
 
 	/// Marks a change for the views and notes a newly shown tab (and the

@@ -164,6 +164,8 @@ pub mod picture;
 pub mod pip;
 pub mod place;
 pub mod plugins;
+#[cfg(desktop)]
+mod pointing;
 pub mod power_off;
 pub mod prefs;
 #[cfg(desktop)]

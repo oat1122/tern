@@ -844,6 +844,7 @@ impl Chat {
 			path: std::ffi::OsString::new(),
 			fork: None,
 			block_of: None,
+			chats: None,
 			tern_version: "1.0.0".to_owned(),
 			exe: None,
 			mcp_servers: Vec::new(),
@@ -1687,15 +1688,15 @@ fn preempted_turns_quiet_cancellations_without_hiding_failures() {
 #[test]
 fn composer_placeholder_uses_session_title_once_named() {
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity", false)).unwrap(),
 		json!([{"t": "“Frame queue”", "s": "em"}])
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("   "), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("   "), "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(None, "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(None, "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 }
