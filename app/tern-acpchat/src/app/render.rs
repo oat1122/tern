@@ -250,6 +250,11 @@ impl App {
 			return;
 		}
 		Self::point(&mut self.draft, ui);
+		let ended = self.agent.ended;
+		if self.agent.told.replace(ended) != Some(ended) {
+			let said = if ended { "ended" } else { "running" };
+			ui.raw(&osc::user_var(osc::AGENT_VAR, said));
+		}
 		let focus = self
 			.overlays
 			.focus(INPUT_ID, DIALOG_ID)

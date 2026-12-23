@@ -57518,6 +57518,26 @@ th = "คุณอนุมัติแผนแล้ว"
 en = "You let task {task} go on"
 th = "คุณให้ทำงานที่ {task} ต่อ"
 
+[stage.team.unsaved]
+en = "Tern can't write down what the team does, so it paused"
+th = "Tern จดงานของทีมลงดิสก์ไม่ได้ จึงพักทีมไว้ก่อน"
+
+[stage.team.reopened]
+en = "Tern was opened again"
+th = "เปิด Tern ขึ้นมาใหม่"
+
+[stage.team.unsure]
+en = "{who} may not have got its last message. Resume sends it again."
+th = "ไม่แน่ใจว่า {who} ได้ข้อความล่าสุดหรือยัง กดทำต่อเพื่อส่งอีกครั้ง"
+
+[stage.team.away]
+en = "{who} has not come back. Resume waits for it again."
+th = "{who} ยังไม่กลับมา กดทำต่อเพื่อรออีกครั้ง"
+
+[stage.team.restarted]
+en = "{who} stopped by itself and was started again"
+th = "{who} หลุดไปเอง Tern เปิดให้ใหม่แล้ว"
+
 [stage.team.more]
 en = "Show all"
 th = "อ่านทั้งหมด"

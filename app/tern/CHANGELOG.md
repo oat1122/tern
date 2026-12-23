@@ -25,6 +25,7 @@ versions (`src/changelog.rs`).
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
 - **Agent team**: agents plan, build and review one goal together; watch them at their desks, read their chat and write to them (the Agent team button in the tab bar)
+- An Agent team goes on by itself after Tern was closed or an agent crashed: chats resume, and what was decided, tried and checked is kept per task
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
 - **The team's lead picks its members**: it knows what each installed agent is good at (Codex and Antigravity make images, Claude doesn't) and gives each a name, model and effort that fit its part
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do

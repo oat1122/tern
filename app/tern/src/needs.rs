@@ -774,6 +774,7 @@ impl Needs {
 			return false;
 		};
 		team.approve_plan();
+		s.keep_team();
 		self.say(key, Outcome::Approved, now)
 	}
 
@@ -800,6 +801,7 @@ impl Needs {
 				return false;
 			};
 			team.unblock(task, text);
+			s.keep_team();
 			return self.say(key, Outcome::Answered, now);
 		}
 		let Some(term) = s.pane_mut(key.pane()).and_then(|p| p.term.as_mut()) else {
