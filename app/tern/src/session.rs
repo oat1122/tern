@@ -278,6 +278,8 @@ pub struct Session {
 	/// The block whose `@` list is open and the chat (`<agent>:<session>`) it
 	/// stands on.
 	pointed:               Option<(u64, String)>,
+	/// Where it is kept.
+	kept:                  team::Kept,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -816,6 +818,10 @@ impl Session {
 			teams: Vec::new(),
 			signs: crate::signs::Signs::open(ephemeral),
 			pointed: None,
+			#[cfg(native)]
+			kept: team::Kept::new(ephemeral),
+			#[cfg(wasm)]
+			kept: team::Kept::default(),
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),
@@ -1835,6 +1841,7 @@ impl Session {
 			pane.term = Some(term);
 			pane.ended = None;
 			pane.error = None;
+			pane.lost = false;
 			// A browser tab has nothing after: it spawns through the daemon only.
 			#[cfg(native)]
 			return;
@@ -1989,6 +1996,7 @@ impl Session {
 				pane.term = Some(term);
 				pane.ended = None;
 				pane.error = None;
+				pane.lost = false;
 				self.sync_panes_here();
 			},
 			Err(error) => {

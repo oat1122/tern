@@ -46,7 +46,7 @@ use crate::{
 	plugins::cx::agents::{effort, model},
 	program::Program,
 	session::{Pane, Session},
-	team::{Line, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team, crew},
+	team::{Line, Member, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team, crew},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
@@ -649,6 +649,7 @@ fn start(app: &mut Tern) {
 fn with_team(session: &mut Session, team: Option<u64>, change: impl FnOnce(&mut Team)) {
 	if let Some(team) = team.and_then(|id| session.team_mut(id)) {
 		change(team);
+		session.keep_team();
 	}
 }
 
@@ -709,6 +710,7 @@ fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 			if !heard {
 				return;
 			}
+			app.session.keep_team();
 			field.set_value(&mut app.ui, "");
 		},
 		Action::Fold(part) => {
@@ -848,7 +850,7 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 /// What a member last wrote to the user from line `seen` of the chat on: who,
 /// and the first words. The goal, the first line, is no letter.
 fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
-	let new = team.log.iter().skip(seen.max(1));
+	let new = team.log.iter().skip(seen.max(team.old).max(1));
 	new.rev()
 		.filter(|line| line.to.is_none() && line.said == Said::Words)
 		.find_map(|line| {
@@ -890,20 +892,23 @@ fn part(team: &Team, at: usize) -> String {
 	}
 }
 
-/// What the agent in `pane` runs as: the model its chat shows and how hard that
-/// thinks (`Opus 5.6 · High`), its name until it says so. A `builder` the lead
-/// picked no model for shows that it makes images, which other agents can't.
-/// Both words of it, the second where known; `None` while its block runs no
-/// agent.
-fn runs_as(pane: &Pane, builder: bool) -> Option<(String, Option<String>)> {
+/// What the agent of `member`, in `pane`, runs as: the model its chat shows and
+/// how hard that thinks (`Opus 5.6 · High`), its name until it says so. A
+/// builder the lead picked no model for shows that it makes images, which other
+/// agents can't. Both words of it, the second where known; `None` while its
+/// block runs no agent.
+fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
 	let command = pane.agent.command.as_deref()?;
 	let id = agent_tiles::id_of(command);
 	let agent = match Program::named(id) {
 		Program::Agent | Program::Other => id,
 		program => program.label(),
 	};
-	let picked = command.contains(" --model") || command.contains(" --effort");
-	if builder && !picked && crew::makes_images(id) {
+	// One that took its chat up again has no flags any more.
+	let picked = [command, &member.command]
+		.iter()
+		.any(|command| command.contains(" --model") || command.contains(" --effort"));
+	if member.role == Role::Builder && !picked && crew::makes_images(id) {
 		return Some((agent.to_owned(), Some(tr!("stage.team.makes_images").into())));
 	}
 	let runs = model(pane).filter(|model| !model.trim().is_empty());
@@ -952,7 +957,14 @@ fn head(team: &Team, line: &Line) -> String {
 		_ => tr!("stage.team.to", from = name(line.from), to = name(line.to)),
 	};
 	let what = match line.said {
-		Said::Words | Said::Plan | Said::Approved => return who,
+		Said::Words
+		| Said::Plan
+		| Said::Approved
+		| Said::Unsaved
+		| Said::Reopened
+		| Said::Unsure
+		| Said::Away
+		| Said::Restarted => return who,
 		Said::Task(task) | Said::GoOn(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
@@ -971,6 +983,11 @@ fn event(line: &Line) -> Option<String> {
 		Said::Approved => Some(tr!("stage.team.approved").into_owned()),
 		// Else it is the user's answer.
 		Said::GoOn(task) if line.text.is_empty() => Some(tr!("stage.team.goes_on", task = task)),
+		Said::Unsaved => Some(tr!("stage.team.unsaved").into_owned()),
+		Said::Reopened => Some(tr!("stage.team.reopened").into_owned()),
+		Said::Unsure => Some(tr!("stage.team.unsure", who = line.text.as_str())),
+		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
+		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
 		_ => None,
 	}
 }
@@ -1179,7 +1196,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 	};
 	let runs = |at: usize| {
 		let member = &team.members[at];
-		runs_as(app.session.pane(member.pane)?, member.role == Role::Builder)
+		runs_as(app.session.pane(member.pane)?, member)
 	};
 	// What its program says it does right now tells more than its part.
 	let does = |at: usize| {
@@ -1451,9 +1468,9 @@ mod tests {
 		});
 		drawn(&mut app);
 
-		let team = &mut app.session.teams[0];
-		assert_ne!(team.tasks[0].state, TaskState::Blocked);
-		let prompt = team.next_prompt(1).expect("the task goes on");
+		assert_ne!(app.session.teams[0].tasks[0].state, TaskState::Blocked);
+		let builder = app.session.pane(builder).expect("its block");
+		let prompt = builder.agent.prompt.as_deref().expect("it is told");
 		assert!(prompt.contains("keep the old one"), "{prompt}");
 	}
 

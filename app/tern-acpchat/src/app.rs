@@ -288,6 +288,10 @@ struct Agent {
 	setup:    Option<usize>,
 	/// The traffic and stderr tail of the agent that exited, for `/log`.
 	last_run: Option<LastRun>,
+	/// It exited or could not start, and waits for its Restart.
+	ended:    bool,
+	/// The [`Self::ended`] the window heard last ([`osc::AGENT_VAR`]).
+	told:     Option<bool>,
 	/// The running agent's traffic the open log viewer was last fed up to.
 	log_view: Option<LogView>,
 }

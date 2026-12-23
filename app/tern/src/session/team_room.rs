@@ -31,25 +31,12 @@ impl Pane {
 }
 
 impl Session {
-	/// Gives new `team`, whose lead has its block, a number no other has and
-	/// opens its blocks: the room beside the lead, and the others, running
-	/// `commands` in the lead's folder, in one tab right after it, out of sight.
-	/// The team the lead had before, which ended, leaves its room to this one.
-	/// The keyboard stays where it is.
-	pub(super) fn arrange_team(
-		&mut self,
-		team: &mut Team,
-		commands: impl IntoIterator<Item = String>,
-	) {
-		while self.team(team.id).is_some() {
-			team.id += 1;
-		}
+	/// Opens the blocks of new `team`, whose lead has its own: the room beside
+	/// the lead, and the others in one tab right after it, out of sight. The
+	/// team the lead had before, which ended, leaves its room to this one. The
+	/// keyboard stays where it is.
+	pub(super) fn arrange_team(&mut self, team: &mut Team) {
 		let lead = team.members[0].pane;
-		let host = hosts::host_of(lead);
-		let dir = self
-			.pane(lead)
-			.map_or_else(|| self.start_dir(), |pane| self.inherited_dir(pane));
-
 		let had = self
 			.teams
 			.extract_if(.., |team| team.members[0].pane == lead);
@@ -71,27 +58,46 @@ impl Session {
 			self.open_room(team.id, Some(lead));
 		}
 
-		let mut last = None;
-		for (member, command) in team.members[1..].iter_mut().zip(commands) {
-			let pane = self.add_pane_on(host, dir.clone(), Some(command), None, None);
-			member.pane = pane;
-			if let Some(beside) = last {
-				let (place, split) = (self.placement(beside), self.id_on(host));
-				if let Some(at) = self.tab_of(beside) {
-					self.tabs[at].root.place(place, pane, split);
-				}
-			} else {
-				let goal = team.goal.lines().next().unwrap_or_default();
-				let goal: String = goal.chars().take(NAMED).collect();
-				self.tab_after(lead, pane, Some(stencil_i18n::tr!("stage.team.tab", goal = goal)));
-			}
-			last = Some(pane);
+		for at in 1..team.members.len() {
+			let command = team.members[at].command.clone();
+			self.seat(team, at, command);
 		}
 		// Last, so that a window whose only tab held it keeps a tab.
 		for room in away {
 			self.close_pane(room);
 		}
 		self.touch();
+	}
+
+	/// Opens a block that runs `command` for member `at` of `team`, which has
+	/// none: beside the others out of sight, in a tab named by the goal after
+	/// the lead's where it is the first; the lead beside the room. The keyboard
+	/// stays where it is.
+	pub(super) fn seat(&mut self, team: &mut Team, at: usize, command: String) {
+		let lead = team.members[0].pane;
+		let host = hosts::host_of(lead);
+		let pane = self.add_pane_on(host, team.dir.clone(), Some(command), None, None);
+		team.members[at].pane = pane;
+		let mut others = team.members[1..].iter().rev().map(|member| member.pane);
+		let others = others.find(|&id| id != pane && self.tab_of(id).is_some());
+		if at == 0 {
+			let room = self.room(team.id);
+			if let Some(room) = room.filter(|&room| self.tab_of(room).is_some()) {
+				self.put_beside(pane, room, Dir::Left);
+			} else {
+				self.tab_after(others.unwrap_or(pane), pane, None);
+			}
+		} else if let Some(beside) = others {
+			let (place, split) = (self.placement(beside), self.id_on(host));
+			if let Some(at) = self.tab_of(beside) {
+				self.tabs[at].root.place(place, pane, split);
+			}
+		} else {
+			let goal = team.goal.lines().next().unwrap_or_default();
+			let goal: String = goal.chars().take(NAMED).collect();
+			let name = stencil_i18n::tr!("stage.team.tab", goal = goal);
+			self.tab_after(lead, pane, Some(name));
+		}
 	}
 
 	/// The block that shows the room of team number `team`.
@@ -143,21 +149,43 @@ impl Session {
 			.map_or_else(|| self.start_dir(), |pane| self.inherited_dir(pane));
 		let room = self.id_on(host);
 		self.push_pane(Pane::team_block(room, dir, team));
-		let Some(beside) = beside else {
+		if let Some(beside) = beside {
+			self.put_beside(room, beside, Dir::Right);
+		} else {
 			self.place_tab(self.space, room);
-			return room;
-		};
-		let leaf = self.leaf_under(beside);
-		if self.indivisible(leaf) {
-			self.tab_after(beside, room, None);
-		} else if let Some(at) = self.tab_of(leaf) {
-			let split = self.id_on(host);
-			let tab = &mut self.tabs[at];
-			tab.root.insert(leaf, room, split, Dir::Right);
-			tab.zoomed = false;
 		}
 		self.touch();
 		room
+	}
+
+	/// Opens the room `team` had when Tern was closed, which did not come back
+	/// with the blocks. With its lead gone too, it stands in a tab of its own,
+	/// where that is started again ([`Self::seat`]). The keyboard stays where it
+	/// is.
+	pub(super) fn reopen_room(&mut self, team: &Team) {
+		let lead = team.members[0].pane;
+		if self.tab_of(lead).is_some() {
+			self.open_room(team.id, Some(lead));
+			return;
+		}
+		let room = self.id_on(hosts::host_of(lead));
+		self.push_pane(Pane::team_block(room, team.dir.clone(), team.id));
+		self.tab_after(room, room, None);
+		self.touch();
+	}
+
+	/// Puts new block `pane` on side `dir` of block `beside`, or in a tab after
+	/// it when that has its tab to itself ([`Self::indivisible`]).
+	fn put_beside(&mut self, pane: u64, beside: u64, dir: Dir) {
+		let leaf = self.leaf_under(beside);
+		if self.indivisible(leaf) {
+			self.tab_after(beside, pane, None);
+		} else if let Some(at) = self.tab_of(leaf) {
+			let split = self.id_on(hosts::host_of(pane));
+			let tab = &mut self.tabs[at];
+			tab.root.insert(leaf, pane, split, dir);
+			tab.zoomed = false;
+		}
 	}
 
 	/// Puts new block `pane` in a tab called `name` right after the one block

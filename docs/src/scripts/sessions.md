@@ -166,6 +166,8 @@ tern team drop 1 "TEXT"                                take back a task you did 
 tern team done 1 "TEXT"                                finished, review it (builder)
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
+tern team check 1 -- cargo test -p app                 run a check and keep how it came out
+tern team note 1 decided "TEXT"                        for whoever goes on with it (or: failed, next)
 tern team send Builder "TEXT"                          a message to a member
 tern team send User "TEXT"                             a message to you
 ```
@@ -199,8 +201,22 @@ the plan, tasks the lead adds later included. Tasks that name the same file
 never run at once. An agent hears a message between its turns, with its
 sender's name and a note that it is not from you. A task sent back three
 times, one whose builder ends its turn twice without reporting, and one whose
-agent quit wait for you; so does the whole team after 120 messages. A team
-lives in its window: it ends when the window closes, while its blocks stay.
+agent quit wait for you; so does the whole team after 120 messages.
+
+Tern keeps the work of every team as it goes, so each goes on by itself, its
+room beside the lead, after Tern was closed or the computer restarted: each
+agent takes its chat up again and hears what it has open and which files
+changed. One whose chat is lost reads all there is about its task instead: what
+was decided, what did not work, what came next and the last five checks. An
+agent that crashes is started again once; if it crashes again before its task
+gets on, the task waits for you. So does the team when Tern cannot tell whether
+an agent got its last message. A team you stopped, or whose window you closed
+for good, never starts again.
+
+`tern team check` runs its command as it is, without a shell, prints what it
+prints and exits as it does. The names of Google Colab machines the agents
+start for a task begin with a mark of the team and the task, so that whoever
+goes on with it finds them.
 
 ## Problems agents found
 

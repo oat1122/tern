@@ -838,6 +838,7 @@
 		}
 		&.open .tn-team-d {
 			display: block;
+			-webkit-line-clamp: none;
 			white-space: pre-wrap;
 		}
 		&.open .tn-team-why {
