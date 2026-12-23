@@ -3,7 +3,7 @@
 use stencil_acp::{acp, ext::legacy};
 use tern_sdk::{View, ui, wire::RevealAt};
 
-use super::{App, CLAUDE, DIALOG_ID, INPUT_ID, Ui, input::EXIT_ARM};
+use super::{App, CLAUDE, DIALOG_ID, Draft, INPUT_ID, Ui, input::EXIT_ARM};
 use crate::{
 	config::{choices, current_name, select_of},
 	osc,
@@ -105,11 +105,11 @@ impl App {
 
 	/// Tells Tern which chat the `@` list stands on, so it shows the user which
 	/// one that is.
-	fn point(&mut self, ui: &mut Ui) {
-		let pointed = self.draft.completion.pointed();
-		if pointed != self.draft.pointed.as_deref() {
+	fn point(draft: &mut Draft, ui: &mut Ui) {
+		let pointed = draft.completion.pointed();
+		if pointed != draft.pointed.as_deref() {
 			ui.raw(&osc::user_var(osc::POINT_VAR, pointed.unwrap_or("-")));
-			self.draft.pointed = pointed.map(str::to_owned);
+			draft.pointed = pointed.map(str::to_owned);
 		}
 	}
 
@@ -120,6 +120,7 @@ impl App {
 		if !ui.tern.is_open(ui.sf) {
 			return;
 		}
+		self.ask_chats();
 		let child = self
 			.screen
 			.child
@@ -132,7 +133,6 @@ impl App {
 		if modal {
 			self.draft.completion.dismiss();
 		} else {
-			self.ask_chats();
 			let commands = self.all_commands();
 			self.draft.completion.update(
 				&self.draft.composer,
@@ -248,7 +248,7 @@ impl App {
 			tracing::warn!(%err, "rendering the chat failed");
 			return;
 		}
-		self.point(ui);
+		Self::point(&mut self.draft, ui);
 		let focus = self
 			.overlays
 			.focus(INPUT_ID, DIALOG_ID)

@@ -11,6 +11,7 @@ mod buttons;
 mod calendar;
 mod carousel;
 mod chart_lines;
+mod chat_chips;
 mod citations;
 mod composer_phone;
 mod composer_scroll;

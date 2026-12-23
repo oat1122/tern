@@ -36,6 +36,7 @@ pub struct OpenChat {
 	pub sign:      String,
 	/// That sign in words, to find it by.
 	pub sign_name: String,
+	/// What it is at.
 	pub state:     ChatState,
 	/// Its agent's last reply, as Markdown.
 	pub last:      String,

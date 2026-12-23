@@ -17,6 +17,7 @@ use stencil_ui::{
 	top_layer::{InputTrap, LayerTier},
 	ui,
 };
+use tern_icons::Icon;
 
 use super::{
 	Tern,
