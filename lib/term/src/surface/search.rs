@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{Kind, Node};
 
 /// A node's own searchable text, including styled runs, structured lines and
-/// data rows.
+/// data rows. An icon's title is its tooltip, which nothing draws.
 #[must_use]
 pub fn searchable_text(node: &Node) -> String {
 	let mut text = node.text().to_owned();
@@ -17,7 +17,9 @@ pub fn searchable_text(node: &Node) -> String {
 		}
 	}
 	for key in ["title", "lines", "hunks"] {
-		if let Some(value) = node.prop(key) {
+		if let Some(value) = node.prop(key)
+			&& (key != "title" || node.kind() != Kind::Icon)
+		{
 			append_lines(&mut text, value);
 		}
 	}

@@ -149,6 +149,25 @@ fn installed_chinese_fallback_streams_glyph_outlines() {
 	}
 }
 
+/// The cascade answers from the primary font's file, which holds every weight
+/// of a variable family: bold text still takes the fallback family's bold.
+#[cfg(all(coretext, target_os = "macos"))]
+#[test]
+fn bold_text_falls_back_to_the_bold_face_of_the_family_regular_text_gets() {
+	use skrifa::{FontRef, MetadataProvider};
+
+	let mut fonts = fonts();
+	let mut drawn = |weight: f32| {
+		let style = TextStyle { weight, ..sans(16.0) };
+		let (_, face) = fonts.face_for_char(&style, 'ก').expect("macOS draws Thai");
+		let font = FontRef::from_index(&face.data, face.index).unwrap();
+		font.attributes().weight.value()
+	};
+	assert_eq!(drawn(400.0), 400.0);
+	assert_eq!(drawn(700.0), 700.0);
+	assert_eq!(drawn(400.0), 400.0, "regular text keeps its face");
+}
+
 #[cfg(all(coretext, target_os = "macos"))]
 #[test]
 fn latin_outline_matches_font_data() {

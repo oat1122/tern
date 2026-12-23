@@ -26,7 +26,7 @@ use stencil_i18n::tr;
 use stencil_kit::{
 	Popover, PopoverAnchor, PopoverDismiss, PopoverFocus, PopoverHandle, ToastLevel,
 };
-use stencil_ui::{NodeId, Sheet, placement::Side, sheet, ui};
+use stencil_ui::{NodeId, Sheet, placement::Side, sheet, top_layer::KeyScope, ui};
 use tern_icons::Icon;
 
 use super::{Tern, git::fmt};
@@ -374,6 +374,8 @@ pub fn toggle(app: &mut Tern) {
 		});
 	});
 	let ui = &mut app.ui;
+	// Esc closes the panel rather than stops the chat behind it.
+	ui.set_layer_key_scope(handle.root, KeyScope::Back);
 	ui.add_class(handle.root, "tn-colab");
 	ui.attach_component_sheets(handle.root, HOST, &[SHEET]);
 	ui.on_action::<Action>(handle.root, |doc, action| {
