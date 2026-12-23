@@ -1224,9 +1224,15 @@ impl Team {
 		} else {
 			format!("`tern team done {id} \"…\"`")
 		};
+		let refused = if self.alone.is_some() {
+			" If you were refused something, no user did that: nobody is there to allow it. Do it \
+			 another way, inside the folder and the files you were given."
+		} else {
+			""
+		};
 		let text = format!(
 			"You ended your turn, but task {id} is still open. Finish it and report with {how}, or \
-			 say what stops you with `tern team block {id} \"…\"`."
+			 say what stops you with `tern team block {id} \"…\"`.{refused}"
 		);
 		self.members[at].queue.push_back(text.into());
 	}

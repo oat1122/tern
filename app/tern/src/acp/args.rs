@@ -67,6 +67,10 @@ pub(super) fn parse(args: Vec<String>) -> Result<Invocation, String> {
 			"--mode" => chat.mode = Some(value()?),
 			"--prompt" => chat.prompt = Some(value()?),
 			"--add-dir" => chat.add_dirs.push(PathBuf::from(value()?)),
+			"--alone" => {
+				let paths = value()?;
+				chat.alone = Some(paths.split(',').map(str::to_owned).collect());
+			},
 			"--handoff" => {
 				let token = value()?;
 				if handoff_token(&token).is_none() {
@@ -132,7 +136,7 @@ mod tests {
 			agent: agent.into(),
 			chat:  Chat { start, ..Chat::default() },
 		};
-		let cases: [(&[&str], Option<Invocation>); 17] = [
+		let cases: [(&[&str], Option<Invocation>); 19] = [
 			(
 				&["--typed=claude", "-p", "hi"],
 				Some(Invocation::Typed { cli: "claude".into(), args: vec!["-p".into(), "hi".into()] }),
@@ -185,6 +189,14 @@ mod tests {
 					},
 				}),
 			),
+			(
+				&["claude", "--alone=src,docs/a"],
+				Some(Invocation::Direct {
+					agent: "claude".into(),
+					chat:  Chat { alone: Some(vec!["src".into(), "docs/a".into()]), ..Chat::default() },
+				}),
+			),
+			(&["claude", "--alone="], None),
 			(&["--fork=codex:s", "--handoff=../x"], None),
 			(&["claude", "--handoff", "1-2-3"], None),
 			(&["--fork", "codex:s", "--handoff"], None),

@@ -222,6 +222,19 @@ impl App {
 					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));
 				}
 			},
+			Event::Permission { id, request } if let Some(alone) = &self.launch.alone => {
+				let outcome = alone.answer(&self.transcript, &request);
+				tracing::info!(?outcome, "a permission was answered for a user who is not there");
+				if let Some(client) = &self.agent.client {
+					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));
+				}
+			},
+			Event::Elicitation { id, .. } if self.launch.alone.is_some() => {
+				let declined = acp::CreateElicitationResponse::new(acp::ElicitationAction::Decline);
+				if let Some(client) = &self.agent.client {
+					client.respond(id, Ok(params(&declined)));
+				}
+			},
 			Event::Permission { id, request } => {
 				self.asked(Waiting::Permission(id, Box::new(request)));
 			},

@@ -853,6 +853,7 @@ impl Chat {
 			host_tools: false,
 			state_dir: dir.join("state"),
 			forward: crate::Forward::default(),
+			alone: None,
 		};
 		let (input, typed) = flume::unbounded();
 		input.send(HELLO.to_vec()).expect("the terminal");

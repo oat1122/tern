@@ -14,6 +14,8 @@
 //! - Settings › Agents also say whether Claude shows its thinking and which
 //!   agents use their own file and terminal tools ([`host_tools`]); the chat
 //!   keeps its state under Tern's state directory, in `acp/`.
+//! - `--alone <paths>` answers what the agent would ask the user: a member of a
+//!   team that works by itself ([`tern_acpchat::Alone`]).
 //! - `tern acp --typed=<cli> ARGS…` is what Tern's shell wrappers run for a
 //!   typed agent CLI: the chat when it can take the arguments over, else the
 //!   CLI itself with them ([`typed`]).
@@ -42,8 +44,8 @@ use stencil_acp::{
 	registry,
 };
 use tern_acpchat::{
-	ChatState, ChatsHook, Choices, Exit, ForkHook, ForkRequest, Forward, Launch, OpenChat, Start,
-	Target,
+	Alone, ChatState, ChatsHook, Choices, Exit, ForkHook, ForkRequest, Forward, Launch, OpenChat,
+	Start, Target,
 };
 
 use self::args::Invocation;
@@ -83,6 +85,9 @@ struct Chat {
 	cwd:      Option<PathBuf>,
 	/// What the agent gets as typed with its CLI, beyond what ACP sets.
 	forward:  Forward,
+	/// What it may change while nobody is there to ask, as paths in the working
+	/// directory (`--alone`, `.` for all of it).
+	alone:    Option<Vec<String>>,
 }
 
 impl Default for Chat {
@@ -97,6 +102,7 @@ impl Default for Chat {
 			handoff:  None,
 			cwd:      None,
 			forward:  Forward::default(),
+			alone:    None,
 		}
 	}
 }
@@ -341,6 +347,7 @@ fn run_chat(
 		host_tools,
 		"acp chat starting"
 	);
+	let alone = chat.alone.map(|files| Alone { dir: cwd.clone(), files });
 	tern_acpchat::run(Launch {
 		agent,
 		agents: agents.into_iter().filter(|agent| agent.available).collect(),
@@ -367,6 +374,7 @@ fn run_chat(
 		host_tools,
 		state_dir,
 		forward: chat.forward,
+		alone,
 	})
 }
 

@@ -41,7 +41,7 @@ pub mod todo;
 mod transcript;
 mod view;
 
-pub use app::run;
+pub use app::{alone::Alone, run};
 pub use chats::{ChatState, ChatsHook, OpenChat};
 pub use choices::{Choice, Choices};
 pub use offer::{Offer, offer};
@@ -118,6 +118,8 @@ pub struct Launch {
 	pub state_dir:     PathBuf,
 	/// What the agent gets beyond what ACP sets, as typed with its CLI.
 	pub forward:       Forward,
+	/// What it may do while nobody is there to ask; `None`: the user is asked.
+	pub alone:         Option<Alone>,
 }
 
 /// What a chat hands its agent as the agent's CLI was typed with it, for

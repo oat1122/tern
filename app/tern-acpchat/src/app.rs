@@ -52,6 +52,7 @@ use crate::{
 };
 
 mod agent;
+pub mod alone;
 mod answers;
 mod commands;
 mod events;
