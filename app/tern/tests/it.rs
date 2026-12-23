@@ -32,6 +32,7 @@ mod plugins;
 mod quick_chat;
 mod read_dwell;
 mod remote;
+mod reply_bar;
 mod retro;
 mod structures;
 mod surface_wait;
