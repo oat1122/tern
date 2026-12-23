@@ -167,6 +167,8 @@ tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
 tern team check 1 -- cargo test -p app                 run a check and keep how it came out
 tern team note 1 decided "TEXT"                        for whoever goes on with it (or: failed, next)
+tern team advise 1 "TEXT"                              while you are away: what to do about a stuck task (reviewer)
+tern team go 1 "TEXT" | tern team skip 1 "TEXT"        while you are away: go on, or leave it for you (lead)
 tern team send Builder "TEXT"                          a message to a member
 tern team send User "TEXT"                             a message to you
 ```

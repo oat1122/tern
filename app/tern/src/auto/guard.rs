@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 /// Files a task may delete before it counts as clearing out.
 const MAX_DELETED: usize = 10;
 
@@ -88,7 +90,7 @@ const LIBRARIES: [&str; 22] = [
 ];
 
 /// Why a task has to wait for the user, each with the file it is about.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stop {
 	/// So many tests fewer than before, over all files.
 	FewerTests(usize),
@@ -104,6 +106,21 @@ pub enum Stop {
 	Settings(String),
 	/// So many files were deleted.
 	Deleted(usize),
+}
+
+impl Stop {
+	/// What it is, for an agent.
+	pub fn text(&self) -> String {
+		match self {
+			Self::FewerTests(n) => format!("there are {n} tests fewer than before"),
+			Self::FewerChecks(n) => format!("the tests check {n} things fewer than before"),
+			Self::Skipped(file) => format!("a test in {file} is skipped now, or runs alone"),
+			Self::Libraries(file) => format!("{file}: the project's libraries changed"),
+			Self::Schema(file) => format!("{file}: how the data is stored changed"),
+			Self::Settings(file) => format!("{file}: the project's settings changed"),
+			Self::Deleted(n) => format!("{n} files were deleted"),
+		}
+	}
 }
 
 /// One file of a diff.

@@ -412,6 +412,9 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		["note", id, about, rest @ ..] => {
 			Some(Act::Note { task: task(id)?, kind: kind(about)?, text: text(rest)? })
 		},
+		["advise", id, rest @ ..] => Some(Act::Advise { task: task(id)?, text: text(rest)? }),
+		["go", id, rest @ ..] => Some(Act::Go { task: task(id)?, note: text(rest)? }),
+		["skip", id, rest @ ..] => Some(Act::Skip { task: task(id)?, note: text(rest)? }),
 		["send", to, rest @ ..] => Some(Act::Send { to: (*to).to_owned(), text: text(rest)? }),
 		_ => return Err(wrong()),
 	};

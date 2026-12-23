@@ -558,3 +558,158 @@ fn what_is_on_record_of_a_task_reaches_whoever_goes_on_with_it() {
 	reject(&mut team, 1);
 	told(team.next_prompt(1));
 }
+
+mod alone {
+	use super::*;
+	use crate::{auto::guard::Stop, team::alone::Alone};
+
+	/// A team by itself that may change `src`, with this plan handed in.
+	fn alone(tasks: &[(&str, &str)]) -> Team {
+		let mut team = team().by_itself(Alone::new(1, vec!["src".into()]));
+		hears(&mut team, LEAD, "ship it");
+		for (to, files) in tasks {
+			add(&mut team, to, files);
+		}
+		team.act(LEAD, Act::Ready).expect("a plan");
+		assert!(team.see_to_itself());
+		team
+	}
+
+	/// The agent in block `pane` hears something with `words` in it and ends its
+	/// turn.
+	fn hears(team: &mut Team, pane: u64, words: &str) {
+		let at = team.member_of(pane).expect("a member");
+		let prompt = team.next_prompt(at).expect("something to hear");
+		assert!(prompt.contains(words), "{prompt}");
+		team.taken(at);
+		team.observe(at, false);
+	}
+
+	fn block(team: &mut Team, pane: u64, task: u32) {
+		let (task, note) = note(task);
+		team.act(pane, Act::Block { task, note }).expect("its task");
+		team.see_to_itself();
+	}
+
+	fn aside(team: &Team) -> Vec<u32> {
+		team.left_for_user().map(|(task, _)| task.id).collect()
+	}
+
+	#[test]
+	fn what_was_approved_beforehand_starts_and_the_rest_is_left() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "deploy/b"), ("Bob", "src/../x")]);
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+		assert_eq!(aside(&team), [2, 3]);
+		assert_eq!(team.needs_user(), None, "nobody is there");
+		done(&mut team, ANN, 1).expect("its task");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		hears(&mut team, LEAD, "Left for the user");
+		assert_eq!(team.phase, Phase::Finished);
+	}
+
+	#[test]
+	fn a_task_naming_no_files_keeps_to_what_was_approved() {
+		let team = alone(&[("Ann", "")]);
+		assert_eq!(team.tasks[0].files, ["src"]);
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+	}
+
+	#[test]
+	fn a_stuck_task_is_talked_over_once_and_left_the_second_time() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		let go = |task| Act::Go { task, note: "the short way".into() };
+		block(&mut team, ANN, 1);
+		assert!(team.act(LEAD, go(1)).is_err(), "it hears the reviewer first");
+		let advice = Act::Advise { task: 1, text: "leave it out".into() };
+		hears(&mut team, REVIEWER, "because");
+		team.act(REVIEWER, advice).expect("it was asked");
+		hears(&mut team, LEAD, "leave it out");
+		assert!(team.act(ANN, go(1)).is_err(), "only the lead decides");
+		team.act(LEAD, go(1)).expect("it was asked");
+		assert_eq!(states(&team), [TaskState::Working; 2]);
+		let ann = &team.members[1].queue;
+		assert!(ann.iter().any(|word| word.text.contains("the short way")));
+		assert_eq!(team.tasks[0].decided, ["the short way"]);
+
+		block(&mut team, ANN, 1);
+		assert_eq!(aside(&team), [1]);
+		assert_eq!(team.tasks[1].state, TaskState::Working, "the others go on");
+	}
+
+	#[test]
+	fn agents_that_say_nothing_leave_it_to_the_user() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		block(&mut team, ANN, 1);
+		assert!(!team.see_to_itself(), "the reviewer has yet to hear it");
+		hears(&mut team, REVIEWER, "because");
+		assert!(team.see_to_itself());
+		assert!(!team.see_to_itself(), "the lead has yet to hear it");
+		hears(&mut team, LEAD, "because");
+		assert!(team.see_to_itself());
+		assert_eq!(aside(&team), [1]);
+	}
+
+	#[test]
+	fn a_change_nobody_approved_goes_back_once() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		let stops = || vec![Stop::FewerTests(2)];
+		done(&mut team, ANN, 1).expect("its task");
+		team.looked_at(1, Vec::new());
+		assert_eq!(team.tasks[0].state, TaskState::Review);
+		team.looked_at(1, stops());
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+		assert!(
+			team.members[1]
+				.queue
+				.back()
+				.expect("a brief")
+				.text
+				.contains("2 tests fewer")
+		);
+		done(&mut team, ANN, 1).expect("its task");
+		// The reviewer may be faster than git.
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		team.looked_at(1, stops());
+		assert_eq!(aside(&team), [1]);
+	}
+
+	#[test]
+	fn a_team_that_talks_without_end_sums_up_what_it_has() {
+		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
+		done(&mut team, ANN, 1).expect("its task");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		let mut talk = || {
+			while team.phase == Phase::Running {
+				let to = String::from("User");
+				team
+					.act(BOB, Act::Send { to, text: "hm".into() })
+					.expect("a word");
+			}
+			assert!(team.see_to_itself());
+		};
+		talk();
+		talk();
+		assert_eq!(aside(&team), [2]);
+		hears(&mut team, LEAD, "Left for the user");
+		assert_eq!(team.phase, Phase::Finished);
+	}
+
+	#[test]
+	fn a_lead_that_waits_for_an_answer_is_told_to_decide() {
+		let mut team = team().by_itself(Alone::new(1, Vec::new()));
+		hears(&mut team, LEAD, "Nobody is there while you work");
+		assert!(team.watch());
+		hears(&mut team, LEAD, "Decide yourself");
+		assert!(team.watch());
+		assert!(team.see_to_itself());
+		assert_eq!(team.phase, Phase::Finished, "there is nothing to sum up");
+	}
+
+	#[test]
+	fn a_user_who_is_back_can_pause_it() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		team.set_paused(true);
+		assert!(!team.see_to_itself());
+		assert_eq!(team.needs_user(), Some(Need::Paused));
+	}
+}

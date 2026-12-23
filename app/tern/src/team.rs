@@ -25,6 +25,8 @@
 //! agents without a task moving on; [`MAX_MESSAGES`] for the whole team before
 //! it pauses. Every message says which agent sent it and that it is not the
 //! user's word.
+//!
+//! A team the user let work by itself waits for nobody: [`alone`].
 
 use std::{
 	borrow::Cow,
@@ -35,6 +37,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
+
+use self::alone::{Alone, Aside, Talk};
 
 /// Most agents in a team, the lead included.
 pub const MAX_MEMBERS: usize = 5;
@@ -167,6 +171,18 @@ pub struct Task {
 	/// The Google Colab machine it last ran on ([`Team::machines`]).
 	#[serde(default)]
 	pub machine: Option<String>,
+	/// How far it was talked over, in a team by itself.
+	#[serde(default)]
+	talk:        Talk,
+	/// What the reviewer would do about it, once asked.
+	#[serde(default)]
+	advice:      String,
+	/// It went back to its builder over what its diff changed.
+	#[serde(default)]
+	sent_back:   bool,
+	/// Why it was left for the user, in a team by itself.
+	#[serde(default)]
+	pub aside:   Option<Aside>,
 }
 
 /// A command run to check a task ([`Act::Checked`]).
@@ -368,6 +384,28 @@ pub enum Act {
 		/// What it hears.
 		text: String,
 	},
+	/// What to do about a task that cannot go on, in a team by itself (the
+	/// reviewer, once asked).
+	Advise {
+		/// Its number.
+		task: u32,
+		/// What it would do.
+		text: String,
+	},
+	/// Such a task goes on (the lead).
+	Go {
+		/// Its number.
+		task: u32,
+		/// How, and why.
+		note: String,
+	},
+	/// Such a task is left for the user (the lead).
+	Skip {
+		/// Its number.
+		task: u32,
+		/// What they have to decide.
+		note: String,
+	},
 }
 
 /// Something said in the team, as the panel's chat shows it.
@@ -510,6 +548,9 @@ pub struct Team {
 	roused:      bool,
 	/// The lead is to sum the work up; the team ends once it hears so.
 	closing:     bool,
+	/// Nobody is there to answer it: what it may do was approved beforehand.
+	#[serde(default)]
+	pub alone:   Option<Alone>,
 }
 
 impl Team {
@@ -571,6 +612,7 @@ impl Team {
 			out: PathBuf::new(),
 			roused: false,
 			closing: false,
+			alone: None,
 		};
 		let lead = team.with_role(Role::Lead);
 		let goal = team.goal.clone();
@@ -632,7 +674,8 @@ impl Team {
 
 	/// What the team waits on the user for, the first thing to see to.
 	pub fn needs_user(&self) -> Option<Need> {
-		if !self.live() {
+		let paused = self.phase == Phase::Paused && !self.halted;
+		if !self.live() || (self.alone.is_some() && !paused) {
 			None
 		} else if self.awaits_approval() {
 			Some(Need::Approval)
@@ -713,7 +756,10 @@ impl Team {
 		| Act::Pass { note, .. }
 		| Act::Reject { note, .. }
 		| Act::Block { note, .. }
-		| Act::Drop { note, .. } = &act
+		| Act::Drop { note, .. }
+		| Act::Advise { text: note, .. }
+		| Act::Go { note, .. }
+		| Act::Skip { note, .. } = &act
 			&& (note.trim().is_empty() || note.len() > MAX_TEXT)
 		{
 			return Err(format!("say in 1 to {MAX_TEXT} bytes what you did, checked or need"));
@@ -826,6 +872,7 @@ impl Team {
 				Ok(format!("that is on record for task {}", task.id))
 			},
 			Act::Send { to, text } => self.send(me, &to, &text),
+			Act::Advise { .. } | Act::Go { .. } | Act::Skip { .. } => self.act_alone(me, act),
 		}
 	}
 
@@ -872,6 +919,10 @@ impl Team {
 			failed: Vec::new(),
 			next: String::new(),
 			machine: None,
+			talk: Talk::None,
+			advice: String::new(),
+			sent_back: false,
+			aside: None,
 		});
 		self.ready = false;
 		Ok(format!(
@@ -1501,7 +1552,8 @@ impl Team {
 	}
 
 	fn all_done(&self) -> bool {
-		!self.tasks.is_empty() && self.tasks.iter().all(|t| t.state == TaskState::Done)
+		let over = |t: &Task| t.state == TaskState::Done || t.aside.is_some();
+		!self.tasks.is_empty() && self.tasks.iter().all(over)
 	}
 
 	/// Once every task is done, has the lead sum the work up, which ends the
@@ -1527,7 +1579,7 @@ impl Team {
 		let lead = self.with_role(Role::Lead);
 		let open = match self.phase {
 			// A lead that plans may be waiting for the user's answer.
-			Phase::Planning => self.members[lead].gone,
+			Phase::Planning => self.members[lead].gone || self.alone.is_some(),
 			Phase::Running => self
 				.tasks
 				.iter()
@@ -1544,6 +1596,12 @@ impl Team {
 		if std::mem::replace(&mut self.roused, true) || self.members[lead].gone {
 			self.stalled = true;
 			self.calls += 1;
+			return true;
+		}
+		if self.phase == Phase::Planning {
+			let text = "Nobody is there to answer you. Decide yourself what is open, say so in the \
+			            tasks it is about, and run `tern team ready`.";
+			self.members[lead].queue.push_back(text.to_owned().into());
 			return true;
 		}
 		let text = format!(
@@ -1747,7 +1805,7 @@ impl Team {
 	}
 
 	fn lead_brief(&self) -> String {
-		format!(
+		let mut brief = format!(
 			"You lead a team of agents in Tern, all working in this folder. You plan and coordinate; \
 			 you do not change files yourself. The builders are {}.\n\nRead what you need of the \
 			 project, then split the goal into small tasks that can be finished and checked on their \
@@ -1763,7 +1821,11 @@ impl Team {
 			 plan.\n\nThe user's goal:\n\n{}",
 			self.builders(),
 			self.goal
-		)
+		);
+		if let Some(alone) = &self.alone {
+			brief.push_str(&self.brief_alone(alone));
+		}
+		brief
 	}
 
 	fn task_brief(&self, at: usize) -> String {
@@ -1774,11 +1836,16 @@ impl Team {
 		} else {
 			format!("Change only these: {}.", task.files.join(", "))
 		};
+		let alone = if self.alone.is_some() {
+			" Nobody is there to answer questions: the user reads the result in the morning."
+		} else {
+			""
+		};
 		format!(
 			"You are {} in a team of agents in Tern; others work in this folder at the same time. \
 			 This is task {id} of the plan the user approved. {files} Don't undo changes you didn't \
-			 make, and don't commit.\n\nWhen it is finished run `tern team done {id} \"what you \
-			 changed and how you checked it\"`. If you can't go on run `tern team block {id} \
+			 make, and don't commit.{alone}\n\nWhen it is finished run `tern team done {id} \"what \
+			 you changed and how you checked it\"`. If you can't go on run `tern team block {id} \
 			 \"why\"`. `tern team` shows the team, `tern team send \"NAME\" \"…\"` asks a \
 			 member.\n\nAnother agent may have to take over from you, so keep the record up to date. \
 			 Check your work with `tern team check {id} -- COMMAND`: it runs the command and keeps \
@@ -1858,11 +1925,24 @@ impl Team {
 	}
 
 	fn closing_brief(&self) -> String {
-		let mut out = String::from(
-			"Every task passed review. Tell the user briefly what the team changed, how it was \
-			 checked and what is left. Don't start anything new.\n",
+		let aside = self.left_for_user().count();
+		let passed = if aside == 0 {
+			"Every task passed review."
+		} else {
+			"Every task passed review but those left for the user."
+		};
+		let mut out = format!(
+			"{passed} Tell the user briefly what the team changed, how it was checked and what is \
+			 left. Don't start anything new.\n"
 		);
-		for task in &self.tasks {
+		for (task, why) in self.left_for_user() {
+			let title = task.text.lines().next().unwrap_or_default();
+			let _ = write!(out, "\n{}. {title}\n   Left for the user: {}", task.id, why.text());
+			if !task.note.is_empty() {
+				let _ = write!(out, " ({})", task.note);
+			}
+		}
+		for task in self.tasks.iter().filter(|t| t.aside.is_none()) {
 			let title = task.text.lines().next().unwrap_or_default();
 			let _ = write!(out, "\n{}. {title}\n   Review: {}", task.id, task.note);
 		}
@@ -1905,6 +1985,7 @@ fn overlaps(a: &str, b: &str) -> bool {
 	a.iter().zip(&b).all(|(x, y)| x == y)
 }
 
+pub mod alone;
 #[cfg(native)]
 pub mod crew;
 pub mod ledger;

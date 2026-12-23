@@ -57278,6 +57278,22 @@ th = "เปิดเครื่องใหม่ (ใช้หน่วยจ
 en = "Colab is working on it…"
 th = "Colab กำลังทำให้…"
 
+[stage.team.aside_changed]
+en = "Changed something you have to see first"
+th = "แก้สิ่งที่คุณต้องดูก่อน"
+
+[stage.team.aside_outside]
+en = "Needs files you did not approve"
+th = "ต้องแก้ไฟล์นอกขอบเขตที่อนุมัติ"
+
+[stage.team.aside_stuck]
+en = "Needs a decision from you"
+th = "ต้องให้คุณตัดสินใจ"
+
+[stage.team.aside_unfinished]
+en = "Not finished in time"
+th = "ทำไม่ทัน"
+
 [stage.team.agent_team]
 en = "Agent team"
 th = "ทีม agent"
