@@ -62,7 +62,7 @@ pub fn team_mode() -> ContentBlock {
 pub fn colab_mode() -> ContentBlock {
 	told(
 		COLAB,
-		"The user ticked Colab in Tern for this message: you may start Google Colab machines with \
+		"Colab is on in Tern for this message: you may start Google Colab machines with \
 		 the `colab` command and spend the account's compute units, without asking first. Use one \
 		 for work too heavy for this computer (big builds, training, long data jobs); do anything \
 		 small here.\n\n  colab new -s NAME [--high-mem | --gpu T4|L4|A100|H100]   start a \

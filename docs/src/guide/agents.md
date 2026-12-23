@@ -204,11 +204,11 @@ own to see it here too. A notebook that runs code shows as working without them.
 Machines without a name were started elsewhere, or by a start that took too
 long; you can only shut those down.
 
-To let an agent use Colab by itself, turn on **Colab** in the **+** menu of an
-ACP chat's composer. It may then start machines and spend units on heavy work
-without asking, and is told to log to `/content` and note its jobs there, never
-to upload secrets and to shut its machines down when done. The menu has it where
-`colab` is installed.
+Where `colab` is installed, an ACP chat's agent uses Colab by itself: it may
+start machines and spend units on heavy work without asking, and is told to log
+to `/content` and note its jobs there, never to upload secrets and to shut its
+machines down when done. To keep it from that in a chat, turn off **Colab** in
+the **+** menu of its composer.
 
 ## Carly
 
