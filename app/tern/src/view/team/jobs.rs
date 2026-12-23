@@ -102,6 +102,7 @@ impl Limits {
 			Segmented::default()
 				.option("now", tr!("stage.team.now"))
 				.option("later", tr!("stage.team.at_a_time"))
+				.class("mode-seg")
 				.value("now"),
 		);
 		ui.set_attr(choice, "aria-label", tr!("stage.team.starts"));

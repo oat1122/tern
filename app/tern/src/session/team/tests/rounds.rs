@@ -133,6 +133,23 @@ fn uses(session: &mut Session, id: u64, said: &str) {
 	says(session, id, format!("\x1b]1337;SetUserVar=tern_acp_plan={said}\x07").as_bytes());
 }
 
+/// Nobody touches the window after a job is set: it has to look by itself, or
+/// no alarm is set for the job's time.
+#[test]
+fn a_new_job_wakes_a_quiet_window() {
+	let root = tempfile::tempdir().unwrap();
+	let (mut session, _sent) = joined();
+	session.rounds = Rounds::at(Some(root.path()));
+	let (tx, woken) = flume::bounded(1);
+	session.wakes.wake = stencil_thread::Wake::Channel(tx);
+	let dir = root.path().join("site");
+	let members = seats(["claude", "claude", "codex"]);
+	session
+		.add_job("ship it".into(), dir, members, Vec::new(), None, 0.0)
+		.unwrap();
+	assert!(woken.try_recv().is_ok());
+}
+
 #[test]
 fn a_round_works_out_of_sight_until_its_lead_summed_it_up() {
 	let root = tempfile::tempdir().unwrap();

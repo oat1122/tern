@@ -405,7 +405,10 @@ impl Session {
 			let mut job = Job::new(id, goal, dir, members, when, now);
 			(job.files, job.units) = (files, units);
 			jobs.push(job);
-		})
+		})?;
+		// A quiet window would not look before its time is over.
+		self.waker().wake();
+		Ok(())
 	}
 
 	/// Job `id` starts no rounds for now, or does so again: its times while it
