@@ -283,6 +283,10 @@
 		place-items: center;
 		width: 14px;
 		height: 14px;
+		/* a step it holds failed: the colour its own line would have */
+		&.failed {
+			color: var(--sf-c-error);
+		}
 	}
 }
 

@@ -22,6 +22,7 @@ mod mission_blocks;
 mod monochrome;
 mod notebook_touch;
 mod pane_resize;
+mod panel_escape;
 mod park_blocks;
 mod park_dodge;
 mod pdf_view;

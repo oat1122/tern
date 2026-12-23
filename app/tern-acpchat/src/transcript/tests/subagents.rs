@@ -1111,6 +1111,7 @@ fn native_children_share_neither_tool_ids_nor_folds_and_keep_their_own_message_o
 		name:     "Agent",
 		version:  "",
 		logo:     None,
+		hour12:   false,
 	};
 	let mut main = Main::child(t.observed().next().unwrap());
 	let show =
