@@ -432,7 +432,8 @@ fn in_textblock(doc: &Node, before: usize, pos: usize) -> bool {
 ///
 /// `prosemirror-view`'s `stopNativeHorizontalDelete`, then the browser's
 /// deletion: nothing at a textblock's edge (joining is the keymap's), a
-/// whole inline leaf next to the caret, else a grapheme, the rest of a
+/// whole inline leaf next to the caret, else a grapheme (going back,
+/// what [`segment::backspace`] takes), the rest of a
 /// word or of the visual line.
 pub fn delete_range(
 	view: &DocView,
@@ -457,7 +458,7 @@ pub fn delete_range(
 				let off = head - start;
 				start
 					+ if dir < 0 {
-						segment::prev_grapheme(text.as_str(), off)
+						segment::backspace(text.as_str(), off)
 					} else {
 						segment::next_grapheme(text.as_str(), off)
 					}

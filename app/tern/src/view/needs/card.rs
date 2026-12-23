@@ -362,7 +362,8 @@ impl Face {
 					})
 				})
 			})
-			.or_else(|| tasks.first().cloned())
+			// Open, its preview has every task: the line then says where.
+			.or_else(|| tasks.first().filter(|_| !expanded).cloned())
 			.or_else(|| pane.map(|p| tilde(&p.dir.path, home)))
 			.unwrap_or_default();
 		let answered = match item.answered {

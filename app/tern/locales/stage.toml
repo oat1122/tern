@@ -57522,6 +57522,10 @@ th = "คุณอนุมัติแผนแล้ว"
 en = "You let task {task} go on"
 th = "คุณให้ทำงานที่ {task} ต่อ"
 
+[stage.team.talked]
+en = "Paused: the agents wrote each other {count} messages and no task got done. Resume lets them go on."
+th = "พักทีมไว้: agent คุยกัน {count} ข้อความแล้วยังไม่มีงานไหนเสร็จ กดทำต่อเพื่อให้ไปต่อ"
+
 [stage.team.unsaved]
 en = "Tern can't write down what the team does, so it paused"
 th = "Tern จดงานของทีมลงดิสก์ไม่ได้ จึงพักทีมไว้ก่อน"
