@@ -1929,6 +1929,8 @@ impl Doc for Tern {
 		self.session.want_scrolled_history();
 		peek::fit(self);
 		super::park::fit(self);
+		#[cfg(desktop)]
+		super::progress::fit(self);
 		super::deck::fit_faces(self);
 		// Last: whether this frame draws anyway is known once the fits wrote.
 		super::thumbs::retire(self);

@@ -743,7 +743,7 @@ pub(super) fn put(app: &mut Tern, share: f32) {
 
 /// The focused pane's surface editor caret, or its terminal cursor's cell,
 /// in viewport px from the published layout.
-fn caret(app: &Tern) -> Option<gfx::Rect> {
+pub(in crate::view) fn caret(app: &Tern) -> Option<gfx::Rect> {
 	let Tern { ui, session, stage, .. } = app;
 	let id = session.focus_id()?;
 	let term = session.pane(id)?.term.as_ref()?;
@@ -756,6 +756,12 @@ fn caret(app: &Tern) -> Option<gfx::Rect> {
 	}
 	let (row, col) = term.screen().cursor()?;
 	stage.grid(ui, id)?.cell_rect(ui, row, col, 1)
+}
+
+/// Where the pile stands, while it has cards.
+pub(in crate::view) fn shown(app: &Tern) -> Option<gfx::Rect> {
+	let pile = &app.park.pile;
+	(!app.ui.children(pile.fan(&app.ui)).is_empty()).then(|| app.ui.rect_now(pile.root).raw())
 }
 
 /// Whether `a` and `b` overlap.
