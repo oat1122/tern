@@ -18,6 +18,7 @@ use stencil_filetype::{Class, FileType};
 use stencil_image::Format;
 
 use crate::{
+	app::alone::Alone,
 	composer::{Attachment, media_kind},
 	mentions::Mention,
 	model,
@@ -32,8 +33,18 @@ const AUDIO_MAX: u64 = 8 * 1024 * 1024;
 /// replayed chat can leave it out ([`without_modes`]).
 const TEAM: (&str, &str) = ("<tern-team-mode>", "</tern-team-mode>");
 const COLAB: (&str, &str) = ("<tern-colab-mode>", "</tern-colab-mode>");
-/// The same for [`blocks`].
+/// The same for [`alone_mode`] and [`blocks`].
+const ALONE: (&str, &str) = ("<tern-alone-mode>", "</tern-alone-mode>");
 const BLOCKS: (&str, &str) = ("<tern-blocks>", "</tern-blocks>");
+/// The same for [`read_up`].
+const MEMBER: (&str, &str) = ("<tern-team-member>", "</tern-team-member>");
+
+/// What the agent of a team's member hears once its context was compacted.
+pub const READ_UP: &str = "Your context was just compacted, so what you remember of your task may \
+                           be incomplete. Before you change a file, run `tern team` to read your \
+                           task and what is on record of it, then `git status` and `git diff` to \
+                           see what is changed already. Then say in a line or two the goal, what \
+                           you must not do and your next step, and go on.";
 
 /// What the agent reads with a prompt sent while the composer's Team is
 /// ticked: that it may start and lead a team, and how.
@@ -53,13 +64,13 @@ pub fn team_mode() -> ContentBlock {
 		 three builders, each [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \
 		 \"Web=claude:sonnet:medium,Images=codex\"` and the reviewer with `--reviewer \
 		 claude:opus:high`. The user approves your plan in that room before anyone starts. If you \
-		 are in a team at work already the command says so: go on with it (`tern team` shows it; the \
-		 teams of other chats are not yours). If the message is from the team itself (a teammate, a \
-		 review, the end of the work), do only what it says. For a question or a small change just \
-		 answer or do it, without a team.\n\nThe user ticked Team to watch the agents work and to \
-		 approve their plan: don't put your own subagents or workflows in the team's place, which \
-		 they can't see. If you don't start a team for work that splits, or the command fails, tell \
-		 the user so and why in your next reply, before you go on.",
+		 are in a team at work already the command says so: go on with it (`tern team` shows it; \
+		 the teams of other chats are not yours). If the message is from the team itself (a \
+		 teammate, a review, the end of the work), do only what it says. For a question or a small \
+		 change just answer or do it, without a team.\n\nThe user ticked Team to watch the agents \
+		 work and to approve their plan: don't put your own subagents or workflows in the team's \
+		 place, which they can't see. If you don't start a team for work that splits, or the \
+		 command fails, tell the user so and why in your next reply, before you go on.",
 	)
 }
 
@@ -98,6 +109,43 @@ pub fn colab_mode() -> ContentBlock {
 	)
 }
 
+/// What the agent of a user who is not there reads with every prompt: what it
+/// may do without asking. An agent is told that it was refused, but not why, so
+/// it has to know the rules beforehand.
+pub fn alone_mode(alone: &Alone) -> ContentBlock {
+	let files = if alone.files.is_empty() {
+		"anything in it".to_owned()
+	} else {
+		format!("only {} in it", alone.files.join(", "))
+	};
+	let text = format!(
+		"Nobody is at this computer, so Tern answers what you ask permission for, by the rules \
+		 below. \"User refused\" means that a rule forbids it, not that the user said so: don't \
+		 wait and don't try the same again; do it another way within the rules, or leave it and say \
+		 so in your report.\n\n- You work in {dir}. Read anything in it and nothing outside it. \
+		 Change {files}; never git's own files or an agent's settings.\n- Read, search and edit \
+		 with your own tools; use the shell for the rest.\n- A command is one plain line: programs \
+		 joined by `&&`, `||`, `;` or `|`, with files named one by one. No `$`, backticks, braces, \
+		 heredocs or `&`, no `..` or `~`, and no variables in front except a few such as `CI=1`. To \
+		 work in another folder begin with `cd {dir}/FOLDER && `.\n- Programs: the usual ones that \
+		 read (ls, cat, rg, grep, find, head, sed -n, jq, diff), mkdir, touch, cp, mv and rm on \
+		 files you may change, the project's own scripts (`npm run NAME`, `make NAME`, \
+		 `./scripts/NAME.sh`) and its build, test, lint and format tools by their names. No code on \
+		 the command line (`python -c`, `node -e`, `bash -c` with more than these rules allow): put \
+		 it in a file. Nothing is piped into a shell or an interpreter.\n- Libraries stay as they \
+		 are: nothing is installed, added or fetched. Nothing is published, deployed or sent, and \
+		 no database is changed.\n- git: status, diff, log, show, `add FILE`, `commit -m '…'`, \
+		 `switch NAME`, `switch -c NAME` and `merge --no-ff NAME`, with no option before the \
+		 subcommand. No push, pull, reset, stash, clean, rebase, amend or restore of the working \
+		 tree.\n- `tern team …` as your team told you. A check is one command: `tern team check \
+		 NUMBER -- npm test`.\n- Google Colab only if your task says so, on machines named as it \
+		 says: `colab new`, `upload`, `ssh`, `exec -f FILE`, `download` and `stop`, each with `-s \
+		 NAME`, and no secrets.",
+		dir = alone.dir.display(),
+	);
+	told(ALONE, &text)
+}
+
 /// What Claude reads with a prompt that names other chats by their block's
 /// number, which `SendMessage` knows nothing of: who `peers` are, and that the
 /// `gone` ones hear nothing.
@@ -122,6 +170,11 @@ pub fn blocks(peers: &[(u64, Peer)], gone: &[Mention<'_>]) -> ContentBlock {
 	told(BLOCKS, &text)
 }
 
+/// [`READ_UP`] with a prompt sent after the context was compacted.
+pub fn read_up() -> ContentBlock {
+	told(MEMBER, READ_UP)
+}
+
 /// `text` for the agent alone, between a mode's `tags`.
 fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 	ContentBlock::Text(
@@ -133,7 +186,7 @@ fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 /// `text` of a replayed prompt without what the ticked modes told the agent,
 /// which some agents replay as the user's own words.
 pub fn without_modes(mut text: String) -> String {
-	for (open, close) in [TEAM, COLAB, BLOCKS] {
+	for (open, close) in [TEAM, COLAB, ALONE, BLOCKS, MEMBER] {
 		while let Some(from) = text.find(open)
 			&& let Some(len) = text[from..].find(close)
 		{

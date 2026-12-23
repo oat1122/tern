@@ -11,6 +11,8 @@ use std::{
 	time::{Duration, Instant},
 };
 
+#[cfg(desktop)]
+use super::rounds::Relief;
 use super::{
 	Pane, Session,
 	hosts::{LOCAL, host_of, native},
@@ -31,6 +33,22 @@ use crate::{
 /// How long members may take to be there again before the user is asked.
 #[cfg(native)]
 const PATIENCE: Duration = Duration::from_mins(1);
+
+/// Which members of a team by itself another agent takes over from, and which
+/// rest, as one look at them has it.
+#[cfg(desktop)]
+#[derive(Default)]
+struct Shift {
+	/// The agents that can take over, each with its command.
+	agents: Vec<(String, String)>,
+	/// Members to be started again, each with what runs it.
+	starts: Vec<(usize, String)>,
+	/// Members that get nothing to do before `until`.
+	held:   Vec<usize>,
+	until:  Option<jiff::Timestamp>,
+	/// Blocks of members that cannot work.
+	gone:   Vec<u64>,
+}
 
 /// Where the window's teams are kept.
 #[derive(Default)]
@@ -91,6 +109,12 @@ impl Kept {
 			crate::daemon::state_dir()
 		};
 		Self { root: state.map(|dir| dir.join("teams")), ..Self::default() }
+	}
+
+	/// The folder of all ledgers; `None`: teams are not kept.
+	#[cfg(desktop)]
+	pub(super) fn root(&self) -> Option<&Path> {
+		self.root.as_deref()
 	}
 
 	/// Makes a place on disk for new `team` of the window `window`.
@@ -264,7 +288,7 @@ fn running(daemon: &Client) -> Option<Vec<(u64, Vec<String>)>> {
 fn settle(team: &mut Team, at: usize, pane: &mut Pane, tree: &Tree) -> bool {
 	let session = acp(pane);
 	let member = &team.members[at];
-	let fresh = member.session.is_some() && session != member.session;
+	let fresh = member.replaced || (member.session.is_some() && session != member.session);
 	let asks = state(pane) == "waiting_input";
 	if (fresh && (session.is_none() || pane.working())) || !(asks || listens(pane)) {
 		return false;
@@ -300,11 +324,21 @@ fn settle(team: &mut Team, at: usize, pane: &mut Pane, tree: &Tree) -> bool {
 }
 
 /// The `tern acp` chat in `pane`, `<agent>:<session>`.
-fn acp(pane: &Pane) -> Option<String> {
+pub(super) fn acp(pane: &Pane) -> Option<String> {
 	match pane.reported_chat()? {
 		SessionHandle::Acp(chat) => Some(chat),
 		SessionHandle::Omp(_) => None,
 	}
+}
+
+/// `command` as a member of a team runs it: an ACP chat that compacts at the
+/// size set for teams and has its agent read up after (`tern acp --member`).
+fn as_member(mut command: String) -> String {
+	const FLAG: &str = " --member";
+	if command.starts_with("tern acp ") && !command.contains(FLAG) {
+		command.push_str(FLAG);
+	}
+	command
 }
 
 /// `members`, `(name, role, command)`, before their blocks open.
@@ -366,7 +400,7 @@ impl Session {
 		let dir = self.start_dir();
 		team.dir.clone_from(&dir);
 		for (member, (_, _, command)) in team.members.iter_mut().zip(members) {
-			member.command = command;
+			member.command = as_member(command);
 		}
 		self.number(&mut team);
 		#[cfg(native)]
@@ -378,6 +412,36 @@ impl Session {
 		self.kept.save(&mut team);
 		self.teams.push(team);
 		Ok(())
+	}
+
+	/// Starts a team that works by itself, within `alone`, on `goal` in `dir`:
+	/// the same blocks as [`Self::start_team`] opens, out of sight, with the
+	/// keyboard where it is. Its number.
+	///
+	/// # Errors
+	/// As [`Self::start_team`].
+	#[cfg(desktop)]
+	pub(super) fn start_alone(
+		&mut self,
+		goal: String,
+		dir: PathBuf,
+		members: Vec<(String, Role, String)>,
+		alone: crate::team::alone::Alone,
+	) -> Result<u64, &'static str> {
+		let mut team = Team::new(goal, unseated(&members).collect())?.by_itself(alone);
+		team.dir = dir;
+		for (member, (_, _, command)) in team.members.iter_mut().zip(members) {
+			member.command = as_member(command);
+		}
+		self.number(&mut team);
+		self.kept.open(&self.window_key, &mut team)?;
+		let lead = team.members[0].command.clone();
+		self.seat(&mut team, 0, lead);
+		self.arrange_team(&mut team);
+		self.kept.save(&mut team);
+		let id = team.id;
+		self.teams.push(team);
+		Ok(id)
 	}
 
 	/// Starts a team on `goal` led by the agent already running in block
@@ -410,9 +474,12 @@ impl Session {
 		let members = std::iter::once(leader).chain(unseated(&others));
 		let mut team = Team::new(goal, members.collect())?;
 		team.dir = dir;
-		let commands =
-			std::iter::once(command).chain(others.into_iter().map(|(.., command)| command));
-		for (member, command) in team.members.iter_mut().zip(commands) {
+		let commands = others.into_iter().map(|(.., command)| as_member(command));
+		for (member, command) in team
+			.members
+			.iter_mut()
+			.zip(std::iter::once(command).chain(commands))
+		{
 			member.command = command;
 		}
 		self.number(&mut team);
@@ -462,12 +529,33 @@ impl Session {
 
 	/// Google Colab machines called `names` run ([`Team::machines`]).
 	#[cfg(native)]
-	pub(crate) fn team_machines(&mut self, names: &[String]) {
+	pub(crate) fn team_machines(&mut self, names: &[&str]) {
 		for team in &mut self.teams {
 			if team.machines(names) {
 				self.kept.save(team);
 			}
 		}
+	}
+
+	/// Whether a round of a job may spend Google Colab units
+	/// ([`Team::counts_units`]).
+	#[cfg(desktop)]
+	pub(crate) fn counts_units(&self) -> bool {
+		self.teams.iter().any(Team::counts_units)
+	}
+
+	/// The Google Colab machines called `names` run, in an account with `all`
+	/// machines that uses `rate` units an hour ([`Team::spends`]): the names of
+	/// those to be shut down.
+	#[cfg(desktop)]
+	pub(crate) fn spend_units(&mut self, names: &[&str], all: usize, rate: f32) -> Vec<String> {
+		let now = stencil_time::clock::now().as_second();
+		let mut ends = Vec::new();
+		for team in self.teams.iter_mut().filter(|team| team.counts_units()) {
+			ends.append(&mut team.spends(names, all, rate, now));
+			self.kept.save(team);
+		}
+		ends
 	}
 
 	/// The messages agents sent each other since the last call, as the blocks
@@ -534,7 +622,9 @@ impl Session {
 			if turned {
 				self.kept.save(team);
 			}
-			team.live() || open || !turned
+			// Its chats still have to be left to the user.
+			let answers = team.alone.as_ref().is_some_and(|alone| !alone.left);
+			team.live() || open || answers || !turned
 		});
 		changed |= teams.len() != before;
 		for team in teams.iter_mut().filter(|team| team.live()) {
@@ -546,6 +636,10 @@ impl Session {
 			.kept
 			.books
 			.retain(|book| self.teams.iter().any(|team| team.id == book.team));
+		#[cfg(desktop)]
+		if self.kept.looked {
+			changed |= self.poll_rounds();
+		}
 		changed
 	}
 
@@ -562,6 +656,8 @@ impl Session {
 		// Members out of reach, and those of them expected back soon.
 		let (mut lost, mut coming) = (false, false);
 		let (mut due, mut asleep, mut fallen) = (Vec::new(), Vec::new(), Vec::new());
+		#[cfg(desktop)]
+		let mut shift = Shift { agents: self.stand_ins(), ..Shift::default() };
 		for at in 0..team.members.len() {
 			self.find_member(&mut team.members[at]);
 			let Member { pane: id, gone, settled, .. } = team.members[at];
@@ -582,6 +678,9 @@ impl Session {
 						|| p.exited.is_some_and(|status| !command_was_quit(status))
 				},
 			};
+			// How a chat nobody watches ends whose agent would act without asking
+			// (`--alone`), or cannot begin: it would again.
+			let refused = team.alone.is_some() && pane.as_ref().is_some_and(|p| p.exited == Some(1));
 			let here = |p: &&mut Pane| {
 				// Once the daemon crashed it may be a shell.
 				let agent = settled || p.term.is_none() || p.is_agent();
@@ -603,12 +702,26 @@ impl Session {
 						seen.map(|seen| seen.is_gone(&team.members[at]))
 					},
 				};
-				if sure != Some(false) && team.can_return(at) {
+				if sure != Some(false) && !refused && team.can_return(at) {
 					lost = true;
 					coming |= sure.is_none();
 					if sure.is_some() {
 						fallen.push(at);
 					}
+					continue;
+				}
+				#[cfg(desktop)]
+				if refused {
+					self.rounds.refused(team, at);
+				}
+				#[cfg(desktop)]
+				if sure == Some(true)
+					&& let Relief::Agent(agent, command) =
+						self.rounds.relief(&shift.agents, team, at, None, &wake)
+				{
+					team.hand_over(at, command.clone(), &agent);
+					shift.starts.push((at, command));
+					(changed, lost, coming) = (true, true, true);
 					continue;
 				}
 				team.members[at].settled = true;
@@ -619,6 +732,36 @@ impl Session {
 			if gone {
 				team.back(at);
 				changed = true;
+			}
+			#[cfg(desktop)]
+			match self
+				.rounds
+				.relief(&shift.agents, team, at, Some(pane), &wake)
+			{
+				Relief::None => {},
+				Relief::Agent(agent, command) => {
+					team.hand_over(at, command.clone(), &agent);
+					shift.starts.push((at, command));
+					(changed, lost, coming) = (true, true, true);
+					continue;
+				},
+				Relief::Rest(until) => {
+					shift.held.push(at);
+					shift.until = Some(shift.until.map_or(until, |first| first.min(until)));
+					if settled
+						&& state(pane) == "working"
+						&& let Some(command) = team.rests(at)
+					{
+						shift.starts.push((at, command));
+						(changed, lost, coming) = (true, true, true);
+						continue;
+					}
+				},
+				Relief::Gone => {
+					shift.gone.push(id);
+					lost = true;
+					continue;
+				},
 			}
 			let session = acp(pane);
 			let member = &mut team.members[at];
@@ -642,6 +785,8 @@ impl Session {
 			}
 			let idle = state(pane) == "idle";
 			team.observe(at, !idle);
+			#[cfg(desktop)]
+			let idle = idle && !shift.held.contains(&at);
 			if idle
 				&& agent.prompt.is_none()
 				&& let Some(prompt) = team.next_prompt(at)
@@ -656,6 +801,17 @@ impl Session {
 		let coming = coming && team.phase != Phase::Paused;
 		if self.kept.overdue(team, coming, &wake) {
 			team.away();
+		}
+		if !coming {
+			changed |= team.see_to_itself();
+		}
+		#[cfg(desktop)]
+		if team.alone.is_some() {
+			changed |= self.rounds.read_changes(team, &wake);
+			if let Some(until) = shift.until {
+				self.rest_until(team, until, &shift.held);
+				changed |= !team.live();
+			}
 		}
 		let fallen: Vec<_> = fallen
 			.into_iter()
@@ -674,6 +830,15 @@ impl Session {
 		}
 		for (at, command) in fallen {
 			self.start_again(team, at, command);
+		}
+		#[cfg(desktop)]
+		{
+			for (at, command) in shift.starts {
+				self.start_again(team, at, command);
+			}
+			for pane in shift.gone {
+				self.close_pane(pane);
+			}
 		}
 		for (_, id, prompt) in due {
 			let pane = self.pane_mut(id).expect("a member's block");
@@ -705,6 +870,7 @@ impl Session {
 	/// Runs `command` for member `at` of `team`, whose program is gone: in its
 	/// block, or in a new one where that was ([`Self::seat`]).
 	fn start_again(&mut self, team: &mut Team, at: usize, command: String) {
+		let command = as_member(command);
 		let id = team.members[at].pane;
 		if let Some(pane) = self.pane_mut(id) {
 			pane.agent.command = Some(command);

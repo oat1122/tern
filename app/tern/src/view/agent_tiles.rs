@@ -34,7 +34,7 @@ pub(super) struct Offer {
 
 /// The id of the agent `command` starts ([`Offer::command`], with or without
 /// flags after it), or whose chat it takes up again (`--resume codex:…`).
-pub(super) fn id_of(command: &str) -> &str {
+pub(crate) fn id_of(command: &str) -> &str {
 	let mut words = command.split_whitespace();
 	let program = words.next().unwrap_or(command);
 	let id = match words.find(|word| *word != "acp") {

@@ -15,7 +15,8 @@
 	max-width: calc(100vw - 24px);
 	max-height: min(640px, calc(100vh - 80px));
 	padding: 16px;
-	overflow: hidden;
+	overflow: auto;
+	scrollbar-width: thin;
 	border-radius: var(--r-card);
 	background: var(--pop-fill);
 	backdrop-filter: var(--pop-filter);
@@ -82,12 +83,92 @@
 		justify-content: space-between;
 		gap: 12px;
 	}
+	.tn-team-f.off {
+		display: none;
+	}
 	.tn-team-q {
+		flex: none;
 		color: var(--t2);
+	}
+	.tn-team-when {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		.fld {
+			width: 72px;
+		}
+	}
+	.tn-team-f > .fld {
+		width: 260px;
+	}
+	.tn-team-f > .seg.mode-seg {
+		margin-right: 0;
 	}
 	.btn.dis {
 		opacity: 0.45;
 		pointer-events: none;
+	}
+	/* over a part of the list or of a job's summary */
+	.tn-team-sec {
+		margin: 0;
+		color: var(--t2);
+		font: 600 12px/16px var(--sans);
+	}
+	.tn-team-teams .tn-team-sec {
+		padding: 8px 12px 4px;
+	}
+	/* what became of a job */
+	.tn-team-sum {
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		.tn-team-h {
+			align-items: center;
+			gap: 8px;
+		}
+	}
+	.tn-team-body {
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		overflow: auto;
+		scrollbar-width: thin;
+		.tn-team-sec {
+			margin-top: 8px;
+		}
+	}
+	.tn-team-came,
+	.tn-team-words {
+		margin: 0;
+	}
+	.tn-team-words {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.tn-team-item {
+		display: grid;
+		grid-template-columns: 16px minmax(0, 1fr);
+		gap: 2px 8px;
+		overflow-wrap: anywhere;
+	}
+	.tn-team-mark {
+		color: var(--t2);
+		font-variant-numeric: tabular-nums;
+		text-align: center;
+		svg.ico {
+			width: 14px;
+			height: 14px;
+			vertical-align: middle;
+		}
+		&.good {
+			color: var(--ok);
+		}
+	}
+	.tn-team-because {
+		grid-column: 2;
+		color: var(--t2);
 	}
 	/* the list of teams */
 	.tn-team-teams {

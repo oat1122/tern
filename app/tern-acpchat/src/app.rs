@@ -52,6 +52,7 @@ use crate::{
 };
 
 mod agent;
+pub mod alone;
 mod answers;
 mod commands;
 mod events;
@@ -292,6 +293,11 @@ struct Agent {
 	ended:    bool,
 	/// The [`Self::ended`] the window heard last ([`osc::AGENT_VAR`]).
 	told:     Option<bool>,
+	/// The plan's use the window heard last ([`osc::PLAN_VAR`]).
+	plan:     String,
+	/// Its plan was used up when it last tried; until when, in Unix seconds,
+	/// it need not try again.
+	spent:    Option<u64>,
 	/// The running agent's traffic the open log viewer was last fed up to.
 	log_view: Option<LogView>,
 }
@@ -370,25 +376,30 @@ struct SessionState {
 #[derive(Default)]
 struct Prompts {
 	/// The running turn.
-	turn:     Option<Turn>,
+	turn:      Option<Turn>,
 	/// Prompts waiting for the turn to end, the session to exist or the
 	/// steer to be answered, each with its own images; the follow-ups last
 	/// ([`prompts::enqueue`]).
-	queue:    Vec<Queued>,
+	queue:     Vec<Queued>,
 	/// The `_session/steering` sent into the running turn, not answered yet.
 	/// One at a time: while it is out everything else queues behind it.
-	steering: Option<Steer>,
+	steering:  Option<Steer>,
 	/// The composer's Team is ticked: each prompt tells the agent it may
 	/// start and lead a team ([`crate::prompt::team_mode`]).
-	team:     bool,
+	team:      bool,
 	/// The composer's Colab is ticked, as it is when a chat opens: each prompt
 	/// tells the agent it may run heavy work on Google Colab
 	/// ([`crate::prompt::colab_mode`]). `None` without a `colab` program to do
 	/// it with.
-	colab:    Option<bool>,
+	colab:     Option<bool>,
 	/// The calls whose message to another session was announced
 	/// ([`osc::SENT_VAR`]).
-	letters:  HashSet<String>,
+	letters:   HashSet<String>,
+	/// The last compaction the agent of a team's member is told to read up
+	/// after ([`crate::prompt::READ_UP`]).
+	compacted: Option<String>,
+	/// It hears so with the next prompt.
+	read_up:   bool,
 }
 
 /// The program status (OSC 7501): what was last reported and what it

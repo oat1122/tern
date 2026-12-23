@@ -61,6 +61,7 @@ pub mod agents;
 #[cfg(desktop)]
 pub mod ask;
 pub mod attention;
+pub mod auto;
 #[cfg(desktop)]
 pub mod background_profile;
 pub mod browse;

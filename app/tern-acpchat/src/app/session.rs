@@ -12,11 +12,11 @@ use stencil_acp::{
 };
 
 use super::{
-	App, CLAUDE, Ui,
+	App, CLAUDE, Ui, alone,
 	requests::{Pending, Request},
 };
 use crate::{
-	Start,
+	Exit, Start,
 	choices::Choices,
 	config::{choices, select_of},
 	model::{Entry, Tone},
@@ -611,6 +611,7 @@ impl App {
 				&self.launch.agent.id,
 				&id.0,
 				&self.launch.cwd,
+				self.launch.alone.as_ref().map(|alone| &alone.files[..]),
 				token,
 			) {
 			ui.raw(&seq);
@@ -669,6 +670,7 @@ impl App {
 				&self.launch.agent.id,
 				&id.0,
 				&self.launch.cwd,
+				self.launch.alone.as_ref().map(|alone| &alone.files[..]),
 				token,
 			) {
 				ui.raw(&seq);
@@ -708,7 +710,9 @@ impl App {
 			if let Some(effort) = self.launch.effort.clone() {
 				self.apply_effort(&effort);
 			}
-			if let Some(mode) = self.launch.mode.clone() {
+			if let Some(mode) = self.launch.mode.clone()
+				&& self.launch.alone.is_none()
+			{
 				self.apply_mode(&mode);
 			}
 			if let Some(text) = self.launch.prompt.take() {
@@ -719,7 +723,70 @@ impl App {
 				});
 			}
 		}
+		// Every session starts in a mode of the agent's own choice.
+		if self.launch.alone.is_some()
+			&& let Some(mode) = self.asking_mode().map(str::to_owned)
+			&& !self.runs_in(&mode)
+		{
+			self.pick_mode(&mode);
+		}
 		self.drain_queue(ui);
+	}
+
+	/// The mode in which the agent asks before it acts ([`alone::asking`]).
+	fn asking_mode(&self) -> Option<&str> {
+		alone::asking(&self.launch.agent.id, self.launch.mode.as_deref())
+	}
+
+	/// Whether the session shows as in mode `mode`, by id or name.
+	fn runs_in(&self, mode: &str) -> bool {
+		let config = &self.transcript.session.config;
+		let category = acp::SessionConfigOptionCategory::Mode;
+		if select_of(config, &category).is_some() {
+			return config_pick(config, &category, mode).is_some_and(|(.., current)| current);
+		}
+		let current = self.transcript.session.mode.as_deref();
+		current.is_some_and(|current| {
+			let modes = self.session.modes.iter().flat_map(|m| &m.available_modes);
+			let named = |x: &&acp::SessionMode| x.name.eq_ignore_ascii_case(mode);
+			current == mode || modes.filter(named).any(|x| &*x.id.0 == current)
+		})
+	}
+
+	/// Why the agent of a user who is not there must not work on: it is not in
+	/// the mode in which it asks, so nothing keeps it to what was approved.
+	/// `None` while that is still being settled, and when the user is there.
+	pub(super) fn unasked(&self) -> Option<String> {
+		self.launch.alone.as_ref()?;
+		self.session.id.as_ref()?;
+		if self.opening_session() || self.settling() {
+			return None;
+		}
+		let name = self.name();
+		match self.asking_mode() {
+			Some(mode) if self.runs_in(mode) => None,
+			Some(mode) => {
+				Some(format!("{name} is not in its mode `{mode}`, in which it asks before it acts"))
+			},
+			None => Some(format!("Tern does not know in which mode {name} asks before it acts")),
+		}
+	}
+
+	/// Ends the chat of a user who is not there once its agent would act
+	/// without asking ([`Self::unasked`]), and tells its team.
+	pub(super) fn leave_unasked(&mut self, ui: &mut Ui) {
+		if self.leave.exit.is_some() {
+			return;
+		}
+		let Some(why) = self.unasked() else {
+			return;
+		};
+		tracing::warn!(why, "the chat of a user who is not there ends");
+		self.leave.exit = Some(Exit::Quit(1));
+		self.cancel_turn(ui);
+		if let Some(exe) = self.launch.exe.as_deref() {
+			alone::tell_team(exe, &format!("I stopped, because nobody is there to watch me: {why}."));
+		}
 	}
 
 	/// `--model`: the model option's value matching `model` by id, else by
@@ -811,8 +878,20 @@ impl App {
 		});
 	}
 
-	/// `--mode`: a session mode by id or name, else the mode option's value.
+	/// `--mode`: [`Self::pick_mode`], with a notice when the agent has no such
+	/// mode.
 	pub(super) fn apply_mode(&mut self, mode: &str) {
+		if !self.pick_mode(mode) {
+			self.transcript.notice(
+				Tone::Warning,
+				stencil_i18n::tr!("app_session.has_no_mode_named", agent = self.name(), mode = mode),
+			);
+		}
+	}
+
+	/// Sets a session mode by id or name, else the mode option's value;
+	/// whether the agent has it.
+	fn pick_mode(&mut self, mode: &str) -> bool {
 		let by_mode = self.session.modes.as_ref().and_then(|m| {
 			m.available_modes
 				.iter()
@@ -825,20 +904,16 @@ impl App {
 				.map(|x| x.id.clone())
 		});
 		if let Some(id) = by_mode {
-			return self.set_mode(id);
+			self.set_mode(id);
+			return true;
 		}
 		let config = &self.transcript.session.config;
-		match config_pick(config, &acp::SessionConfigOptionCategory::Mode, mode) {
-			Some((id, value, _)) => {
-				self.set_config(id, acp::SessionConfigOptionValue::value_id(value));
-			},
-			None => {
-				self.transcript.notice(
-					Tone::Warning,
-					stencil_i18n::tr!("app_session.has_no_mode_named", agent = self.name(), mode = mode),
-				);
-			},
-		}
+		let picked = config_pick(config, &acp::SessionConfigOptionCategory::Mode, mode);
+		let Some((id, value, _)) = picked else {
+			return false;
+		};
+		self.set_config(id, acp::SessionConfigOptionValue::value_id(value));
+		true
 	}
 
 	/// `session/set_mode`.

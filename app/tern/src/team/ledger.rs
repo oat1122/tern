@@ -60,7 +60,7 @@ pub struct Ledger {
 	state:  Vec<u8>,
 	/// How many lines of [`Team::log`] are in `log.jsonl`.
 	logged: usize,
-	_lock:  File,
+	_lock:  Lock,
 }
 
 impl Ledger {
@@ -91,15 +91,19 @@ impl Ledger {
 	}
 
 	/// The teams of the window `window` under `root` to take up, oldest first:
-	/// all that are at work, and those that ended whose number is `shown`. Those
-	/// another window holds or a later Tern wrote stay as they are.
+	/// all that are at work, those that ended whose number is `shown`, and those
+	/// whose chats still answer for the user. Those another window holds or a
+	/// later Tern wrote stay as they are.
 	pub fn load(root: &Path, window: &str, shown: impl Fn(u64) -> bool) -> Vec<(Self, Team)> {
 		let mut dirs: Vec<(u64, PathBuf)> = folders(root).flat_map(|dir| teams_in(&dir)).collect();
 		dirs.sort_unstable_by_key(|(id, _)| *id);
 		dirs
 			.into_iter()
 			.filter_map(|(_, dir)| Self::take_up(dir, window))
-			.filter(|(_, team)| team.live() || shown(team.id))
+			.filter(|(_, team)| {
+				let answers = team.alone.as_ref().is_some_and(|alone| !alone.left);
+				team.live() || answers || shown(team.id)
+			})
 			.collect()
 	}
 
@@ -162,6 +166,31 @@ impl Ledger {
 	}
 }
 
+/// Team `id` of the project in `dir`, as the ledgers under `root` have it, and
+/// whether a window holds it.
+pub fn find(root: &Path, dir: &Path, id: u64) -> Option<(Team, bool)> {
+	let dir = root.join(project_key(dir)).join(id.to_string());
+	let mut team = parse(&fs::read(dir.join(STATE)).ok()?)?;
+	team.log = said(&dir)
+		.into_iter()
+		.filter(|line| team.fits(line))
+		.collect();
+	Some((team, matches!(hold(&dir), Ok(None))))
+}
+
+/// Makes `change` to team `id` of the project in `dir` and writes it down, as
+/// no window holds it; the team then. `None`: it is not there, or one does.
+pub fn settle(root: &Path, dir: &Path, id: u64, change: impl FnOnce(&mut Team)) -> Option<Team> {
+	let dir = root.join(project_key(dir)).join(id.to_string());
+	let head = serde_json::from_slice::<Head>(&fs::read(dir.join(STATE)).ok()?).ok()?;
+	let (mut ledger, mut team) = Ledger::take_up(dir, &head.window)?;
+	change(&mut team);
+	if let Err(error) = ledger.save(&team) {
+		tracing::error!(%error, "cannot write down how a team ended");
+	}
+	Some(team)
+}
+
 /// The team in a `state.json`, but its log.
 fn parse(state: &[u8]) -> Option<Team> {
 	let state = serde_json::from_slice::<State<String, Team>>(state)
@@ -191,15 +220,26 @@ fn teams_in(project: &Path) -> Vec<(u64, PathBuf)> {
 		.collect()
 }
 
+/// A locked file. Closing it alone would not do: a program that is just being
+/// started has it open too for a moment.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+	fn drop(&mut self) {
+		let _ = self.0.unlock();
+	}
+}
+
 /// Takes the lock of the team in `dir`; `None` while another window has it.
-fn hold(dir: &Path) -> io::Result<Option<File>> {
+fn hold(dir: &Path) -> io::Result<Option<Lock>> {
 	let lock = stencil_os::fs::private_files()
 		.write(true)
 		.create(true)
 		.truncate(false)
 		.open(dir.join("lock"))?;
 	match lock.try_lock() {
-		Ok(()) => Ok(Some(lock)),
+		Ok(()) => Ok(Some(Lock(lock))),
 		Err(TryLockError::WouldBlock) => Ok(None),
 		Err(TryLockError::Error(error)) => Err(error),
 	}

@@ -853,6 +853,8 @@ impl Chat {
 			host_tools: false,
 			state_dir: dir.join("state"),
 			forward: crate::Forward::default(),
+			alone: None,
+			member: false,
 		};
 		let (input, typed) = flume::unbounded();
 		input.send(HELLO.to_vec()).expect("the terminal");
@@ -1081,6 +1083,44 @@ fn antigravity_turns_take_a_second_prompt_and_end_with_its_answer() {
 	assert_eq!(chat.sent(3), ["session/prompt", "session/prompt", "session/prompt"]);
 	chat.answer(Some("later"), end_turn());
 	assert!(chat.app.prompts.turn.is_none());
+}
+
+#[test]
+fn a_team_member_reads_up_once_after_each_compaction() {
+	let read_up = |text: &String| text.contains("`tern team`") && text.contains("`git diff`");
+	let compacts = |chat: &mut Chat, id: &str| {
+		let update = json!({
+			"sessionUpdate": "compaction_update", "compactionId": id, "status": "completed",
+		});
+		let update = serde_json::from_value(update).expect("a compaction");
+		let note = acp::SessionNotification::new(acp::SessionId::new("s1"), update);
+		chat.app.event(&mut chat.ui, Event::Update(note));
+	};
+	let mut chat = Chat::agy();
+	chat.submit("paint it", Delivery::Interrupt);
+	compacts(&mut chat, "c0");
+	chat.app.launch.member = true;
+	compacts(&mut chat, "c1");
+	compacts(&mut chat, "c1");
+	chat.submit("and the door", Delivery::Interrupt);
+	let told: Vec<bool> = chat.prompted(3).iter().map(read_up).collect();
+	assert_eq!(told, [false, true, false], "into the running turn, a member alone");
+
+	// One that takes nothing into its turn hears it with the next prompt.
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.app.launch.member = true;
+	chat.submit("paint it", Delivery::Interrupt);
+	compacts(&mut chat, "c1");
+	chat.answer(Some("paint it"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("and the door", Delivery::Interrupt);
+	chat.answer(Some("and the door"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("and the roof", Delivery::Interrupt);
+	let told: Vec<bool> = chat
+		.wire(3)
+		.iter()
+		.map(|m| read_up(&m["params"]["prompt"].to_string()))
+		.collect();
+	assert_eq!(told, [false, true, false]);
 }
 
 #[test]
@@ -1786,6 +1826,183 @@ fn a_refused_mode_or_option_shows_what_the_agent_runs_with() {
 	chat.exit();
 	chat.app.set_mode(acp::SessionModeId::new("acceptEdits"));
 	assert_eq!(shown(&chat).as_deref(), Some("plan"));
+}
+
+/// A chat of a user who is not there, whose agent (told to ask in mode
+/// `asks`) opened a session in mode `starts` of `modes`.
+fn by_itself(asks: Option<&str>, starts: &str, modes: &[&str]) -> Chat {
+	let mut chat = Chat::opening();
+	chat.app.launch.alone = Some(alone::Alone::default());
+	chat.app.launch.host_tools = true;
+	chat.app.launch.mode = asks.map(str::to_owned);
+	chat.app.launch.prompt = Some("go".to_owned());
+	chat.app.agent.init = Some(serde_json::from_value(json!({"protocolVersion": 1})).expect("init"));
+	let modes: Vec<Value> = modes
+		.iter()
+		.map(|id| json!({"id": id, "name": id}))
+		.collect();
+	let modes = json!({"currentModeId": starts, "availableModes": modes});
+	let modes = serde_json::from_value(modes).expect("modes");
+	let id = acp::SessionId::new("s1");
+	chat.app.adopt(&mut chat.ui, id, Some(modes), None, None);
+	chat.app.sync_status(&mut chat.ui);
+	chat
+}
+
+/// Whether the chat ends so that its team notices.
+fn gave_up(chat: &Chat) -> bool {
+	matches!(chat.app.leave.exit, Some(crate::Exit::Quit(1)))
+}
+
+#[test]
+fn a_chat_nobody_watches_works_only_in_the_mode_that_asks() {
+	let set = |p: &Pending| matches!(p, Pending::SetMode(_));
+	let refused = || Err(RpcError::new(-32603, "refused"));
+
+	// The agent agrees: only then the work goes out.
+	let mut chat = by_itself(Some("ask"), "yolo", &["yolo", "ask"]);
+	assert!(chat.app.prompts.turn.is_none() && chat.app.leave.exit.is_none(), "not settled yet");
+	chat.reply(set, Ok(json!({})));
+	chat.app.sync_status(&mut chat.ui);
+	assert!(chat.app.prompts.turn.is_some() && chat.app.leave.exit.is_none());
+
+	// It changes its mode while it works.
+	chat.app.event(
+		&mut chat.ui,
+		Event::Update(acp::SessionNotification::new(
+			acp::SessionId::new("s1"),
+			serde_json::from_value(
+				json!({"sessionUpdate": "current_mode_update", "currentModeId": "yolo"}),
+			)
+			.expect("an update"),
+		)),
+	);
+	chat.app.sync_status(&mut chat.ui);
+	assert!(gave_up(&chat));
+	let cancelled = |sent: &[Value]| sent.iter().any(|m| m["method"] == "session/cancel");
+	chat.wire_until(cancelled);
+
+	// It refuses, has no such mode, or nobody knows which one asks.
+	let mut chat = by_itself(Some("ask"), "yolo", &["yolo", "ask"]);
+	chat.reply(set, refused());
+	chat.app.sync_status(&mut chat.ui);
+	assert!(gave_up(&chat) && chat.app.prompts.turn.is_none());
+	for asks in [Some("ask"), None] {
+		let chat = by_itself(asks, "yolo", &["yolo"]);
+		assert!(gave_up(&chat) && chat.app.prompts.turn.is_none(), "{asks:?}");
+	}
+
+	// The next session starts in a mode of the agent's choice again.
+	let mut chat = by_itself(Some("ask"), "ask", &["yolo", "ask"]);
+	assert!(chat.app.prompts.turn.is_some(), "it is in that mode already");
+	let modes = json!({"currentModeId": "yolo", "availableModes": [
+		{"id": "yolo", "name": "yolo"}, {"id": "ask", "name": "ask"},
+	]});
+	let modes = serde_json::from_value(modes).expect("modes");
+	chat
+		.app
+		.adopt(&mut chat.ui, acp::SessionId::new("s2"), Some(modes), None, None);
+	chat.app.sync_status(&mut chat.ui);
+	assert!(chat.app.leave.exit.is_none());
+	chat.reply(set, Ok(json!({})));
+	chat.app.sync_status(&mut chat.ui);
+	assert!(chat.app.leave.exit.is_none());
+}
+
+#[test]
+fn claude_is_held_to_its_asking_mode_by_its_mode_option() {
+	let option = |current: &str| -> Vec<acp::SessionConfigOption> {
+		serde_json::from_value(json!([
+			{"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+				"currentValue": current, "options": [
+					{"value": "auto", "name": "Auto"}, {"value": "default", "name": "Manual"}]},
+		]))
+		.expect("config")
+	};
+	let mut chat = Chat::opening();
+	chat.app.launch.alone = Some(alone::Alone::default());
+	chat.app.launch.agent.id = "claude".to_owned();
+	chat.app.launch.prompt = Some("go".to_owned());
+	chat.app.agent.init = Some(serde_json::from_value(json!({"protocolVersion": 1})).expect("init"));
+	let id = acp::SessionId::new("s1");
+	chat
+		.app
+		.adopt(&mut chat.ui, id, None, Some(option("auto")), None);
+	assert!(chat.app.prompts.turn.is_none(), "it would work without asking");
+	let set = |p: &Pending| matches!(p, Pending::SetConfig { .. });
+	chat.reply(set, Ok(json!({"configOptions": option("default")})));
+	chat.app.sync_status(&mut chat.ui);
+	assert!(chat.app.prompts.turn.is_some() && chat.app.leave.exit.is_none());
+	chat.app.transcript.session.set_config(option("auto"));
+	chat.app.sync_status(&mut chat.ui);
+	assert!(gave_up(&chat));
+}
+
+#[test]
+fn an_agent_nobody_watches_reads_the_rules_with_its_prompt() {
+	let mut chat = by_itself(Some("ask"), "ask", &["ask"]);
+	chat.app.prompts.colab = Some(true);
+	chat.answer(Some("go"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("more", Delivery::Interrupt);
+	let prompts = |sent: &[Value]| -> Vec<String> {
+		let prompts = sent.iter().filter(|m| m["method"] == "session/prompt");
+		prompts.map(|m| m["params"]["prompt"].to_string()).collect()
+	};
+	let sent = prompts(&chat.wire_until(|sent| prompts(sent).len() == 2));
+	for prompt in &sent {
+		assert!(prompt.contains("<tern-alone-mode>"), "{prompt}");
+		assert!(!prompt.contains("<tern-colab-mode>"), "its team decides on that: {prompt}");
+	}
+}
+
+#[test]
+fn what_cursor_asks_a_user_who_is_not_there_is_answered_at_once() {
+	use stencil_acp::ext::cursor;
+	let mut chat = by_itself(Some("ask"), "ask", &["ask"]);
+	let asks = [
+		(
+			cursor::ASK_QUESTION,
+			"skipped",
+			json!({
+				"toolCallId": "q1",
+				"questions": [{"id": "a", "prompt": "Which?", "options": [{"id": "x", "label": "X"}]}],
+			}),
+		),
+		(cursor::CREATE_PLAN, "rejected", json!({"toolCallId": "p1", "plan": "Do it"})),
+	];
+	for (at, (method, _, params)) in asks.iter().enumerate() {
+		chat.app.event(&mut chat.ui, Event::Request {
+			id:     json!(format!("r{at}")),
+			method: (*method).to_owned(),
+			params: params.clone(),
+		});
+	}
+	assert!(chat.app.requests.blocker().is_none(), "nothing waits for the user");
+	let answers = |sent: &[Value]| -> Vec<Value> {
+		let answers = sent
+			.iter()
+			.filter(|m| m["id"].is_string() && m.get("result").is_some());
+		answers.cloned().collect()
+	};
+	let sent = answers(&chat.wire_until(|sent| answers(sent).len() == asks.len()));
+	for ((method, outcome, _), answer) in asks.iter().zip(&sent) {
+		assert_eq!(answer["result"]["outcome"]["outcome"], *outcome, "{method}: {answer}");
+	}
+}
+
+#[test]
+fn an_agent_nobody_watches_gets_none_of_terns_own_tools() {
+	for alone in [None, Some(alone::Alone::default())] {
+		let offered = alone.is_none();
+		let mut chat = Chat::opening();
+		chat.app.launch.host_tools = true;
+		chat.app.launch.alone = alone;
+		chat.app.restart();
+		let sent = chat.wire_until(|sent| sent.iter().any(|m| m["method"] == "initialize"));
+		let caps = &sent[0]["params"]["clientCapabilities"];
+		assert_eq!(caps["terminal"] == true, offered, "{caps}");
+		assert_eq!(caps["fs"]["writeTextFile"] == true, offered, "{caps}");
+	}
 }
 
 #[test]

@@ -40,6 +40,10 @@ pub const POINT_VAR: &str = "tern_acp_point";
 /// The user variable saying whether the chat's agent runs: `running`, or
 /// `ended` while the chat stands without one.
 pub const AGENT_VAR: &str = "tern_acp_agent";
+/// The user variable saying how much of its plan the chat's agent used: a word
+/// for each of the plan's windows, `<percent>@<when it starts over>` in Unix
+/// seconds, or `-` where that is not known.
+pub const PLAN_VAR: &str = "tern_acp_plan";
 
 /// Environment variable carrying the per-terminal OSC 7577 token.
 pub const RESUME_TOKEN_ENV: &str = "OSC7577_TOKEN";
@@ -220,12 +224,15 @@ pub fn session(agent: &str, session: &str) -> Vec<u8> {
 /// with Tern's console program `exe` ([`crate::Launch::exe`]; `tern` when it
 /// is `None`, relative or holds control characters), authenticated with
 /// `token`. Returns `None` if the sequence cannot fit within the protocol
-/// limit or contains control characters.
+/// limit or contains control characters. A chat that answers for the user
+/// (`alone`, the paths it may change) still does once it is back, and its agent
+/// still asks.
 pub fn resume(
 	exe: Option<&str>,
 	agent: &str,
 	session: &str,
 	cwd: &Path,
+	alone: Option<&[String]>,
 	token: &str,
 ) -> Option<Vec<u8>> {
 	let pid = std::process::id();
@@ -247,6 +254,17 @@ pub fn resume(
 		STANDARD.encode("--resume"),
 		STANDARD.encode(&target),
 	);
+	if let Some(files) = alone {
+		let flag = format!("--alone={}", files.join(","));
+		if flag.chars().any(char::is_control) {
+			return None;
+		}
+		let mode = crate::asking_mode(agent).map(|mode| format!("--mode={mode}"));
+		for flag in std::iter::once(flag).chain(mode) {
+			body.push(',');
+			body.push_str(&STANDARD.encode(flag));
+		}
+	}
 	if let Some(dir) = cwd.to_str()
 		&& cwd.is_absolute()
 		&& !dir.chars().any(char::is_control)
@@ -361,6 +379,25 @@ mod tests {
 		assert_eq!(status_line("one\r\ntwo"), Some("one two".to_owned()));
 		let app = status(State::Idle, None, "my:app;x", None, StatusMeta::default());
 		assert_eq!(app, b"\x1b]7501;state=idle:app=myappx\x1b\\");
+	}
+
+	#[test]
+	fn a_chat_that_answers_for_the_user_still_does_once_it_is_back() {
+		let argv = |alone: Option<&[String]>| {
+			let seq = resume(None, "claude", "a1", Path::new("/work"), alone, "token").expect("fits");
+			let text = String::from_utf8(seq).expect("utf-8");
+			let argv = text
+				.split(':')
+				.find_map(|field| field.strip_prefix("argv="));
+			let words = argv.expect("a command").split(',');
+			let words = words.map(|word| STANDARD.decode(word).expect("base64"));
+			let words = words.map(|word| String::from_utf8(word).expect("utf-8"));
+			words.collect::<Vec<_>>().join(" ")
+		};
+		assert_eq!(argv(None), "tern acp --resume claude:a1");
+		let files = [String::from("src"), String::from("docs/a b")];
+		let back = "tern acp --resume claude:a1 --alone=src,docs/a b --mode=default";
+		assert_eq!(argv(Some(&files)), back);
 	}
 
 	#[test]

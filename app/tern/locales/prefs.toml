@@ -60192,3 +60192,15 @@ ur = "پل ریکوئسٹس، اشوز اور Actions رنز GitHub بلاک م�
 vi = "Pull request, issue và lượt chạy Actions mở trong một khối GitHub. Nhấp chuột cùng với {modifier} sẽ mở trang web."
 zh-Hans = "拉取请求、议题和 Actions 运行会在 GitHub 块中打开。点击时按住 {modifier} 则打开网页。"
 zh-Hant = "合併請求、議題和 Actions 執行會在 GitHub 區塊中開啟。點選時按住 {modifier} 則會開啟網頁。"
+
+[prefs.agents.team_compact]
+en = "Compact team members' chats at"
+th = "ย่อแชตของสมาชิกทีมเมื่อถึง"
+
+[prefs.agents.team_compact_detail]
+en = "A member of an Agent team whose chat gets this long sums it up and goes on from there (Claude, Codex and Antigravity)."
+th = "เมื่อแชตของสมาชิกทีม agent ยาวถึงขนาดนี้ agent จะสรุปแชตแล้วทำต่อจากตรงนั้น (Claude, Codex และ Antigravity)"
+
+[prefs.units.k_tokens]
+en = "k tokens"
+th = "พันโทเค็น"

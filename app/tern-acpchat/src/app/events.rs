@@ -188,9 +188,24 @@ impl App {
 					acp::SessionUpdate::ToolCallUpdate(u) => Some(u.tool_call_id.clone()),
 					_ => None,
 				};
+				let compacted = match &note.update {
+					acp::SessionUpdate::CompactionUpdate(update)
+						if matches!(update.status, acp::CompactionStatus::Completed) =>
+					{
+						Some(update.compaction_id.0.to_string())
+					},
+					_ => None,
+				};
 				let effect = self.transcript.apply(note.update, now, &mut blob);
 				if let Some(call) = call {
 					self.announce_letter(ui, &call.0);
+				}
+				// A load replays the compactions of the session being opened.
+				if let Some(id) = compacted
+					&& self.launch.member
+					&& self.session.id.as_ref() == Some(&note.session_id)
+				{
+					self.compacted(ui, id);
 				}
 				if effect == transcript::Effect::Commands {
 					self.draft.completion.commands_changed();
@@ -220,6 +235,19 @@ impl App {
 			{
 				if let Some(client) = &self.agent.client {
 					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));
+				}
+			},
+			Event::Permission { id, request } if let Some(alone) = &self.launch.alone => {
+				let outcome = alone.answer(&self.transcript, &request);
+				tracing::info!(?outcome, "a permission was answered for a user who is not there");
+				if let Some(client) = &self.agent.client {
+					client.respond(id, Ok(params(&acp::RequestPermissionResponse::new(outcome))));
+				}
+			},
+			Event::Elicitation { id, .. } if self.launch.alone.is_some() => {
+				let declined = acp::CreateElicitationResponse::new(acp::ElicitationAction::Decline);
+				if let Some(client) = &self.agent.client {
+					client.respond(id, Ok(params(&declined)));
 				}
 			},
 			Event::Permission { id, request } => {

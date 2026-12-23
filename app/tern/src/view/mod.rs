@@ -48,7 +48,7 @@
 pub mod account;
 pub mod addstrip;
 #[cfg(desktop)]
-mod agent_tiles;
+pub(crate) mod agent_tiles;
 pub mod annotate;
 pub mod app;
 pub mod ask;

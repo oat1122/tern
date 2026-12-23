@@ -34,6 +34,12 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_LOG: usize = 5 << 20;
 const MAX_TAIL: usize = 2 << 10;
 
+/// How often [`run`] looks whether a check ended that closed its output.
+const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// What the output of a check that ran too long ends with ([`run`]).
+const LATE: &[u8] = b"\n[stopped: it ran for too long]\n";
+
 /// How often [`wait`] asks the window again.
 const WAIT_POLL: Duration = Duration::from_millis(250);
 
@@ -140,7 +146,8 @@ pub fn team_act(script: &Script, me: u64, act: &crate::team::Act) -> io::Result<
 /// long one only the beginning and the end.
 ///
 /// Answers its exit code, -1 if it was killed, the end of what it printed, and
-/// the file, if there is one now.
+/// the file, if there is one now. One that runs longer than `most` is killed
+/// with all it started, and its output ends with that.
 ///
 /// # Errors
 /// When it cannot be run.
@@ -148,14 +155,26 @@ pub fn run(
 	command: &[String],
 	log: &Path,
 	out: &mut impl Write,
+	most: Option<Duration>,
 ) -> io::Result<(i32, String, Option<PathBuf>)> {
 	let (mut output, both) = io::pipe()?;
-	let mut child = Command::new(&command[0])
+	let mut program = Command::new(&command[0]);
+	program
 		.args(&command[1..])
 		.stdin(Stdio::null())
 		.stdout(both.try_clone()?)
-		.stderr(both)
-		.spawn()?;
+		.stderr(both);
+	#[cfg(unix)]
+	if most.is_some() {
+		stencil_os::process::in_new_session(&mut program);
+	}
+	let limit = most.map(|most| Instant::now() + most);
+	let mut child = program.spawn()?;
+	// The output ends once nobody can write to it any more.
+	drop(program);
+	let watch = limit
+		.map(|limit| Watch::over(child.id(), limit))
+		.transpose()?;
 	let mut file = logged(log)
 		.inspect_err(|error| tracing::warn!(log = %log.display(), %error, "cannot keep a check"))
 		.ok();
@@ -186,8 +205,67 @@ pub fn run(
 			file.write_all(&end).is_ok()
 		});
 	}
+	let mut late = watch.is_some_and(Watch::end);
+	// It may have closed its output and run on.
+	while let Some(limit) = limit.filter(|_| !late)
+		&& child.try_wait()?.is_none()
+	{
+		late = Instant::now() >= limit;
+		if late {
+			end(child.id());
+		} else {
+			std::thread::sleep(EXIT_POLL);
+		}
+	}
 	let code = child.wait()?.code().unwrap_or(-1);
+	if late {
+		let _ = out.write_all(LATE).and_then(|()| out.flush());
+		file = file.filter(|mut file| file.write_all(LATE).is_ok());
+		tail.extend_from_slice(LATE);
+	}
 	Ok((code, String::from_utf8_lossy(&tail).into_owned(), file.map(|_| log.to_owned())))
+}
+
+/// Kills program `pid`, which nobody reaped yet, and on Unix all it started.
+fn end(pid: u32) {
+	use stencil_os::process::Signal;
+	#[cfg(unix)]
+	let ended = stencil_os::process::signal_group(pid, Signal::Kill);
+	#[cfg(windows)]
+	let ended = stencil_os::process::signal(pid, Signal::Kill);
+	if let Err(error) = ended {
+		tracing::warn!(pid, %error, "cannot stop a check that runs too long");
+	}
+}
+
+/// Ends a program at a time, while somebody else reads its output.
+struct Watch {
+	/// Dropped once that is over.
+	reads:  flume::Sender<()>,
+	/// Whether it had to end the program.
+	thread: std::thread::JoinHandle<bool>,
+}
+
+impl Watch {
+	/// Ends program `pid` at `limit`, unless [`Self::end`] comes first.
+	fn over(pid: u32, limit: Instant) -> io::Result<Self> {
+		let (reads, over) = flume::bounded::<()>(0);
+		let thread =
+			stencil_thread::Builder::new("check", stencil_thread::Qos::Utility).spawn(move || {
+				let late = matches!(over.recv_deadline(limit), Err(flume::RecvTimeoutError::Timeout));
+				if late {
+					end(pid);
+				}
+				late
+			})?;
+		Ok(Self { reads, thread })
+	}
+
+	/// Stops watching; whether it ended the program.
+	fn end(self) -> bool {
+		drop(self.reads);
+		self.thread.join().unwrap_or_default()
+	}
 }
 
 /// The empty file `log`, in a folder of its own.
@@ -343,21 +421,38 @@ mod tests {
 		let log = dir.path().join("out/1-0.log");
 		let sh = |code: &str| ["sh", "-c", code].map(String::from);
 		let mut out = Vec::new();
-		let ran = run(&sh("echo one; echo two >&2; exit 3"), &log, &mut out).expect("sh runs");
+		let ran = run(&sh("echo one; echo two >&2; exit 3"), &log, &mut out, None).expect("sh runs");
 		assert_eq!(ran, (3, String::from("one\ntwo\n"), Some(log.clone())));
 		assert_eq!(out, b"one\ntwo\n");
 		assert_eq!(std::fs::read(&log).expect("the file"), out);
 
 		let long = format!("head -c {} /dev/zero; echo; echo last; kill -9 $$", MAX_LOG + 10);
-		let (code, tail, _) = run(&sh(&long), &log, &mut io::sink()).expect("sh runs");
+		let (code, tail, _) = run(&sh(&long), &log, &mut io::sink(), None).expect("sh runs");
 		assert_eq!(code, -1);
 		assert!(tail.len() == MAX_TAIL && tail.ends_with("\nlast\n"));
 		let kept = std::fs::read(&log).expect("the file");
 		assert!(kept.len() < MAX_LOG + 2 * MAX_TAIL && kept.ends_with(b"last\n"));
 
 		// With nowhere to keep it, it still runs.
-		let (code, tail, log) = run(&sh("echo one"), Path::new(""), &mut out).expect("sh runs");
+		let (code, tail, log) = run(&sh("echo one"), Path::new(""), &mut out, None).expect("sh runs");
 		assert_eq!((code, tail.as_str(), log), (0, "one\n", None));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_check_that_never_ends_is_stopped_with_all_it_started() {
+		let sh = |code: &str| ["sh", "-c", code].map(String::from);
+		let soon = |code: &str| {
+			let most = Some(Duration::from_millis(300));
+			run(&sh(code), Path::new(""), &mut io::sink(), most).expect("sh runs")
+		};
+		// A server in the background keeps the output open.
+		let (code, tail, _) = soon("echo up; sleep 60 & sleep 60");
+		assert_eq!(code, -1);
+		assert!(tail.starts_with("up\n") && tail.contains("too long"), "{tail}");
+		let (code, tail, _) = soon("exec >&- 2>&-; sleep 60");
+		assert_eq!(code, -1, "{tail}");
+		assert_eq!(soon("echo one").0, 0);
 	}
 
 	#[test]

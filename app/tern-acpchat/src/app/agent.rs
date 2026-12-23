@@ -346,7 +346,9 @@ impl App {
 		};
 		self.sign_in.methods = Vec::new();
 		self.sign_in.auth = Vec::new();
-		if !self.launch.host_tools {
+		// What an agent does with Tern's own tools it does not ask for.
+		let host_tools = self.launch.host_tools && self.launch.alone.is_none();
+		if !host_tools {
 			client.set_host_tools(HostTools::Refused);
 		}
 		// An open log viewer goes on with the new run's traffic.
@@ -360,7 +362,7 @@ impl App {
 		self.agent.client = Some(client);
 		self.agent.spec = Some(spec);
 		let request = acp::InitializeRequest::new(ProtocolVersion::V1)
-			.client_capabilities(client_caps(self.launch.host_tools))
+			.client_capabilities(client_caps(host_tools))
 			.client_info(
 				acp::Implementation::new("tern", self.launch.tern_version.clone())
 					.title("Tern".to_owned()),

@@ -190,6 +190,52 @@ and the button opens it again. Several teams can work at once; the button then
 lists them. [Agent teams from a
 shell](../scripts/sessions.md#agent-teams-from-a-shell) has the commands.
 
+### Teams at set times
+
+Under **Start** in the same form choose **At a set time**, and a team does the
+goal while you are away, for example every day at 02:00. You approve beforehand
+what it may do: the files it may change, in a git repository, and how many
+Google Colab units it may spend each time. Within that it never waits for you:
+
+- Only Claude Code and Codex work this way. Tern runs them in the mode in which
+  they ask before they change or run anything, and answers within your limits.
+  An agent that leaves that mode is stopped, and the other one goes on if it can.
+- They run the project's own checks and scripts, git without anything that
+  throws work away or reaches other computers, and the usual programs that read
+  files. Nothing is installed, not even with `npm ci`, so have the project's
+  libraries in place. What a script does once it runs is not watched.
+- A task that needs other files, or that the agents cannot settle among
+  themselves, is left for you and the others go on. The same goes for one that
+  removes tests, adds libraries, or changes a database schema or important
+  settings.
+- Finished work is merged into your main branch (`main` or `master`) and never
+  pushed, but only if the folder was on that branch when the team began.
+  Otherwise, or if files changed that are no finished task's or that you were at
+  yourself, it stays on a branch of its own. So it does if the merge conflicts.
+  The summary says what is not in the main branch, as git has it.
+- An agent that used 70 % of its plan hands over to the other one, but nobody
+  reviews their own work. When neither can go on, the team rests until a plan
+  starts over.
+- Once the Colab units are used up, the agents get ten minutes to fetch their
+  results, then Tern shuts the team's machines down. Every machine that did not
+  run before the team began counts, but one without the team's name in front is
+  only listed in the summary, as you may have started it. Colab only tells what
+  all your machines use together, so with others running Tern counts too many
+  rather than too few.
+- A check may run for an hour and the whole round for twelve, rests included.
+  What is not done by then is left for you.
+
+Two jobs never work in one repository at the same time: the second waits for the
+first. A team you start yourself does not wait, so give it another folder.
+
+Tern has to be open at that time and the computer awake; it is kept awake while
+the team works, but not with its lid closed. A time that was missed is noted and
+the job waits for its next one.
+
+The Agent team button lists the jobs with their next time and what became of the
+last one. Click one for the summary: what was done, what was decided for you and
+what was left. **Start now**, **Pause** and **Delete** are there too.
+
 ## Google Colab
 
 The Colab button in the tab bar (or **Colab** in the palette) lists the

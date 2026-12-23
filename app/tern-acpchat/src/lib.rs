@@ -41,7 +41,7 @@ pub mod todo;
 mod transcript;
 mod view;
 
-pub use app::run;
+pub use app::{alone::Alone, run};
 pub use chats::{ChatState, ChatsHook, OpenChat};
 pub use choices::{Choice, Choices};
 pub use offer::{Offer, offer};
@@ -118,6 +118,22 @@ pub struct Launch {
 	pub state_dir:     PathBuf,
 	/// What the agent gets beyond what ACP sets, as typed with its CLI.
 	pub forward:       Forward,
+	/// What it may do while nobody is there to ask; `None`: the user is asked.
+	pub alone:         Option<Alone>,
+	/// Whether it is the chat of an Agent team's member: once its context was
+	/// compacted, its agent is told to read up on its task.
+	pub member:        bool,
+}
+
+/// The mode in which agent `id` asks before it changes or runs anything
+/// ([`Launch::mode`]); `None`: Tern knows of none. Only there can [`Alone`]
+/// answer for the user: in its other modes an agent decides that itself.
+pub fn asking_mode(id: &str) -> Option<&'static str> {
+	match id {
+		"claude" => Some("default"),
+		"codex" => Some("read-only"),
+		_ => None,
+	}
 }
 
 /// What a chat hands its agent as the agent's CLI was typed with it, for
