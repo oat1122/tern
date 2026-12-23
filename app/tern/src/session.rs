@@ -1485,7 +1485,7 @@ impl Session {
 	/// [`Pane::label`], with the pull request its checkout is on. The rename
 	/// field shows it as what a blank name gives.
 	pub fn auto_title(&self, tab: &Tab) -> String {
-		let leaf = tab.focused_leaf();
+		let leaf = self.named_by(tab);
 		let Some(label) = self.pane(leaf).map(Pane::label) else {
 			return String::new();
 		};
@@ -1495,6 +1495,18 @@ impl Session {
 		}
 	}
 
+	/// The block that names `tab`: its focused leaf, but the lead's chat when
+	/// that is the room of the team it leads there.
+	fn named_by(&self, tab: &Tab) -> u64 {
+		let leaf = tab.focused_leaf();
+		let team = self.pane(leaf).and_then(Pane::team);
+		team
+			.and_then(|id| self.team(id))
+			.map(|team| team.members[0].pane)
+			.filter(|lead| tab.root.leaves().contains(lead))
+			.unwrap_or(leaf)
+	}
+
 	/// [`Self::tab_title`] as a window title puts it: its name, else its
 	/// focused leaf's [`Pane::caption`] (the studio layout).
 	pub fn tab_caption(&self, tab: &Tab) -> String {
@@ -1502,7 +1514,7 @@ impl Session {
 			.clone()
 			.or_else(|| {
 				self
-					.pane(tab.focused_leaf())
+					.pane(self.named_by(tab))
 					.map(|p| p.caption(&self.place(p).label))
 			})
 			.unwrap_or_default()

@@ -154,6 +154,21 @@
 		align-items: center;
 		gap: 8px;
 	}
+	/* the ring a lead's tab wears (tabs.css) */
+	.tn-arc {
+		flex: none;
+		width: 14px;
+		height: 14px;
+		fill: none;
+		stroke-width: 2;
+	}
+	.tn-arc-t {
+		stroke: var(--l2);
+	}
+	.tn-arc-a {
+		stroke: var(--t2);
+		stroke-linecap: round;
+	}
 	.tn-team-new {
 		display: block;
 		width: 100%;
@@ -232,7 +247,7 @@
 		padding: 0 8px 8px;
 		border-bottom: 1px solid var(--l1);
 		.tn-team-bot {
-			grid-row: 1 / span 2;
+			grid-row: 1 / span 3;
 			width: 4.4em;
 			height: 4.2em;
 			font-size: 7px;
@@ -255,7 +270,9 @@
 		font: inherit;
 		text-align: start;
 		cursor: default;
-		&:hover {
+		outline: none;
+		&:hover,
+		&:focus-visible {
 			background: var(--fill-1);
 		}
 	}
@@ -265,6 +282,10 @@
 	.tn-team-seat .tn-team-screen,
 	.tn-team-seat .tn-team-desk {
 		display: none;
+	}
+	.tn-team-n,
+	.tn-team-w {
+		grid-column: 2;
 	}
 	.tn-team-n {
 		max-width: 100%;
@@ -284,6 +305,12 @@
 	/* what it runs as */
 	.tn-team-as {
 		color: var(--t3);
+	}
+	.tn-team-sep {
+		white-space: pre;
+	}
+	.folded .tn-team-as {
+		display: none;
 	}
 	/* what it last said, over its head for a while */
 	.tn-team-say {
@@ -575,7 +602,9 @@
 		color: var(--t2);
 		font: 500 12px/18px var(--sans);
 		cursor: default;
-		&:hover {
+		outline: none;
+		&:hover,
+		&:focus-visible {
 			color: var(--t1);
 		}
 	}
@@ -701,6 +730,11 @@
 		overflow: auto;
 		scrollbar-width: thin;
 	}
+	/* room for the plate of a task under the pointer */
+	.plan .tn-team-list {
+		margin-left: -8px;
+		padding-left: 8px;
+	}
 	.tn-team-r {
 		flex: none;
 		display: flex;
@@ -754,9 +788,61 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		.btn {
-			align-self: flex-start;
-			margin-top: 6px;
+	}
+	/* what the user says to a stuck task as it goes on */
+	.tn-team-answer {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 6px;
+	}
+	.tn-team-in {
+		flex: 1;
+		min-width: 0;
+		height: 26px;
+		box-sizing: border-box;
+		padding: 0 8px;
+		border: 0;
+		border-radius: 8px;
+		background: var(--fill-2);
+		color: var(--t1);
+		font: inherit;
+		outline: none;
+		&::placeholder {
+			color: var(--t3);
+		}
+		&:focus {
+			background: var(--fill-3);
+		}
+	}
+	/* a task of the plan, folded to its first line until clicked */
+	.tn-team-see {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		margin: -8px;
+		padding: 8px;
+		border: 0;
+		border-radius: 10px;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		cursor: default;
+		outline: none;
+		&:hover,
+		&:focus-visible {
+			background: var(--fill-1);
+		}
+		&.open .tn-team-d {
+			display: block;
+			white-space: pre-wrap;
+		}
+		&.open .tn-team-why {
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
 		}
 	}
 	.tn-team-d {
@@ -970,9 +1056,28 @@
 		.tn-team-bot {
 			font-size: 7px;
 		}
-		.tn-team-say {
+		.tn-team-say,
+		.tn-team-sep {
 			display: none;
 		}
+		/* a word a line: both don't fit beside each other */
+		.tn-team-as {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+		}
+	}
+}
+/* Side by side with the heads, the names leave room for a word. */
+@container team (width < 760px) and (height < 620px) {
+	:host .tn-team-sep,
+	:host .tn-team-how {
+		display: none;
+	}
+}
+@container team (height < 420px) {
+	:host .tn-team-as {
+		display: none;
 	}
 }
 @container team (width < 480px) {

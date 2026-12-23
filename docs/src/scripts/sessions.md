@@ -175,15 +175,17 @@ it does now and the model it runs; the one at work types, letters fly from one
 to the other, and a click goes to its block. Below are what they told each
 other, as a chat, and the tasks. What you write there goes to the lead, which
 answers in the same chat. Once the plan is ready, the room lists it by who does
-what, over the **Approve plan** button. Only that button starts the work, not a
-word to the lead.
+what, over the **Approve plan** button; click a task to read all of it and where
+its files are. Only that button starts the work, not a word to the lead. A task
+that is stuck says what it needs: type your answer in its row, and it goes on.
 
 The room is a block like any other: move it, zoom it or close it, the team goes
 on. While it is out of sight and the team waits for you, a card stays at the top
-right until you see to it; a plan is approved right there. A toast and a dot on
-the button tell you that someone wrote to you. All of them lead back to the
-room, opened again if you closed it. It keeps the result of a team that ended
-until you close it or the same lead starts another team.
+right until you see to it: a plan is approved right there, and a task that is
+stuck goes on with the answer you type. A toast and a dot on the button tell you
+that someone wrote to you. All of them lead back to the room, opened again if
+you closed it. It keeps the result of a team that ended until you close it or
+the same lead starts another team.
 
 Several teams can work at once, each with its own room and tab; an agent works in
 one team at a time. A ring after the name of a lead's tab shows how much of its

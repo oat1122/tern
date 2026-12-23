@@ -8,9 +8,11 @@
 //! its letters flown to it ([`super::letters`]); under them what they told each
 //! other as a chat ([`Team::log`]) beside the tasks, and a field that writes to
 //! the lead ([`Team::say`]). A plan that waits shows there by who does what,
-//! over the button that approves it; no agent can press that. A robot opens its
-//! agent's block. The room fills a block of any size, keeps the result of a
-//! team that ended, and closes with nothing lost.
+//! over the button that approves it; no agent can press that. A click on a task
+//! of it unfolds all the task says. A stuck task has a field for the user's
+//! answer, which goes to its builder. A robot opens its agent's block. The room
+//! fills a block of any size, keeps the result of a team that ended, and closes
+//! with nothing lost.
 //!
 //! The button opens a form while no team is at work: the goal, and which agent
 //! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
@@ -117,6 +119,8 @@ struct Room {
 	lines: usize,
 	/// The long lines shown whole.
 	whole: Vec<usize>,
+	/// The tasks of the plan unfolded, by number.
+	read:  Vec<u32>,
 	/// A line is about to change its length: the chat stays where it is.
 	keep:  bool,
 }
@@ -155,8 +159,10 @@ enum Action {
 	Stop,
 	/// Takes a task out of the plan.
 	Drop(u32),
-	/// Lets a blocked task go on.
+	/// Lets a blocked task go on, with what its field says.
 	Go(u32),
+	/// Unfolds a task of the plan, or folds it again.
+	Read(u32),
 	/// Shows a member's block.
 	Show(u64),
 	/// Sends the field's text to the team.
@@ -336,10 +342,10 @@ fn draw_list(app: &mut Tern, rows: NodeId) {
 						if let Some((done, count)) = team.done_of().filter(|_| !team.awaits_approval()) {
 							<span class="tn-team-far">
 								<span class="tn-team-c">{tr!("stage.team.of", done = done, count = count)}</span>
-								<svg class="tn-ring" viewBox="0 0 16 16" aria-hidden="true">
-									<circle class="tn-ring-t" cx="8" cy="8" r="6"/>
+								<svg class="tn-arc" viewBox="0 0 16 16" aria-hidden="true">
+									<circle class="tn-arc-t" cx="8" cy="8" r="6"/>
 									if done > 0 {
-										<circle class="tn-ring-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
+										<circle class="tn-arc-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
 											stroke-dasharray={tabrow::arc(done, count)}/>
 									}
 								</svg>
@@ -380,6 +386,15 @@ fn mount(ui: &mut Document, body: NodeId, pane: u64) -> Room {
 	ui!(retain ui, root => <div class="tn-team-view" ref={&mut view}/>);
 	ui!(retain ui, root => <div class="tn-team-foot" ref={&mut foot}/>);
 	ui.on_event(view, EventKind::KeyDown, move |doc, ev| {
+		if ev.key == Some(Key::Enter) && doc.has_class(ev.target, "tn-team-in") {
+			let task = doc.attr(ev.target, "data-task");
+			if let Some(task) = task.and_then(|task| task.text()?.parse().ok()) {
+				super::defer(doc, move |app| act(app, Some(pane), Action::Go(task)));
+			}
+			ev.prevent();
+			ev.stop();
+			return;
+		}
 		let Some(log) = chat(doc, view).filter(|&log| doc.focused() == Some(log)) else {
 			return;
 		};
@@ -419,13 +434,33 @@ fn mount(ui: &mut Document, body: NodeId, pane: u64) -> Room {
 		sends
 	});
 	reactive::install::<Draw>(ui, root, pane);
-	Room { root, none, view, foot, field, lines: 0, whole: Vec::new(), keep: false }
+	Room {
+		root,
+		none,
+		view,
+		foot,
+		field,
+		lines: 0,
+		whole: Vec::new(),
+		read: Vec::new(),
+		keep: false,
+	}
 }
 
 /// The chat in the room's `view`, once it is drawn.
 fn chat(ui: &Document, view: NodeId) -> Option<NodeId> {
 	let found = ui.query_all_in(view, ".tn-team-log").ok()?;
 	found.first().copied()
+}
+
+/// The field that answers blocked task `task` in the room's `view`.
+fn answer(ui: &Document, view: NodeId, task: u32) -> Option<NodeId> {
+	let fields = ui.query_all_in(view, ".tn-team-in").ok()?;
+	let number = task.to_string();
+	fields.into_iter().find(|&field| {
+		ui.attr(field, "data-task")
+			.is_some_and(|task| task.text().as_deref() == Some(number.as_str()))
+	})
 }
 
 fn closed(app: &mut Tern) {
@@ -642,7 +677,26 @@ fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 		Action::Approve(team) => with_team(session, Some(team), Team::approve_plan),
 		Action::Pause(paused) => with_team(session, team, |team| team.set_paused(paused)),
 		Action::Drop(task) => with_team(session, team, |team| team.drop_task(task)),
-		Action::Go(task) => with_team(session, team, |team| team.unblock(task, "")),
+		Action::Go(task) => {
+			let room = room.and_then(|id| app.stage.registered::<Room>(id));
+			let field = room.and_then(|room| answer(&app.ui, room.view, task));
+			let said = field.map_or("", |field| app.ui.input_value(field));
+			with_team(session, team, |team| team.unblock(task, said));
+			// Its row loses the field.
+			if let Some(room) = room.filter(|_| field.is_some() && app.ui.focused() == field) {
+				room.focus(&mut app.ui);
+			}
+		},
+		Action::Read(task) => {
+			let Some(room) = room.and_then(|id| app.stage.registered_mut::<Room>(id)) else {
+				return;
+			};
+			if room.read.contains(&task) {
+				room.read.retain(|&other| other != task);
+			} else {
+				room.read.push(task);
+			}
+		},
 		Action::Say => {
 			let Some(room) = room.and_then(|id| app.stage.registered::<Room>(id)) else {
 				return;
@@ -700,30 +754,31 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
-/// The tasks behind `need` of the team of block `pane`, a line each: its
-/// number, who has it and what it is, or why it is stuck.
+/// What the team of block `pane` waits on the user with: the tasks of the plan
+/// a line each, or the first stuck task and all it says it needs.
 pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
-	let state = match need {
-		Need::Approval => TaskState::Proposed,
-		Need::Blocked => TaskState::Blocked,
-		Need::Paused | Need::Stalled => return Vec::new(),
-	};
 	let Some(team) = session.team_of(pane) else {
 		return Vec::new();
 	};
-	let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
-	team
-		.tasks
-		.iter()
-		.filter(|task| task.state == state)
-		.map(|task| {
-			let what = match need {
-				Need::Blocked => first(&why(team, task.stuck, &task.note)),
-				_ => first(&task.text),
-			};
-			format!("{} · {} · {what}", task.id, part(team, task.owner))
-		})
-		.collect()
+	let line =
+		|task: &Task, what: &str| format!("{} · {} · {what}", task.id, part(team, task.owner));
+	match need {
+		Need::Approval => team
+			.tasks
+			.iter()
+			.filter(|task| task.state == TaskState::Proposed)
+			.map(|task| line(task, task.text.lines().next().unwrap_or_default()))
+			.collect(),
+		Need::Blocked => team.blocked().map_or_default(|task| {
+			let why = why(team, task.stuck, &task.note);
+			let mut lines = why.lines();
+			let first = line(task, lines.next().unwrap_or_default());
+			std::iter::once(first)
+				.chain(lines.map(str::to_owned))
+				.collect()
+		}),
+		Need::Paused | Need::Stalled => Vec::new(),
+	}
 }
 
 /// What the user should know of the team as a whole; `None` when its members
@@ -838,8 +893,9 @@ fn part(team: &Team, at: usize) -> String {
 /// What the agent in `pane` runs as: the model its chat shows and how hard that
 /// thinks (`Opus 5.6 · High`), its name until it says so. A `builder` the lead
 /// picked no model for shows that it makes images, which other agents can't.
-/// `None` while its block runs no agent.
-fn runs_as(pane: &Pane, builder: bool) -> Option<String> {
+/// Both words of it, the second where known; `None` while its block runs no
+/// agent.
+fn runs_as(pane: &Pane, builder: bool) -> Option<(String, Option<String>)> {
 	let command = pane.agent.command.as_deref()?;
 	let id = agent_tiles::id_of(command);
 	let agent = match Program::named(id) {
@@ -848,21 +904,23 @@ fn runs_as(pane: &Pane, builder: bool) -> Option<String> {
 	};
 	let picked = command.contains(" --model") || command.contains(" --effort");
 	if builder && !picked && crew::makes_images(id) {
-		return Some(format!("{agent} · {}", tr!("stage.team.makes_images")));
+		return Some((agent.to_owned(), Some(tr!("stage.team.makes_images").into())));
 	}
 	let runs = model(pane).filter(|model| !model.trim().is_empty());
-	let runs = runs.unwrap_or_else(|| agent.to_owned());
-	let Some(effort) = effort(pane) else {
-		return Some(runs);
-	};
-	let mut effort = effort.chars();
-	let first = effort.next().map(|c| c.to_uppercase().collect::<String>());
-	Some(format!("{runs} · {}{}", first.unwrap_or_default(), effort.as_str()))
+	let effort = effort(pane).and_then(|effort| {
+		let mut rest = effort.chars();
+		let first = rest.next()?;
+		Some(first.to_uppercase().chain(rest).collect())
+	});
+	Some((runs.unwrap_or_else(|| agent.to_owned()), effort))
 }
 
-/// The files a task may change, by name: the folders they are in are the
-/// agents' to know.
-fn files(task: &Task) -> String {
+/// The files a task may change: by name in one line, the folders they are in
+/// being the agents' to know, or as `whole` paths, a line each.
+fn files(task: &Task, whole: bool) -> String {
+	if whole {
+		return task.files.join("\n");
+	}
 	let names: Vec<&str> = task
 		.files
 		.iter()
@@ -894,8 +952,8 @@ fn head(team: &Team, line: &Line) -> String {
 		_ => tr!("stage.team.to", from = name(line.from), to = name(line.to)),
 	};
 	let what = match line.said {
-		Said::Words | Said::Plan | Said::Approved | Said::GoOn(_) => return who,
-		Said::Task(task) => tr!("stage.team.task_no", task = task),
+		Said::Words | Said::Plan | Said::Approved => return who,
+		Said::Task(task) | Said::GoOn(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
 		Said::Back(task) => tr!("stage.team.sends_back", task = task),
@@ -911,7 +969,8 @@ fn event(line: &Line) -> Option<String> {
 	match line.said {
 		Said::Plan => Some(tr!("stage.team.plan_in").into_owned()),
 		Said::Approved => Some(tr!("stage.team.approved").into_owned()),
-		Said::GoOn(task) => Some(tr!("stage.team.goes_on", task = task)),
+		// Else it is the user's answer.
+		Said::GoOn(task) if line.text.is_empty() => Some(tr!("stage.team.goes_on", task = task)),
 		_ => None,
 	}
 }
@@ -1066,6 +1125,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		// Another team took the place of the one that ended.
 		room.lines = 0;
 		room.whole.clear();
+		room.read.clear();
 	}
 	// The chat stays at its end unless the user went up to read.
 	let below = !room.keep
@@ -1085,7 +1145,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		.get(room.lines..)
 		.is_some_and(|new| new.iter().any(|line| line.from.is_none()));
 	room.lines = team.log.len();
-	let whole = &room.whole;
+	let (whole, read) = (&room.whole, &room.read);
 
 	// In the plan's order, so a task keeps its place as it moves on; only one
 	// that waits for the user comes first. What the user approves shows by who
@@ -1176,8 +1236,14 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 						</span>
 						<span class="tn-team-n">{part(team, at)}</span>
 						<span class="tn-team-w">{does(at)}</span>
-						if let Some(runs) = runs(at) {
-							<span class="tn-team-w tn-team-as">{runs}</span>
+						if let Some((runs, how)) = runs(at) {
+							<span class="tn-team-w tn-team-as">
+								<span>{runs}</span>
+								if let Some(how) = how {
+									<span class="tn-team-sep">" · "</span>
+									<span class="tn-team-how">{how}</span>
+								}
+							</span>
 						}
 					</button>
 				}
@@ -1246,24 +1312,39 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 								if firsts.contains(&task.id) {
 									<span class="tn-team-by">{part(team, task.owner)}</span>
 								}
-								<span class="tn-team-k" aria-hidden="true">
-									if task.state == TaskState::Done { <i:check/> } else { {task.id.to_string()} }
-								</span>
-								<span class="tn-team-x">
-									<span class="tn-team-d">{task.text.lines().next().unwrap_or_default()}</span>
-									if !proposed(task) {
+								if proposed(task) {
+									<button class="tn-team-see" class:open={read.contains(&task.id)} aria-expanded={if read.contains(&task.id) { "true" } else { "false" }}
+										on:click={Action::Read(task.id)}>
+										<span class="tn-team-k" aria-hidden="true">{task.id.to_string()}</span>
+										<span class="tn-team-x">
+											<span class="tn-team-d">{if read.contains(&task.id) { task.text.trim() } else { task.text.lines().next().unwrap_or_default() }}</span>
+											if !task.files.is_empty() {
+												<span class="tn-team-why">{files(task, read.contains(&task.id))}</span>
+											}
+										</span>
+									</button>
+								} else {
+									<span class="tn-team-k" aria-hidden="true">
+										if task.state == TaskState::Done { <i:check/> } else { {task.id.to_string()} }
+									</span>
+									<span class="tn-team-x">
+										<span class="tn-team-d">{task.text.lines().next().unwrap_or_default()}</span>
 										<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
-									}
-									if task.state == TaskState::Blocked {
-										<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
-									}
-									if task.state == TaskState::Proposed && !task.files.is_empty() {
-										<span class="tn-team-why">{files(task)}</span>
-									}
-									if team.can_go_on(task) {
-										<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
-									}
-								</span>
+										if task.state == TaskState::Blocked {
+											<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
+										}
+										if task.state == TaskState::Proposed && !task.files.is_empty() {
+											<span class="tn-team-why">{files(task, false)}</span>
+										}
+										if team.can_go_on(task) {
+											<span class="tn-team-answer">
+												<input class="tn-team-in" data-task={task.id.to_string()} autocomplete="off"
+													placeholder={tr!("stage.team.answer")} aria-label={tr!("stage.team.answer")}/>
+												<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
+											</span>
+										}
+									</span>
+								}
 								if team.can_drop(task) {
 									<button class="icon-btn" title={tr!("stage.team.drop")} aria-label={tr!("stage.team.drop")}
 										on:click={Action::Drop(task.id)}><i:x/></button>
@@ -1297,8 +1378,107 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 
 #[cfg(test)]
 mod tests {
+	use stencil_ui::{InputEvent, Modifiers};
+
 	use super::*;
-	use crate::team::Act;
+	use crate::{
+		settings::{ReduceMotion, Settings},
+		team::Act,
+	};
+
+	/// A window that shows the room of a team whose plan has one task.
+	fn with_plan(files: &[&str], text: &str) -> Tern {
+		let settings = Settings { reduce_motion: ReduceMotion::On, ..Settings::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		for _ in 0..2 {
+			session.new_tab();
+		}
+		let panes: Vec<u64> = session.tabs.iter().map(|tab| tab.focus).collect();
+		let mut team = Team::new("ship it".into(), vec![
+			(panes[0], "Lead".into(), Role::Lead),
+			(panes[1], "Builder".into(), Role::Builder),
+			(panes[2], "Reviewer".into(), Role::Reviewer),
+		])
+		.expect("a whole team");
+		let files = files.iter().map(|&file| file.into()).collect();
+		let add = Act::Add { to: "Builder".into(), files, text: text.into() };
+		team.act(panes[0], add).expect("the lead adds");
+		team.act(panes[0], Act::Ready).expect("the plan is whole");
+		let id = team.id;
+		session.teams.push(team);
+		session.show_room(id);
+		let mut app = Tern::new(session);
+		app.ui.set_viewport(1280.0, 800.0, 1.0);
+		drawn(&mut app);
+		app
+	}
+
+	fn drawn(app: &mut Tern) {
+		app.drain_deferred();
+		app.render();
+		app.ui.update(16.0);
+	}
+
+	/// The only node of the room that matches `selector`.
+	fn only(app: &Tern, selector: &str) -> NodeId {
+		let found = app
+			.ui
+			.query_all_in(app.ui.root(), selector)
+			.expect("a selector");
+		assert_eq!(found.len(), 1, "{selector}");
+		found[0]
+	}
+
+	#[test]
+	fn an_answer_to_a_stuck_task_reaches_its_builder() {
+		let mut app = with_plan(&[], "draw the cover");
+		let team = &mut app.session.teams[0];
+		team.approve_plan();
+		let builder = team.members[1].pane;
+		let stuck = Act::Block { task: 1, note: "old logo or new?".into() };
+		team.act(builder, stuck).expect("the builder is stuck");
+		while team.next_prompt(1).is_some() {}
+		drawn(&mut app);
+
+		let field = only(&app, ".tn-team-in");
+		app.ui.focus(field);
+		app.ui.set_input_value(field, "keep the old one");
+		app.ui.handle_input(InputEvent::KeyDown {
+			key:      Key::Enter,
+			mods:     Modifiers::default(),
+			repeat:   false,
+			physical: Default::default(),
+		});
+		drawn(&mut app);
+
+		let team = &mut app.session.teams[0];
+		assert_ne!(team.tasks[0].state, TaskState::Blocked);
+		let prompt = team.next_prompt(1).expect("the task goes on");
+		assert!(prompt.contains("keep the old one"), "{prompt}");
+	}
+
+	#[test]
+	fn a_task_of_the_plan_unfolds_to_its_whole_paths_and_folds_again() {
+		let path = "src/report/pdf.rs";
+		let mut app = with_plan(&[path], "write the PDF\nwith Thai fonts");
+		let row = only(&app, ".tn-team-see");
+		let says = |app: &Tern| app.ui.text_content(row);
+		assert!(says(&app).contains("pdf.rs") && !says(&app).contains(path), "{}", says(&app));
+
+		assert!(app.ui.click(row));
+		drawn(&mut app);
+		assert!(says(&app).contains(path) && says(&app).contains("Thai fonts"), "{}", says(&app));
+
+		app.ui.focus(row);
+		app.ui.handle_input(InputEvent::KeyDown {
+			key:      Key::Enter,
+			mods:     Modifiers::default(),
+			repeat:   false,
+			physical: Default::default(),
+		});
+		drawn(&mut app);
+		assert!(!says(&app).contains(path), "{}", says(&app));
+	}
 
 	#[test]
 	fn the_path_marks_whose_turn_it_is() {

@@ -57414,6 +57414,10 @@ th = "เสร็จ {done} จาก {count} งาน"
 en = "A task needs you to go on"
 th = "มีงานที่ต้องให้คุณตัดสินใจ"
 
+[stage.team.answer]
+en = "Your answer"
+th = "คำตอบของคุณ"
+
 [stage.team.go_on]
 en = "Continue"
 th = "ทำต่อ"

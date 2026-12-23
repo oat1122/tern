@@ -503,18 +503,18 @@
 	}
 
 	/* how far an agent team is, done of all its tasks: after the name of its
-	   lead's tab and in the list of teams (view/tabrow.rs, view/team.rs) */
-	.tn-ring {
+	   lead's tab (view/tabrow.rs; team.css for the list of teams) */
+	.tn-arc {
 		flex: none;
 		width: 14px;
 		height: 14px;
 		fill: none;
 		stroke-width: 2;
 	}
-	.tn-ring-t {
+	.tn-arc-t {
 		stroke: var(--l2);
 	}
-	.tn-ring-a {
+	.tn-arc-a {
 		stroke: var(--t2);
 		stroke-linecap: round;
 	}

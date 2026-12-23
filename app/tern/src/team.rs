@@ -248,7 +248,7 @@ pub enum Act {
 	},
 }
 
-/// Something said in the team, as the panel's chat shows it.
+/// Something said in the team, as the room's chat shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
 	/// Who says it (index into [`Team::members`]); `None`: the user.
@@ -482,6 +482,11 @@ impl Team {
 			.filter(|&need| need != Need::Paused || self.halted)
 	}
 
+	/// The first task that waits for the user's word.
+	pub fn blocked(&self) -> Option<&Task> {
+		self.tasks.iter().find(|t| t.state == TaskState::Blocked)
+	}
+
 	/// Whether blocked `task` can go on: its builder is there to do it and the
 	/// reviewer to check it.
 	pub fn can_go_on(&self, task: &Task) -> bool {
@@ -692,9 +697,7 @@ impl Team {
 			if self.live() && self.messages >= MAX_MESSAGES {
 				self.halt();
 			}
-			return Ok(String::from(
-				"the user reads it in the team's panel; don't wait for an answer",
-			));
+			return Ok(String::from("the user reads it in the team's room; don't wait for an answer"));
 		}
 		let to = self.named(to)?;
 		if to == me {
@@ -743,7 +746,7 @@ impl Team {
 		};
 		self.tell(None, Some(to), Said::Words, text.to_owned());
 		let text = format!(
-			"The user writes in the team's panel. Answer there with `tern team send {USER} \"…\"`, \
+			"The user writes in the team's room. Answer there with `tern team send {USER} \"…\"`, \
 			 and pass on to the others what concerns them.\n\n{text}"
 		);
 		self.members[to]
@@ -1229,7 +1232,7 @@ impl Team {
 			 you add later. `tern team drop NUMBER \"why\"` takes a task back that they have not \
 			 approved; do that first if they ask you to do it yourself. `tern team` shows the tasks, \
 			 `tern team send \"NAME\" \"…\"` writes to a member and `tern team send {USER} \"…\"` to \
-			 the user, in the team's panel. If the goal is unclear, ask the user before you \
+			 the user, in the team's room. If the goal is unclear, ask the user before you \
 			 plan.\n\nThe user's goal:\n\n{}",
 			self.builders(),
 			self.goal

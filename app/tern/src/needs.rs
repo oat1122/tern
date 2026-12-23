@@ -10,8 +10,10 @@
 //! banner's) and bells never come here; panes of a muted tab neither.
 //!
 //! An agent team waits on you too ([`crate::team::Team::calls_user`]): for its
-//! plan's approval, given right on the card ([`Needs::approve`]), or for a look
-//! at what stopped it. The pane is its lead's.
+//! plan's approval, given right on the card ([`Needs::approve`]), for the
+//! answer a stuck task needs, typed there too, one task at a time
+//! ([`Needs::reply`]), or for a look at what stopped it. The pane is its
+//! lead's.
 //!
 //! Each item has a [`Group`] (what kind of answer it wants), the document
 //! time the window first saw it (callers pass `now`: never the wall clock),
@@ -200,7 +202,7 @@ pub struct Item {
 	/// ([`Needs::send_return`]).
 	pub notice:   bool,
 	/// Text typed into its terminal can answer it ([`Needs::reply`]): it
-	/// waits on no structured prompt.
+	/// waits on no structured prompt. Or its team's task goes on with it.
 	pub reply:    bool,
 	/// When the window first saw it (document clock, ms).
 	pub since:    f64,
@@ -493,6 +495,7 @@ impl Needs {
 			let Some(pane) = panes.find(|&id| s.pane(id).is_some() && !muted(s, id)) else {
 				continue;
 			};
+			let stuck = team.blocked().filter(|_| need == Need::Blocked);
 			let fresh = Fresh {
 				key:      Key::Team(pane, need),
 				group:    if need == Need::Approval {
@@ -504,9 +507,10 @@ impl Needs {
 				title:    need.words().into_owned(),
 				prompt:   None,
 				notice:   false,
-				reply:    false,
+				reply:    stuck.is_some_and(|task| team.can_go_on(task)),
 				at:       None,
-				seq:      Some(team.calls()),
+				// The next stuck task asks anew once this one is answered.
+				seq:      Some(team.calls() << 32 | stuck.map_or(0, |task| u64::from(task.id))),
 				in_sight: s.shows_room(team.id),
 			};
 			seen.push(fresh.key);
@@ -771,11 +775,26 @@ impl Needs {
 	}
 
 	/// Types `text` and a Return into the terminal of item `key`, which waits
-	/// on no structured prompt, at document time `now`; false when it can't
-	/// take a reply.
+	/// on no structured prompt, at document time `now`; a team's stuck task goes
+	/// on with it instead. False when it can't take a reply.
 	pub fn reply(&mut self, s: &mut Session, key: Key, text: &str, now: f64) -> bool {
 		if !self.item(key).is_some_and(|i| i.reply && i.live) {
 			return false;
+		}
+		if let Key::Team(pane, _) = key {
+			let team = s.team_of(pane).map(|team| team.id);
+			let Some(team) = team.and_then(|id| s.team_mut(id)) else {
+				return false;
+			};
+			let Some(task) = team
+				.blocked()
+				.filter(|task| team.can_go_on(task))
+				.map(|task| task.id)
+			else {
+				return false;
+			};
+			team.unblock(task, text);
+			return self.say(key, Outcome::Answered, now);
 		}
 		let Some(term) = s.pane_mut(key.pane()).and_then(|p| p.term.as_mut()) else {
 			return false;
@@ -1311,7 +1330,16 @@ mod tests {
 		team.act(builder, stuck).expect("its own task");
 		needs.sync(&s, 1.0);
 		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Waiting, vec![vec![lead]])]);
-		assert!(!needs.approve(&mut s, Key::Team(lead, Need::Blocked), 2.0));
+		let key = Key::Team(lead, Need::Blocked);
+		assert!(!needs.approve(&mut s, key, 2.0));
+
+		// What the user types on its card reaches the builder that asked.
+		assert!(needs.reply(&mut s, key, "the blue one", 2.0));
+		let team = &mut s.teams[0];
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+		let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(1)).collect();
+		let answered = |text: &String| text.contains("which one?") && text.contains("the blue one");
+		assert!(heard.iter().any(answered), "{heard:?}");
 	}
 
 	#[test]

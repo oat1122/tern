@@ -292,10 +292,10 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 				</span>
 			}
 			if let Some((done, count)) = row.work {
-				<svg class="tn-ring" viewBox="0 0 16 16" aria-hidden="true">
-					<circle class="tn-ring-t" cx="8" cy="8" r="6"/>
+				<svg class="tn-arc" viewBox="0 0 16 16" aria-hidden="true">
+					<circle class="tn-arc-t" cx="8" cy="8" r="6"/>
 					if done > 0 {
-						<circle class="tn-ring-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
+						<circle class="tn-arc-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
 							stroke-dasharray={arc(done, count)}/>
 					}
 				</svg>

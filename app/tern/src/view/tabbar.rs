@@ -362,7 +362,7 @@ fn rows_in(app: &Tern, space: u64, picked: &[u64]) -> Vec<TabRow> {
 				&& s.settings.pane_headers.shows(t.laid().len() > 1);
 			let title = name.unwrap_or_else(|| {
 				if layout == Some(Layout::Studio) {
-					pane.map_or_default(|p| p.caption(&cwd))
+					s.tab_caption(t)
 				} else {
 					s.tab_title(t)
 				}
