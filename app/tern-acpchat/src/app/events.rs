@@ -223,20 +223,14 @@ impl App {
 				}
 			},
 			Event::Permission { id, request } => {
-				self
-					.requests
-					.wait(Waiting::Permission(id, Box::new(request)));
+				self.asked(Waiting::Permission(id, Box::new(request)));
 			},
 			Event::Elicitation { id, request, order } => match request.mode {
 				acp::ElicitationMode::Form(form) => {
-					self
-						.requests
-						.wait(Waiting::Ask(id, request.message, Box::new(form), order));
+					self.asked(Waiting::Ask(id, request.message, Box::new(form), order));
 				},
 				acp::ElicitationMode::Url(url) => {
-					self
-						.requests
-						.wait(Waiting::Link(id, request.message, Box::new(url)));
+					self.asked(Waiting::Link(id, request.message, Box::new(url)));
 				},
 				_ => {
 					if let Some(client) = &self.agent.client {
@@ -432,7 +426,7 @@ impl App {
 			},
 		};
 		if let Some(waiting) = waiting {
-			self.requests.wait(waiting);
+			self.asked(waiting);
 		} else {
 			tracing::warn!(method, "the agent sent a request Tern couldn't read");
 			if let Some(client) = &self.agent.client {

@@ -136,7 +136,10 @@ impl Ledger {
 			let _ = fs::rename(dir.join(STATE), dir.join("state.json.bad"));
 			return None;
 		};
-		team.log = said(&dir);
+		team.log = said(&dir)
+			.into_iter()
+			.filter(|line| team.fits(line))
+			.collect();
 		team.old = team.log.len();
 		team.out = dir.join(OUT);
 		let ledger = Self { dir, window: window.to_owned(), state, logged: team.old, _lock: lock };

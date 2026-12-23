@@ -22,13 +22,13 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-/// The longest title kept (bytes).
+/// The longest title kept (characters).
 const MAX_TITLE: usize = 200;
 /// The longest note kept (bytes).
 const MAX_NOTE: usize = 4000;
-/// The longest place kept (bytes).
+/// The longest place kept (characters).
 const MAX_PLACE: usize = 300;
-/// The longest name of who reported kept (bytes).
+/// The longest name of who reported kept (characters).
 const MAX_WHO: usize = 60;
 /// Problems open at once in a project; an agent that reports more is stuck in
 /// a loop.
@@ -404,14 +404,20 @@ fn shared_by(root: &Path) -> Option<PathBuf> {
 	}
 }
 
-/// `text` on one line, at most `max` bytes.
+/// `text` on one line, at most `max` characters: one cut short ends in `…`.
 pub(crate) fn line(text: &str, max: usize) -> String {
 	let printed: String = text
 		.chars()
 		.map(|c| if c.is_control() { ' ' } else { c })
 		.collect();
 	let words: Vec<&str> = printed.split_whitespace().collect();
-	cut(&words.join(" "), max).to_owned()
+	let mut line = words.join(" ");
+	if line.chars().count() > max {
+		let end = line.char_indices().nth(max - 1).map_or(0, |(at, _)| at);
+		line.truncate(end);
+		line.push('…');
+	}
+	line
 }
 
 /// `text` without its control characters but the ends of its lines, at most
@@ -634,7 +640,10 @@ mod tests {
 			..found(&format!("\u{1b}[2J{}", "é".repeat(MAX_TITLE)), None)
 		};
 		let kept = store.report(long).unwrap().found;
-		assert!(kept.title.len() <= MAX_TITLE && kept.note.len() <= MAX_NOTE);
+		assert_eq!(kept.title.chars().count(), MAX_TITLE);
+		assert!(kept.title.ends_with("é…") && kept.note.len() <= MAX_NOTE);
 		assert!(!kept.title.contains('\u{1b}'));
+		let thai = "ก".repeat(MAX_TITLE);
+		assert_eq!(store.report(found(&thai, None)).unwrap().found.title, thai);
 	}
 }

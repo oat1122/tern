@@ -481,6 +481,24 @@ fn an_agent_leads_the_team_it_starts_and_the_keyboard_stays() {
 	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
 	s.team_act(lead, add).expect("the lead plans");
 	assert!(s.lead_team(lead, "another".into(), crew()).is_err(), "one team at a time");
+
+	// What it waits on the user for stays in the inbox until that changes.
+	let listed = |s: &Session| -> Vec<(u64, String)> {
+		s.inbox
+			.entries()
+			.iter()
+			.map(|e| (e.pane, e.detail.clone()))
+			.collect()
+	};
+	s.team_waits(Some("plan".into()));
+	s.team_waits(Some("quiet".into()));
+	assert_eq!(listed(&s), [(lead, "quiet".into())]);
+	s.close_pane(lead);
+	s.team_waits(Some("quiet".into()));
+	assert_eq!(listed(&s), [(beside[0], "quiet".into())], "another member tells it");
+	s.team_waits(None);
+	assert!(s.inbox.is_empty());
+	assert_eq!(s.pane(beside[0]).and_then(|p| p.signals.alert), None);
 }
 
 #[test]

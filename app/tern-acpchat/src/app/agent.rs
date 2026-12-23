@@ -97,10 +97,13 @@ pub(super) fn thinking(max_tokens: Option<&str>) -> Option<Value> {
 /// What Claude reads in each session: its questions belong in the sheet the
 /// chat opens for them, where the user picks an answer.
 const ASK_NOTE: &str = "When you need the user to choose or decide something, ask with the \
-                        AskUserQuestion tool: Tern shows its questions as options to click. Don't \
-                        end a reply with a list of questions to answer by typing. Name what each \
-                        option means in the question itself, and ask more than four questions in \
-                        several calls.";
+                        AskUserQuestion tool: Tern shows its questions as options to click. This \
+                        holds for every question, also one that can wait, one you would only \
+                        mention at the end of a reply, and one the user skipped before that you \
+                        still need answered: call the tool, or leave the question out until you \
+                        need the answer. Never write questions or numbered choices into a reply \
+                        for the user to answer by typing. Name what each option means in the \
+                        question itself, and ask more than four questions in several calls.";
 
 /// `meta` with [`ASK_NOTE`] after what its `systemPrompt` appends to Claude's
 /// own; a prompt that replaces Claude's stays as the user wrote it.

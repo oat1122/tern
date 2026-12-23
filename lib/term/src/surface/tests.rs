@@ -3045,7 +3045,8 @@ fn frozen_find_matches_styled_runs_data_and_unicode_without_decoding_pages() {
 			["add", "data", "main", null, {"id":"data","k":"table","p":{
 				"cols":[{"id":"first","head":"Heading"}],
 				"rows":[{"id":"row","cells":{"first":{"badge":{"text":"Σ"}}}}]
-			}}]
+			}}],
+			["add", "tip", "main", null, {"id":"tip","k":"icon","p":{"icon":"copy","title":"Σ"}}]
 		]}),
 	));
 	let live = surface_s1(&s);
@@ -3057,6 +3058,7 @@ fn frozen_find_matches_styled_runs_data_and_unicode_without_decoding_pages() {
 	let hot = crate::searchable_text(live.doc().get("p0").unwrap());
 	assert!(hot.contains("spans Σ"));
 	assert_eq!(hot.matches('Σ').count(), 8);
+	assert_eq!(crate::searchable_text(live.doc().get("tip").unwrap()), "", "only a tooltip");
 	let hits = archive.search_text("ς", false, &[]);
 	assert_eq!(
 		hits

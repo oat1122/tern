@@ -231,6 +231,7 @@ impl Composer {
 		files.append(&mut self.attachments);
 		self.attachments = files;
 		self.redo.push(now);
+		self.browse.reset();
 		self.place(prev.cursor);
 		self.last_edit = None;
 		self.changed();
@@ -508,11 +509,19 @@ impl Composer {
 	}
 
 	/// Steps through the prompt history; stepping past the newest entry
-	/// restores the unsent draft. Returns whether history stepped.
+	/// restores the unsent draft. Leaving a draft is an undo step: editing the
+	/// entry ends browsing, and with it the way back down. Returns whether
+	/// history stepped.
 	fn browse_history(&mut self, dir: Dir) -> bool {
+		let left = !self.browse.active() && !self.text.is_empty();
 		let Some(text) = self.browse.step(&self.history, &self.text, dir) else {
 			return false;
 		};
+		if left {
+			self.save_undo();
+			self.redo.clear();
+		}
+		self.last_edit = None;
 		self.text = text;
 		self.place(self.text.len());
 		self.changed();
@@ -559,18 +568,23 @@ impl Composer {
 			.last_edit
 			.is_some_and(|last| now.duration_since(last) <= UNDO_MERGE);
 		if !merge || !burst || self.undo.is_empty() {
-			self.undo.push_back(Snapshot {
-				text:   self.text.clone(),
-				cursor: self.byte_cursor,
-				files:  Vec::new(),
-			});
-			if self.undo.len() > UNDO_LIMIT {
-				self.undo.pop_front();
-			}
+			self.save_undo();
 		}
 		self.last_edit = merge.then_some(now);
 		self.redo.clear();
 		self.browse.reset();
+	}
+
+	/// Puts the text as it is on the undo stack.
+	fn save_undo(&mut self) {
+		self.undo.push_back(Snapshot {
+			text:   self.text.clone(),
+			cursor: self.byte_cursor,
+			files:  Vec::new(),
+		});
+		if self.undo.len() > UNDO_LIMIT {
+			self.undo.pop_front();
+		}
 	}
 
 	/// Marks a change for the next render.
@@ -712,6 +726,23 @@ mod tests {
 		assert_eq!(c.take(), "draft");
 		c.key(&key("up"));
 		assert_eq!(c.text, "draft", "a sent prompt joins the history");
+	}
+
+	#[test]
+	fn a_draft_left_for_the_history_comes_back_by_undo() {
+		let mut c = Composer::new(history(&["old"]));
+		typed(&mut c, "draft");
+		c.key(&key("up"));
+		typed(&mut c, "x");
+		assert_eq!(c.text, "oldx");
+		c.undo();
+		assert_eq!(c.text, "old");
+		c.undo();
+		assert_eq!(c.text, "draft");
+		c.key(&key("up"));
+		assert_eq!(c.text, "old", "the history starts over from the draft");
+		c.key(&key("down"));
+		assert_eq!(c.text, "draft");
 	}
 
 	#[test]

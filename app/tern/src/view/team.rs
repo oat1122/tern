@@ -20,7 +20,9 @@ use stencil_kit::{
 	TextField, ToastLevel,
 };
 use stencil_math::Vec2;
-use stencil_ui::{Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, ui};
+use stencil_ui::{
+	Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, top_layer::KeyScope, ui,
+};
 use tern_icons::Icon;
 
 use super::{
@@ -30,7 +32,7 @@ use super::{
 };
 use crate::{
 	session::Session,
-	team::{Line, Need, Phase as TeamPhase, Role, Said, Task, TaskState, Team},
+	team::{Line, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
@@ -49,8 +51,8 @@ pub struct Panel {
 	room:    Option<Room>,
 	/// Its desks are folded to a row of names, and its tasks to their rings.
 	folded:  [bool; 2],
-	/// The team waited on the user at the last look.
-	waiting: bool,
+	/// What the team waited on the user for at the last look.
+	need:    Option<Need>,
 	/// How many lines its chat had then.
 	lines:   usize,
 	/// Someone wrote to the user since the room was last open.
@@ -149,6 +151,8 @@ pub fn toggle(app: &mut Tern) {
 		});
 	});
 	let ui = &mut app.ui;
+	// Esc closes the panel rather than stops the chat behind it.
+	ui.set_layer_key_scope(handle.root, KeyScope::Back);
 	ui.add_class(handle.root, "tn-team");
 	ui.attach_component_sheets(handle.root, HOST, &[SHEET]);
 	ui.on_action::<Action>(handle.root, |doc, action| {
@@ -519,6 +523,16 @@ fn act(app: &mut Tern, action: Action) {
 	app.poll();
 }
 
+/// Why something stopped, in the user's language when Tern says so and not an
+/// agent, whose words are `text`.
+fn why(team: &Team, stuck: Option<Stuck>, text: &str) -> String {
+	match stuck {
+		Some(Stuck::Silent(at)) => tr!("stage.team.ended_silently", who = part(team, at)),
+		Some(Stuck::Left(at)) => tr!("stage.team.no_longer_runs", who = part(team, at)),
+		None => text.to_owned(),
+	}
+}
+
 /// The class and word of a task's state.
 fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	match task.state {
@@ -754,7 +768,7 @@ fn sync(app: &mut Tern) {
 	let waiting = needs.is_some();
 	let panel = &mut app.desktop.team;
 	let shut = panel.popover.is_none();
-	let was = std::mem::replace(&mut panel.waiting, waiting);
+	let was = std::mem::replace(&mut panel.need, needs);
 	let lines = team.map_or(0, |team| team.log.len());
 	let seen = std::mem::replace(&mut panel.lines, lines);
 	let letter = team
@@ -768,9 +782,20 @@ fn sync(app: &mut Tern) {
 	if let Some((from, words)) = letter {
 		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &from, &words);
 	}
-	if let Some(needs) = needs.filter(|_| shut && !was) {
-		let title = tr!("stage.team.agent_team");
-		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
+	if needs != was {
+		if let Some(needs) = needs.filter(|_| shut) {
+			let title = tr!("stage.team.agent_team");
+			stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
+		}
+		// The inbox keeps it, and the system tells it, unless the open panel
+		// is in sight.
+		let said = needs
+			.filter(|_| shut || !app.session.window_focused)
+			.map(|needs| need(needs).into_owned());
+		super::defer(&mut app.ui, |app| {
+			app.session.team_waits(said);
+			app.render();
+		});
 	}
 	let [desks, side] = app.desktop.team.folded;
 	let (Some(room), Some(team)) = (&mut app.desktop.team.room, &app.session.team) else {
@@ -869,7 +894,7 @@ fn sync(app: &mut Tern) {
 				for at in seats, key = at {
 					<button class="tn-team-seat" on:click={Action::Show(team.members[at].pane)}>
 						for (i, line) in says(at).into_iter(), key = i {
-							<span class="tn-team-say">{line.text.lines().next().unwrap_or_default()}</span>
+							<span class="tn-team-say">{why(team, line.stuck, &line.text).lines().next().unwrap_or_default().to_owned()}</span>
 						}
 						<span class={looks(team, at)} aria-hidden="true">
 							<span class="tn-team-ant"/>
@@ -908,7 +933,7 @@ fn sync(app: &mut Tern) {
 										if matches!(line.said, Said::Blocked(_) | Said::Problem) { <i:warn/> }
 										{head(team, line)}
 									</span>
-									<div class="tn-team-bb" class:cut={long(&line.text) && !whole.contains(&i)}>{line.text.as_str()}</div>
+									<div class="tn-team-bb" class:cut={long(&line.text) && !whole.contains(&i)}>{why(team, line.stuck, &line.text)}</div>
 									if long(&line.text) {
 										<button class="tn-team-more" on:click={Action::Whole(i)}>
 											{if whole.contains(&i) { tr!("stage.team.less") } else { tr!("stage.team.more") }}</button>
@@ -951,7 +976,7 @@ fn sync(app: &mut Tern) {
 									<span class="tn-team-d">{task.text.lines().next().unwrap_or_default()}</span>
 									<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
 									if task.state == TaskState::Blocked {
-										<span class="tn-team-why">{task.note.as_str()}</span>
+										<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
 									}
 									if task.state == TaskState::Proposed && !task.files.is_empty() {
 										<span class="tn-team-why">{files(task)}</span>

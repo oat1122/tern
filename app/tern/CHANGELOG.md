@@ -46,8 +46,11 @@ versions (`src/changelog.rs`).
 #### omp & agent chats
 
 - **Fold finished work**: finished work shrinks to its "Worked for …" line and tool icons; click it for the steps (Settings › Agents › Chat, off by default)
+- **Reply to selected text**: select text in a chat and click Reply above it to quote it in the composer, or Copy
 - **Mistral Vibe**: type `vibe` in a Tern shell to chat with it in Tern, or pick it in the palette
 - Drop or paste audio, video and PDF files into agent chats
+- The Dock icon bounces (Windows: the taskbar button flashes) when an agent needs you while Tern is in the background
+- An agent's question sheet says which questions have no answer before it sends the rest; submit again to skip them
 - Switch between GPT-Live and Grok Voice during an omp `/live` call
 
 #### Tabs
@@ -146,6 +149,18 @@ versions (`src/changelog.rs`).
 - The error under the last field of an agent's form could stay hidden behind the buttons
 - The shortcuts list (`?`) left out what its Editing keys do
 - The composer's expand button covered the end of the first line
+- Bold Thai text looked the same as regular text, and `**bold (note)**` right before a Thai, Chinese or Japanese word showed its asterisks
+- A link in parentheses took in the Thai text after it and opened the wrong page
+- Answers you typed in an agent's secret form fields were readable in `/log`
+- `/new` and Rewind sent queued prompts to the new conversation; they now go back to the composer, also when the new one can't open
+- An agent's question could still pop up after you pressed Stop
+- An unsent draft was lost when you pressed ↑ for an earlier prompt and typed on; undo now brings it back
+- After a Rewind, an agent's `/` command sent first could reach it as plain text
+- `@file` followed by a comma or by Thai text without a space was not attached
+- Message times ignored a 24-hour system clock
+- Find in a chat counted hidden buttons such as Copy message
+- A failed command folded under "+2" looked like the others; its icon is now red
+- In lists that mix checkboxes with plain or numbered items, text fell below its checkbox and bullets went missing
 
 #### Tabs
 

@@ -122,6 +122,7 @@ impl App {
 			name: &self.launch.agent.name,
 			version: &version,
 			logo: self.screen.logo.as_ref().map(|(_, id)| id.as_str()),
+			hour12: self.screen.hour12,
 		};
 		let main = match (child, &mut self.screen.child) {
 			(Some(child), Some((_, cache))) => cache.child_nodes(child, &cx),

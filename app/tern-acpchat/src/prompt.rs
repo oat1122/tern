@@ -188,7 +188,8 @@ impl Prompt {
 /// The blocks for draft `text` typed in `cwd` with pasted `attachments`.
 ///
 /// - The text itself, as typed.
-/// - Each `@path` (or `@'quoted path'`) naming something under `cwd`: when
+/// - Each `@path` (or `@'quoted path'`) naming something under `cwd`, closing
+///   punctuation and Thai words run on to it left out ([`mentioned`]): when
 ///   `caps.embedded_context` and it is a UTF-8 file of at most 256 KiB, a
 ///   text `resource` `{uri, text, mimeType}`; else a `resource_link`
 ///   `{uri: "file://<abs>", name: <rel>}`.
@@ -223,13 +224,13 @@ pub fn build(
 			let Some(root) = &root else {
 				continue;
 			};
-			let Ok(abs) = fs::canonicalize(root.join(word)) else {
+			let Some(abs) = mentioned(root, &word) else {
 				continue;
 			};
 			let Ok(name) = abs.strip_prefix(root) else {
 				continue;
 			};
-			if name.is_empty() || !links.insert(abs.clone()) {
+			if !links.insert(abs.clone()) {
 				continue;
 			}
 			if let Some(kind) = FileType::from_path(&abs)
@@ -422,9 +423,42 @@ pub fn media_paths(text: &str) -> Option<(Vec<Attachment>, String)> {
 	(!files.is_empty()).then(|| (files, other.join(" ")))
 }
 
+/// What may close the sentence a path ends.
+const CLOSING: [char; 7] = ['.', ',', ';', ':', '!', '?', ')'];
+
+/// What `@word` names under `root`, but not `root` itself: the whole word,
+/// else what is left without the punctuation and the Thai, written without
+/// spaces, that ran on after the path.
+fn mentioned(root: &Path, word: &str) -> Option<PathBuf> {
+	let find = |path: &str| {
+		let abs = fs::canonicalize(root.join(path)).ok()?;
+		let inside = abs.strip_prefix(root).is_ok_and(|name| !name.is_empty());
+		inside.then_some(abs)
+	};
+	if let Some(found) = find(word) {
+		return Some(found);
+	}
+	let thai = |c: char| matches!(c, '\u{E00}'..='\u{E7F}');
+	let mut rest = word;
+	loop {
+		let mut cut = rest.trim_end_matches(CLOSING);
+		if cut.len() == rest.len() {
+			cut = rest.trim_end_matches(thai);
+		}
+		// A folder isn't meant by the missing file in it.
+		if cut.len() == rest.len() || cut.is_empty() || cut.ends_with(['/', '\\']) {
+			return None;
+		}
+		if let Some(found) = find(cut) {
+			return Some(found);
+		}
+		rest = cut;
+	}
+}
+
 /// `word` as an existing absolute image file, trailing punctuation allowed.
 fn file_path(word: &str) -> Option<(PathBuf, FileType)> {
-	let trimmed = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+	let trimmed = word.trim_end_matches(CLOSING);
 	std::iter::once(word)
 		.chain((trimmed != word).then_some(trimmed))
 		.map(Path::new)
@@ -570,6 +604,33 @@ mod tests {
 		let without = build(&text, &root, vec![pasted], &acp::PromptCapabilities::new());
 		assert_eq!(without.blocks.iter().filter_map(image).count(), 0);
 		assert_eq!((without.images.len(), without.dropped), (0, 4));
+	}
+
+	#[test]
+	fn mentions_end_before_punctuation_and_thai_run_on_to_them() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = fs::canonicalize(dir.path()).unwrap();
+		fs::create_dir(root.join("src")).unwrap();
+		for name in ["src/a.rs", "src/b.rs", "src/แผน.md", "src/c.rsครับ"] {
+			fs::write(root.join(name), "x").unwrap();
+		}
+		let names = |text: &str| -> Vec<String> {
+			build(text, &root, Vec::new(), &acp::PromptCapabilities::new())
+				.blocks
+				.into_iter()
+				.filter_map(|block| match block {
+					ContentBlock::ResourceLink(link) => Some(link.name),
+					_ => None,
+				})
+				.collect()
+		};
+		assert_eq!(names("แก้ @src/a.rs, (@src/b.rs) @src/b.rs)."), ["src/a.rs", "src/b.rs"]);
+		assert_eq!(names("ดู @src/a.rsครับ, แล้ว @src/b.rs)ด้วย"), [
+			"src/a.rs", "src/b.rs"
+		]);
+		assert_eq!(names("@src/แผน.mdครับ"), ["src/แผน.md"]);
+		assert_eq!(names("@src/c.rsครับ"), ["src/c.rsครับ"], "a file of that very name");
+		assert!(names("@src/ไม่มี @ครับ @. @src/a.rsx").is_empty(), "no folder in its place");
 	}
 
 	#[test]

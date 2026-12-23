@@ -1,0 +1,37 @@
+/* The bar over text selected in a chat (view/reply_bar.rs). */
+@layer defaults;
+
+:host(.tn-reply-bar) {
+	display: flex;
+	/* view/reply_bar.rs's ROOM counts on this height */
+	box-sizing: border-box;
+	height: 36px;
+	padding: 4px;
+	overflow: hidden;
+	border-radius: calc(var(--ctl-r) + 4px);
+	background: var(--pop-fill);
+	/* controls-lint: allow floating selection toolbar */
+	backdrop-filter: var(--pop-filter);
+	box-shadow: var(--pop-shadow);
+	zoom: var(--tn-zoom, 1);
+}
+
+:host {
+	.btn {
+		flex: none;
+		position: relative;
+		color: var(--t1);
+		& + .btn {
+			margin-left: 9px;
+			&::before {
+				content: "";
+				position: absolute;
+				left: -5px;
+				top: 6px;
+				bottom: 6px;
+				width: 1px;
+				background: var(--l2);
+			}
+		}
+	}
+}

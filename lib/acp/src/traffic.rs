@@ -3,7 +3,8 @@
 //! I/O runtime.
 //!
 //! The connection keeps the last [`CAPACITY`] messages, each
-//! [`redact`]ed and cut at [`MAX_JSON`] bytes, and with [`LOG_ENV`] set
+//! [`redact`]ed (and with the user's answers in secret form fields hidden)
+//! and cut at [`MAX_JSON`] bytes, and with [`LOG_ENV`] set
 //! appends every one (redacted, whole) to that file as a JSON line `{at, dir,
 //! json}`.
 //!
@@ -32,6 +33,8 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use stencil_thread::{Builder, Qos, Wake};
 
+use crate::acp;
+
 /// How many messages the connection keeps.
 pub const CAPACITY: usize = 2000;
 
@@ -45,6 +48,9 @@ pub const REDACTED: &str = "<redacted>";
 /// The environment variable naming a file every message is appended to;
 /// read once when the agent starts.
 pub const LOG_ENV: &str = "TERN_ACP_LOG";
+
+/// The agent asks the user to fill in a form.
+const ELICITATION: &str = acp::CLIENT_METHOD_NAMES.elicitation_create;
 
 /// Keys whose values are secrets anywhere in a message, compared ignoring
 /// ASCII case, `-` and `_` (`apiKey`, `api_key`, `api-key`, `X-Api-Key`).
@@ -249,6 +255,27 @@ struct State {
 	newest: u64,
 	/// Ordered records for the writer that owns the log file.
 	log:    Option<flume::Sender<LogRecord>>,
+	/// The agent's forms with secret fields not answered yet: the request's
+	/// id and those fields' names.
+	forms:  Vec<(Value, Vec<String>)>,
+}
+
+/// The names of the fields `form` (an `elicitation/create` request) marks
+/// secret: `_meta.codex.isSecret`.
+fn secret_fields(form: &Value) -> Vec<String> {
+	form
+		.pointer("/params/requestedSchema/properties")
+		.and_then(Value::as_object)
+		.into_iter()
+		.flatten()
+		.filter(|(_, schema)| {
+			schema
+				.pointer("/_meta/codex/isSecret")
+				.and_then(Value::as_bool)
+				== Some(true)
+		})
+		.map(|(name, _)| name.clone())
+		.collect()
 }
 
 /// Work delivered in the same order as the recorder's ring.
@@ -287,9 +314,34 @@ impl Recorder {
 	pub(crate) fn new(log: Option<PathBuf>, wake: Wake) -> Self {
 		let log = log.and_then(Log::start);
 		Self {
-			state: Mutex::new(State { ring: VecDeque::new(), newest: 0, log }),
+			state: Mutex::new(State { ring: VecDeque::new(), newest: 0, log, forms: Vec::new() }),
 			watchers: Arc::new(AtomicUsize::new(0)),
 			wake,
+		}
+	}
+
+	/// The secret fields message `value` answers: those of the agent's form it
+	/// is the response to. A form that comes in is remembered until then.
+	fn answered_secrets(&self, direction: Direction, value: &Value) -> Vec<String> {
+		let Some(id) = value.get("id") else {
+			return Vec::new();
+		};
+		match (direction, value.get("method").and_then(Value::as_str)) {
+			(Direction::In, Some(method)) if method == ELICITATION => {
+				let names = secret_fields(value);
+				if !names.is_empty() {
+					self.state.lock().forms.push((id.clone(), names));
+				}
+				Vec::new()
+			},
+			(Direction::Out, None) => {
+				let forms = &mut self.state.lock().forms;
+				forms
+					.iter()
+					.position(|(form, _)| form == id)
+					.map_or_default(|at| forms.swap_remove(at).1)
+			},
+			_ => Vec::new(),
 		}
 	}
 
@@ -308,9 +360,17 @@ impl Recorder {
 			let error = value.get("error").is_some_and(|error| !error.is_null());
 			(method, id, error)
 		});
+		let answers = value.map_or_default(|value| self.answered_secrets(direction, value));
 		let redacted = match value {
-			Some(value) if secrets(value) => {
+			Some(value) if !answers.is_empty() || secrets(value) => {
 				let mut copy = value.clone();
+				if let Some(content) = copy.pointer_mut("/result/content") {
+					for name in &answers {
+						if let Some(answer) = content.get_mut(name) {
+							*answer = Value::String(REDACTED.to_owned());
+						}
+					}
+				}
 				redact(&mut copy);
 				Cow::Owned(copy.to_string())
 			},
@@ -596,6 +656,34 @@ mod tests {
 		assert!(!kept[0].json.contains("AIza-test"));
 		assert!(kept[0].json.contains(REDACTED));
 		assert_eq!(kept[0].bytes, line.len());
+	}
+
+	#[test]
+	fn hides_what_the_user_typed_in_secret_form_fields() {
+		let recorder = recorder();
+		let ask = |id: usize, secret: bool| {
+			let meta = json!({ "codex": { "isSecret": secret } });
+			let form = json!({ "jsonrpc": "2.0", "id": id, "method": "elicitation/create",
+				"params": { "requestedSchema": { "properties": {
+					"question_0": { "type": "string", "_meta": meta },
+					"question_1": { "type": "string" } } } } });
+			record(&recorder, Direction::In, &form);
+		};
+		let answer = |id: usize| {
+			let reply = json!({ "jsonrpc": "2.0", "id": id, "result": { "action": "accept",
+				"content": { "question_0": "sk-fake", "question_1": "plain" } } });
+			record(&recorder, Direction::Out, &reply);
+			let shown = kept(&recorder).pop().unwrap().json;
+			serde_json::from_str::<Value>(&shown).unwrap()["result"]["content"].clone()
+		};
+		ask(1, true);
+		ask(2, false);
+		let plain = json!({ "question_0": "sk-fake", "question_1": "plain" });
+		assert_eq!(answer(2), plain);
+		assert_eq!(answer(1), json!({ "question_0": REDACTED, "question_1": "plain" }));
+		// An id the agent uses again names another form.
+		ask(1, false);
+		assert_eq!(answer(1), plain);
 	}
 
 	#[test]
