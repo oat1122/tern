@@ -1,7 +1,10 @@
-//! A team that works while nobody watches: what it may do without asking, and
-//! when it has to put a task aside instead.
+//! A team that works while nobody watches: when it starts, what it may do
+//! without asking, and who goes on when an agent's plan is used up.
 //!
-//! [`guard`] reads what a task changed. Tern does that itself, so a task never
-//! passes on an agent's word alone.
+//! Nobody is there to answer, so nothing here waits for the user: a round that
+//! was missed is skipped ([`job`]), a task that may not go on is put aside
+//! ([`guard`]), and one agent's work goes to another ([`handoff`]).
 
 pub mod guard;
+pub mod handoff;
+pub mod job;
