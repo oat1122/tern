@@ -101,6 +101,9 @@
 	.tn-team-f > .fld {
 		width: 260px;
 	}
+	.tn-team-f > .seg.mode-seg {
+		margin-right: 0;
+	}
 	.btn.dis {
 		opacity: 0.45;
 		pointer-events: none;
