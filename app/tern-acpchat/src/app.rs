@@ -420,19 +420,21 @@ struct Draft {
 /// What the view keeps between renders.
 struct Screen {
 	/// The `main` region's node cache.
-	main:  Main,
+	main:   Main,
 	/// Launch call and a separate node cache while reading its transcript.
-	child: Option<(String, Main)>,
+	child:  Option<(String, Main)>,
 	/// The welcome logo's bytes and blob id.
-	logo:  Option<(Vec<u8>, String)>,
+	logo:   Option<(Vec<u8>, String)>,
 	/// What pressing the last key again does, as a toast.
-	hint:  Option<String>,
+	hint:   Option<String>,
 	/// How many hints were given: each is a toast of its own.
-	hints: u64,
+	hints:  u64,
 	/// The field error last scrolled into view, by node id.
-	error: Option<String>,
+	error:  Option<String>,
+	/// The user's clock counts 12 hours.
+	hour12: bool,
 	/// Something changed since the last render.
-	dirty: bool,
+	dirty:  bool,
 }
 
 /// Leaving the chat: the armed Ctrl+C and the decided exit.
@@ -559,6 +561,7 @@ impl App {
 				hint: None,
 				hints: 0,
 				error: None,
+				hour12: ui.tern.caps().hour12,
 				dirty: true,
 			},
 			leave: Leave::default(),

@@ -92,7 +92,7 @@ fn write_log(path: &Path, text: &str) -> io::Result<()> {
 impl App {
 	/// Opens the prompt selector when this session has a rewindable prompt.
 	pub(super) fn open_rewind(&mut self) {
-		if let Some(picker) = Picker::rewind(&self.transcript) {
+		if let Some(picker) = Picker::rewind(&self.transcript, self.screen.hour12) {
 			self.overlays.open(picker);
 		}
 	}

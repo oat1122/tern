@@ -103,6 +103,28 @@ fn underscore_flanking_reads_whole_cjk_characters_and_full_width_punctuation() {
 }
 
 #[test]
+fn star_emphasis_ends_at_punctuation_beside_scripts_without_spaces() {
+	for (src, shown) in [
+		("**ข้อความ (วงเล็บ)**ครับ", "<strong>ข้อความ (วงเล็บ)</strong>ครับ"),
+		("ลดไป**50%**แล้ว", "ลดไป<strong>50%</strong>แล้ว"),
+		("**`cargo test`**ผ่าน", "<strong><code>cargo test</code></strong>ผ่าน"),
+		("ครับ**(สำคัญ)** จบ", "ครับ<strong>(สำคัญ)</strong> จบ"),
+		("ดู*\"คำ\"*ต่อ", "ดู<em>\"คำ\"</em>ต่อ"),
+		("中**《重点》**文", "中<strong>《重点》</strong>文"),
+		// Every run here could both open and close.
+		(
+			"ก**\"หนึ่ง\"**ข**(สอง)**ค **สาม**",
+			"ก<strong>\"หนึ่ง\"</strong>ข<strong>(สอง)</strong>ค <strong>สาม</strong>",
+		),
+	] {
+		assert_eq!(render(src), shown);
+	}
+	// Spaced scripts keep CommonMark's rule, and a space still ends nothing.
+	assert_eq!(render("**text (note)**more"), "**text (note)**more");
+	assert_eq!(render("ราคา ** 50% ** บาท"), "ราคา ** 50% ** บาท");
+}
+
+#[test]
 fn emphasis_rule_of_three_and_leftover_delimiters() {
 	assert_eq!(render("*foo**bar**baz*"), "<em>foo<strong>bar</strong>baz</em>");
 	assert_eq!(render("**foo*"), "*<em>foo</em>");
@@ -203,6 +225,21 @@ fn bare_autolinks_trim_and_respect_left_boundaries() {
 	assert_eq!(render("*https://a.b/c*"), "<em><a https://a.b/c>https://a.b/c</a></em>");
 	assert_eq!(render("mail me@x.org. or a@b"), "mail <a mailto:me@x.org>me@x.org</a>. or a@b");
 	assert_eq!(render("[see http://a.b](x)"), "<a x>see http://a.b</a>");
+}
+
+#[test]
+fn a_bare_link_in_parentheses_ends_there_when_the_text_runs_on_without_a_space() {
+	assert_eq!(render("(https://a.b/c)ครับ"), "(<a https://a.b/c>https://a.b/c</a>)ครับ");
+	assert_eq!(
+		render("**(https://a.b/c)**ครับ"),
+		"<strong>(<a https://a.b/c>https://a.b/c</a>)</strong>ครับ"
+	);
+	// Its own parentheses and letters stay.
+	for url in
+		["https://a.b/ไทย/path", "https://a.b/A_(b)", "https://a.b/A_(b)ไทย", "https://a.b/c)d"]
+	{
+		assert_eq!(render(url), format!("<a {url}>{url}</a>"));
+	}
 }
 
 #[test]

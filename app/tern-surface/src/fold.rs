@@ -640,7 +640,9 @@ fn sync_shots_dom(cx: &mut Cx<'_>, key: &str) {
 /// (`div.sf-deco.sf-work-more`) under the head and its pictures, over the
 /// lines that show: the icons of their tools, first seen first, up to
 /// [`More::ICONS`], and their count ("+12"); a click lines them up, as one
-/// on the head does. A thought step held reads a brain.
+/// on the head does. A thought step held reads a brain; the icon of a kind
+/// with a failed step is coloured as that step's line would be, and always
+/// among those shown.
 struct More {
 	el:    NodeId,
 	icons: [NodeId; Self::ICONS],
@@ -672,18 +674,25 @@ impl More {
 		if plan.first().is_none_or(|item| !item.more) {
 			return;
 		}
-		let mut kinds: Vec<Option<Icon>> = Vec::with_capacity(Self::ICONS);
+		let mut kinds: Vec<(Option<Icon>, bool)> = Vec::with_capacity(Self::ICONS);
 		for (step, _) in steps.iter().zip(plan).filter(|(_, p)| p.held > 0) {
-			let icon = step.icon();
-			if !kinds.contains(&icon) {
-				kinds.push(icon);
-				if kinds.len() == Self::ICONS {
-					break;
-				}
+			let (icon, failed) = (step.icon(), step.failed());
+			match kinds.iter_mut().find(|(kind, _)| *kind == icon) {
+				Some((_, any)) => *any |= failed,
+				None => kinds.push((icon, failed)),
 			}
 		}
+		if let Some(at) = kinds
+			.iter()
+			.skip(Self::ICONS)
+			.position(|&(_, failed)| failed)
+			&& !kinds[..Self::ICONS].iter().any(|&(_, failed)| failed)
+		{
+			kinds.swap(Self::ICONS - 1, Self::ICONS + at);
+		}
 		for (i, (&ic, shown)) in self.icons.iter().zip(&mut self.shown).enumerate() {
-			let icon = kinds.get(i).copied().flatten();
+			let (icon, failed) = kinds.get(i).copied().unwrap_or_default();
+			ui.toggle_class(ic, "failed", failed);
 			if *shown != icon {
 				chips::set_icon(ui, ic, icon);
 				*shown = icon;
@@ -3267,6 +3276,15 @@ impl Step {
 			Act::Thoughts => Some(Icon::Brain),
 			Act::Call(c) => c.icon,
 			Act::Event(e) => Some(e.icon),
+		}
+	}
+
+	/// Whether its line shows it as failed.
+	fn failed(&self) -> bool {
+		match &self.act {
+			Act::Thoughts => false,
+			Act::Call(c) => c.status == "error",
+			Act::Event(e) => e.state == Some("error"),
 		}
 	}
 

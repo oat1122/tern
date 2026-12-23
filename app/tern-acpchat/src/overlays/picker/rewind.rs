@@ -3,11 +3,12 @@
 use jiff::{Timestamp, tz::TimeZone};
 
 use super::{Pick, Picker, Row};
-use crate::{model::Entry, transcript::Transcript};
+use crate::{model::Entry, transcript::Transcript, view::clock};
 
 impl Picker {
-	/// Lists every prompt, newest first.
-	pub fn rewind(transcript: &Transcript) -> Option<Self> {
+	/// Lists every prompt, newest first, with its time on a 12-hour clock if
+	/// `hour12`.
+	pub fn rewind(transcript: &Transcript, hour12: bool) -> Option<Self> {
 		let zone = TimeZone::system();
 		let mut picker = Self::new(
 			"rewind",
@@ -29,7 +30,7 @@ impl Picker {
 					.ok()
 					.filter(|&at| at > 0)
 					.and_then(|at| Timestamp::from_millisecond(at).ok())
-					.map(|at| at.to_zoned(zone.clone()).strftime("%I:%M %p").to_string());
+					.map(|at| clock(&at.to_zoned(zone.clone()), hour12));
 				Some(Row {
 					id: entry.to_string(),
 					label: user.text.lines().next().unwrap_or_default().to_owned(),
@@ -63,7 +64,7 @@ mod tests {
 		let first = chat.push(Entry::User(User::new("same".into(), 0, 1000)));
 		chat.notice(Tone::Info, "done");
 		let last = chat.push(Entry::User(User::new("same".into(), 0, 2000)));
-		let mut picker = Picker::rewind(&chat).unwrap();
+		let mut picker = Picker::rewind(&chat, false).unwrap();
 		assert!(
 			matches!(picker.key_press(&Key::named("enter")), Step::Finish(Effect::Rewind(i)) if i == last)
 		);

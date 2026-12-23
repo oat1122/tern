@@ -39,22 +39,6 @@
 	li > .li-t > ol {
 		margin: 5px 0 0;
 	}
-	ul.tasks li ul {
-		list-style-type: disc;
-		padding-left: 22px;
-		li {
-			display: list-item;
-			padding-left: 3px;
-		}
-		&.tasks {
-			list-style-type: none;
-			padding-left: 0;
-			li {
-				display: flex;
-				padding-left: 0;
-			}
-		}
-	}
 	pre code {
 		font: inherit;
 		background: none;

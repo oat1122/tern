@@ -291,8 +291,9 @@ impl App {
 
 	/// A new session at the user's word: from the running agent, else from a
 	/// new run of the one that exited. The open conversation stays until the
-	/// new session opens.
+	/// new session opens; what was queued for it goes back to the composer.
 	pub(super) fn start_over(&mut self) {
+		self.unqueue_all();
 		if self.agent.client.is_some() || self.agent.install.is_some() {
 			self.new_session();
 		} else {
