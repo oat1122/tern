@@ -852,6 +852,12 @@ impl Team {
 		self.close();
 	}
 
+	/// Member `at` runs again. What waits for the user since it left goes on
+	/// once they say so.
+	pub fn back(&mut self, at: usize) {
+		self.members[at].gone = false;
+	}
+
 	/// What member `at`, between turns, is to hear now; it counts as working
 	/// from here.
 	pub fn next_prompt(&mut self, at: usize) -> Option<String> {

@@ -1772,3 +1772,120 @@ fn a_sent_tab_opens_with_its_splits_sizes_focus_name_and_color() {
 	assert_eq!(tab.name.as_deref(), Some("work"));
 	assert_eq!(tab.color, Some(TabColor::Teal));
 }
+
+/// A window attached to a daemon that only notes what it is asked.
+#[cfg(desktop)]
+fn joined() -> (Session, Arc<Mutex<Vec<crate::daemon::wire::Request>>>) {
+	use crate::daemon::{client, identity::Identity, wire::VERSION};
+
+	let (client, sent) = client::recording(VERSION, None);
+	let mut session = Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true);
+	session.attach(client, Welcome {
+		ids:      1,
+		layout:   None,
+		identity: Identity::local(),
+		conn:     1,
+		build:    None,
+		version:  VERSION,
+		plugins:  None,
+		window:   Some(String::new()),
+	});
+	session.set_wake(stencil_thread::Wake::Noop);
+	(session, sent)
+}
+
+/// Starts a team of three chats in `session`; their blocks.
+#[cfg(desktop)]
+fn crewed(session: &mut Session) -> Vec<u64> {
+	use crate::team::Role;
+
+	let member = |name: &str, role| (name.to_owned(), role, String::from("tern acp claude"));
+	session
+		.start_team("ship it".into(), vec![
+			member("Lead", Role::Lead),
+			member("Builder", Role::Builder),
+			member("Reviewer", Role::Reviewer),
+		])
+		.expect("a team starts");
+	let team = session.team.as_ref().expect("a team");
+	team.members.iter().map(|m| m.pane).collect()
+}
+
+#[cfg(desktop)]
+#[test]
+fn a_lost_daemon_takes_no_member_from_the_team_and_no_message_that_waited() {
+	use stencil_term::{Inbox, Screen, Terminal};
+
+	use crate::session::tests::Played;
+
+	let (mut session, _sent) = joined();
+	let panes = crewed(&mut session);
+	session.poll();
+	assert!(session.pane(panes[0]).unwrap().agent.prompt.is_some(), "the goal waits for the chat");
+	let gone = |session: &Session| {
+		let team = session.team.as_ref().unwrap();
+		team.members.iter().map(|m| m.gone).collect::<Vec<_>>()
+	};
+
+	session.drop_terminals(LOCAL, "lost");
+	session.poll();
+	assert_eq!(gone(&session), [false; 3]);
+	assert!(session.pane(panes[0]).unwrap().agent.prompt.is_some());
+
+	for &id in &panes {
+		let pane = session.pane_mut(id).unwrap();
+		pane.term = Some(Terminal::remote(Screen::new(80, 24), Played, &Inbox::new()));
+		(pane.error, pane.lost) = (None, false);
+	}
+	session.poll();
+	assert_eq!(gone(&session), [false; 3]);
+
+	// One whose program could not start is gone, until it runs again.
+	session.pane_mut(panes[1]).unwrap().error = Some("no such agent".into());
+	session.poll();
+	assert_eq!(gone(&session), [false, true, false]);
+	session.pane_mut(panes[1]).unwrap().error = None;
+	session.poll();
+	assert_eq!(gone(&session), [false; 3]);
+}
+
+#[cfg(desktop)]
+#[test]
+fn a_chat_whose_agent_ended_is_no_member_until_it_runs_again() {
+	use stencil_encoding::base64::{Engine as _, STANDARD};
+	use stencil_term::{Inbox, Screen, Terminal};
+
+	use crate::session::tests::Played;
+
+	let (mut session, _sent) = joined();
+	let panes = crewed(&mut session);
+	for (said, gone) in [("running", false), ("ended", true), ("running", false)] {
+		let mut screen = Screen::new(80, 24);
+		let said = STANDARD.encode(said);
+		screen.feed(format!("\x1b]1337;SetUserVar=tern_acp_agent={said}\x07").as_bytes());
+		session.pane_mut(panes[1]).unwrap().term =
+			Some(Terminal::remote(screen, Played, &Inbox::new()));
+		session.poll();
+		assert_eq!(session.team.as_ref().unwrap().members[1].gone, gone);
+	}
+}
+
+#[cfg(desktop)]
+#[test]
+fn a_message_wakes_the_member_that_sleeps() {
+	use crate::daemon::wire::Request;
+
+	let (mut session, sent) = joined();
+	let panes = crewed(&mut session);
+	session.pane_mut(panes[0]).unwrap().hibernated = true;
+	session.poll();
+	let sent = sent.lock();
+	let woken: Vec<u64> = sent
+		.iter()
+		.filter_map(|r| match r {
+			Request::Wake { pane, .. } => Some(*pane),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(woken, [native(panes[0])]);
+}

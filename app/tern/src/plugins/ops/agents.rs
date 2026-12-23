@@ -269,6 +269,11 @@ fn ready(pane: &Pane, prompt: &str) -> Result<Option<Delivery>, String> {
 pub fn poll(session: &mut Session) -> bool {
 	let mut changed = false;
 	for pane in &mut session.panes {
+		// A prompt not handed over yet waits for the daemon to come back;
+		// whether one handed over was taken up, nobody saw.
+		if pane.lost && pane.agent.prompt.is_some() {
+			continue;
+		}
 		if exited(pane) {
 			changed |= pane.agent.prompt.is_some()
 				|| pane.agent.pending

@@ -121,28 +121,34 @@ impl Session {
 	}
 
 	/// Follows the members' turns and hands the idle ones their next message
-	/// ([`crate::plugins::ops::agents::poll`] delivers it). Whether the team
-	/// changed.
+	/// ([`crate::plugins::ops::agents::poll`] delivers it), waking those that
+	/// sleep. Whether the team changed.
 	pub(super) fn poll_team(&mut self) -> bool {
 		let Some(team) = self.team.as_mut().filter(|team| team.live()) else {
 			return false;
 		};
-		let mut changed = false;
+		let (mut changed, mut lost) = (false, false);
+		let mut asleep = Vec::new();
 		for at in 0..team.members.len() {
-			if team.members[at].gone {
+			let id = team.members[at].pane;
+			let pane = self.panes.iter_mut().find(|p| p.id == id);
+			// Out of reach, it may still work.
+			if pane.as_ref().is_some_and(|p| p.lost) {
+				lost = true;
 				continue;
 			}
-			let id = team.members[at].pane;
-			let Some(pane) = self
-				.panes
-				.iter_mut()
-				.find(|p| p.id == id)
-				.filter(|p| !exited(p))
-			else {
-				team.left(at);
-				changed = true;
+			let gone = team.members[at].gone;
+			let Some(pane) = pane.filter(|p| !exited(p) && !p.agent_ended()) else {
+				if !gone {
+					team.left(at);
+					changed = true;
+				}
 				continue;
 			};
+			if gone {
+				team.back(at);
+				changed = true;
+			}
 			let idle = state(pane) == "idle";
 			team.observe(at, !idle);
 			if idle
@@ -152,9 +158,16 @@ impl Session {
 				pane.agent.prompt = Some(prompt);
 				pane.agent.pending = true;
 				changed = true;
+				if pane.hibernated {
+					asleep.push(id);
+				}
 			}
 		}
-		changed | team.watch()
+		changed |= !lost && team.watch();
+		for id in asleep {
+			self.wake_pane(id);
+		}
+		changed
 	}
 
 	/// Interrupts nothing by itself: ends the team and answers the blocks of

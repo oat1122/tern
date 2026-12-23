@@ -33,6 +33,9 @@ pub const SESSION_VAR: &str = "tern_acp_session";
 /// The user variable naming the session a message just went to, as `<n>
 /// <agent>:<session>`; `n` counts, so two to the same session differ.
 pub const SENT_VAR: &str = "tern_acp_sent";
+/// The user variable saying whether the chat's agent runs: `running`, or
+/// `ended` while the chat stands without one.
+pub const AGENT_VAR: &str = "tern_acp_agent";
 
 /// Environment variable carrying the per-terminal OSC 7577 token.
 pub const RESUME_TOKEN_ENV: &str = "OSC7577_TOKEN";

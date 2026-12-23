@@ -213,6 +213,7 @@ impl App {
 	/// Installs the adapter on a thread when it's missing or outdated, else
 	/// spawns the agent.
 	pub(super) fn install_or_spawn(&mut self) {
+		self.agent.ended = false;
 		let agent = &self.launch.agent;
 		let Some(target) = self.install_target() else {
 			return self.spawn();
@@ -307,6 +308,7 @@ impl App {
 							self.spawn();
 						},
 						Err(err) => {
+							self.agent.ended = true;
 							let mut actions = vec![CardAction::RetryInstall];
 							if self.launch.agent.source == Source::BuiltIn {
 								actions.push(CardAction::Passthrough);
@@ -350,6 +352,7 @@ impl App {
 			.contains(Traffic::KEY)
 			.then(|| LogView { after: 0, _watch: client.watch_traffic() });
 		self.agent.last_run = None;
+		self.agent.ended = false;
 		self.agent.quota = super::Quota::default();
 		self.agent.client = Some(client);
 		self.agent.spec = Some(spec);
@@ -380,6 +383,7 @@ impl App {
 
 	/// The agent couldn't start: an exit card with Restart.
 	fn failed_to_start(&mut self, err: String) {
+		self.agent.ended = true;
 		self.transcript.error(
 			stencil_i18n::tr!("app_agent.couldn_t_start", agent = self.name()),
 			None,

@@ -181,6 +181,9 @@ pub struct Pane {
 	pub exited:               Option<i32>,
 	/// Why the program could not start.
 	pub error:                Option<String>,
+	/// The daemon it ran in is out of reach ([`Self::error`] says so): the
+	/// program may go on there, and is back once the daemon is.
+	pub lost:                 bool,
 	/// What its program signalled ([`PaneSignals`]).
 	pub signals:              PaneSignals,
 	/// Its agent and the prompt handed to it ([`AgentTurn`]).
@@ -601,6 +604,17 @@ impl Pane {
 		handles.handle
 	}
 
+	/// Whether its chat stands without its agent, which exited or could not
+	/// start: the program goes on, but takes no prompt.
+	pub(super) fn agent_ended(&self) -> bool {
+		self.term.as_ref().is_some_and(|term| {
+			let vars = term.screen().user_vars();
+			vars
+				.iter()
+				.any(|(name, value)| name == shell_events::AGENT_VAR && value == "ended")
+		})
+	}
+
 	/// Keep orphaned text in the pane's local draft editor. Neither a shell
 	/// nor a later, unrelated chat inherits its queued Returns.
 	pub(super) fn recover_wake_input(&mut self) {
@@ -680,6 +694,7 @@ impl Pane {
 		self.agent.carly_turn = false;
 		self.exited = None;
 		self.error = None;
+		self.lost = false;
 		self.commands.running = None;
 		self.signals.progress = None;
 		self.title.clear();
@@ -1160,6 +1175,7 @@ impl Pane {
 			surfaced: false,
 			exited: None,
 			error: None,
+			lost: false,
 			signals: PaneSignals {
 				alert:        None,
 				bells:        0,

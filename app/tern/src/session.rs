@@ -1757,6 +1757,7 @@ impl Session {
 			pane.term = Some(term);
 			pane.ended = None;
 			pane.error = None;
+			pane.lost = false;
 			// A browser tab has nothing after: it spawns through the daemon only.
 			#[cfg(native)]
 			return;
@@ -1911,6 +1912,7 @@ impl Session {
 				pane.term = Some(term);
 				pane.ended = None;
 				pane.error = None;
+				pane.lost = false;
 				self.sync_panes_here();
 			},
 			Err(error) => {

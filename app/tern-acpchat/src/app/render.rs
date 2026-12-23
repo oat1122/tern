@@ -6,6 +6,7 @@ use tern_sdk::{View, ui, wire::RevealAt};
 use super::{App, DIALOG_ID, INPUT_ID, Ui, input::EXIT_ARM};
 use crate::{
 	config::{choices, current_name, select_of},
+	osc,
 	transcript::now_ms,
 	view::{Context, dock},
 };
@@ -203,6 +204,11 @@ impl App {
 		if let Err(err) = ui.tern.render(ui.sf, view) {
 			tracing::warn!(%err, "rendering the chat failed");
 			return;
+		}
+		let ended = self.agent.ended;
+		if self.agent.told.replace(ended) != Some(ended) {
+			let said = if ended { "ended" } else { "running" };
+			ui.raw(&osc::user_var(osc::AGENT_VAR, said));
 		}
 		let focus = self
 			.overlays
