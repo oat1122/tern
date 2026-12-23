@@ -24,8 +24,7 @@ use stencil_ui::{Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, 
 use tern_icons::Icon;
 
 use super::{
-	Tern,
-	agent_tiles::{self, Offer},
+	Tern, agent_tiles,
 	reactive::{self, Change, Phase, Reaction},
 };
 use crate::{
