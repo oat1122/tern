@@ -148,7 +148,12 @@ impl App {
 						};
 						self.adopt(ui, r.session_id, r.modes, r.config_options, default.as_deref());
 					},
-					Err(err) => self.malformed("session/new", &err),
+					Err(err) => {
+						self.malformed("session/new", &err);
+						if self.session.id.is_some() {
+							self.unqueue_all();
+						}
+					},
 				}
 			},
 			Pending::Load(id) => match serde_json::from_value::<acp::LoadSessionResponse>(result) {
@@ -177,7 +182,12 @@ impl App {
 					self.transcript.forget_rewind_context();
 					self.adopt(ui, r.session_id, r.modes, r.config_options, None);
 				},
-				Err(err) => self.malformed("session/fork", &err),
+				Err(err) => {
+					self.malformed("session/fork", &err);
+					if self.session.id.is_some() {
+						self.unqueue_all();
+					}
+				},
 			},
 			Pending::Newest => match serde_json::from_value::<acp::ListSessionsResponse>(result) {
 				Ok(r) => match r
@@ -328,7 +338,9 @@ impl App {
 			},
 			Pending::New(..) | Pending::Fork => {
 				self.session_error(err);
-				if self.session.id.is_none() && matches!(request.what, Pending::Fork) {
+				if self.session.id.is_some() {
+					self.unqueue_all();
+				} else if matches!(request.what, Pending::Fork) {
 					self.new_session();
 				}
 			},
@@ -390,6 +402,8 @@ impl App {
 						.into_owned(),
 				);
 			},
+			// What was written for it doesn't go to the one that stays.
+			Pending::New(..) | Pending::Fork => self.unqueue_all(),
 			Pending::Newest => self.new_session(),
 			Pending::Sessions => self.overlays.feed(
 				picker::SESSIONS,

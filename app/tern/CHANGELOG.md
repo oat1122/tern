@@ -150,6 +150,13 @@ versions (`src/changelog.rs`).
 - The composer's expand button covered the end of the first line
 - Bold Thai text looked the same as regular text, and `**bold (note)**` right before a Thai, Chinese or Japanese word showed its asterisks
 - A link in parentheses took in the Thai text after it and opened the wrong page
+- Answers you typed in an agent's secret form fields were readable in `/log`
+- `/new` and Rewind sent queued prompts to the new conversation; they now go back to the composer, also when the new one can't open
+- An agent's question could still pop up after you pressed Stop
+- An unsent draft was lost when you pressed ↑ for an earlier prompt and typed on; undo now brings it back
+- After a Rewind, an agent's `/` command sent first could reach it as plain text
+- `@file` followed by a comma or by Thai text without a space was not attached
+- Message times ignored a 24-hour system clock
 - In lists that mix checkboxes with plain or numbered items, text fell below its checkbox and bullets went missing
 
 #### Tabs

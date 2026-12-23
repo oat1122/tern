@@ -35,6 +35,17 @@ impl App {
 			},
 			None => return,
 		}
-		self.draft.composer.set(text, None);
+		// What was queued to follow the old conversation comes after it.
+		let mut draft = text;
+		for prompt in std::mem::take(&mut self.prompts.queue) {
+			if !prompt.text.is_empty() {
+				draft.push('\n');
+				draft.push_str(&prompt.text);
+			}
+			for attachment in prompt.attachments {
+				self.draft.composer.attach(attachment);
+			}
+		}
+		self.draft.composer.set(draft, None);
 	}
 }

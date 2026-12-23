@@ -12,7 +12,7 @@
 use jiff::{Timestamp, tz::TimeZone};
 use tern_sdk::ui::{self, Actions, Node, Span};
 
-use super::{Action, Context, attachment, compact, duration, grouped, money, tools};
+use super::{Action, Context, attachment, clock, compact, duration, grouped, money, tools};
 use crate::{
 	model::{
 		Block, CardAction, Compaction, CompactionStatus, Entry, Notice, SetupState, Thinking, Tone,
@@ -104,7 +104,7 @@ pub fn entry(
 	let node = match &item.entry {
 		Entry::Turn(turn) => return self::turn(transcript, turn, item.id, key, cx),
 		Entry::Welcome => super::welcome::node(key, cx),
-		Entry::User(user) => user_node(user, index, key),
+		Entry::User(user) => user_node(user, index, key, cx.hour12),
 		Entry::Notice { tone, text, href } => {
 			let mut span = Span::new(text.as_str());
 			if let Some(href) = href {
@@ -121,7 +121,7 @@ pub fn entry(
 }
 
 /// A prompt's card offers Edit (rewinding to it) beside Copy.
-fn user_node(user: &User, index: usize, key: &str) -> Node<Msg> {
+fn user_node(user: &User, index: usize, key: &str, hour12: bool) -> Node<Msg> {
 	// The hover footer: `⧉ ✎ · 09:45 PM`, Copy and Edit then the time sent.
 	let mut tools = ui::row()
 		.key("tools")
@@ -151,10 +151,17 @@ fn user_node(user: &User, index: usize, key: &str) -> Node<Msg> {
 	{
 		let at = at.to_zoned(TimeZone::system());
 		tools = tools.child(ui::text("·").key("dot")).child(
-			ui::text(Span::new(at.strftime("%I:%M %p").to_string()).style("dim"))
+			ui::text(Span::new(clock(&at, hour12)).style("dim"))
 				.key("time")
 				.role("omp.user.time")
-				.title(at.strftime("%-m/%-d/%Y, %-I:%M:%S %p").to_string()),
+				.title(
+					at.strftime(if hour12 {
+						"%Y-%m-%d %-I:%M:%S %p"
+					} else {
+						"%Y-%m-%d %H:%M:%S"
+					})
+					.to_string(),
+				),
 		);
 	}
 	let mut card = ui::card()
@@ -327,7 +334,7 @@ fn turn(
 	}
 	// A turn ends once it took its time; a steer's segment never does.
 	if turn.took.is_some() {
-		out.part(end, footer(turn, entry));
+		out.part(end, footer(turn, entry, cx.hour12));
 	}
 	if let Some(line) = turn.status_line.as_deref().filter(|l| !l.trim().is_empty()) {
 		out.part(
@@ -625,7 +632,7 @@ fn compaction(transcript: &Transcript, c: &Compaction, cx: &Context<'_>) -> Node
 /// As omp's, it leads with Copy (`omp.turn.copy`), which a long press offers
 /// too, and the visible line ends with the output rate and when the reply
 /// finished; the title adds the cache and the time to first output.
-fn footer(turn: &Turn, entry: u64) -> Node<Msg> {
+fn footer(turn: &Turn, entry: u64, hour12: bool) -> Node<Msg> {
 	let row = ui::row()
 		.key("usage")
 		.role("omp.turn.usage")
@@ -657,7 +664,7 @@ fn footer(turn: &Turn, entry: u64) -> Node<Msg> {
 	{
 		let at = at.to_zoned(TimeZone::system());
 		tail.push_str(" · ");
-		tail.push_str(&at.strftime("%I:%M %p").to_string());
+		tail.push_str(&clock(&at, hour12));
 	}
 	let Some(tokens) = turn.usage else {
 		return row
