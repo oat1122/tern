@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The commands, as `tern <command>` (`crate::completion` completes each).
-pub(crate) const COMMANDS: [&str; 36] = [
+pub(crate) const COMMANDS: [&str; 37] = [
 	"ls",
 	"inspect",
 	"new",
@@ -57,6 +57,7 @@ pub(crate) const COMMANDS: [&str; 36] = [
 	"process",
 	"agents",
 	"team",
+	"problem",
 	"events",
 	"open",
 	"db",
@@ -74,7 +75,7 @@ pub(crate) const COMMANDS: [&str; 36] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 60] = [
+pub(crate) const SYNTAX: [(&str, &str); 63] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -111,6 +112,9 @@ pub(crate) const SYNTAX: [(&str, &str); 60] = [
 	("team", "tern team done|block TASK TEXT|-"),
 	("team", "tern team pass|reject TASK TEXT|-"),
 	("team", "tern team send NAME TEXT|-"),
+	("problem", "tern problem [--all]                      "),
+	("problem", "tern problem add [--at PATH[:LINE]] [--note TEXT] [--warning] TITLE|-"),
+	("problem", "tern problem fixed NUMBER [TEXT|-]"),
 	("events", "tern events [--filter KIND,...]           "),
 	("open", "tern open [--split right|down|--tab|--preview] [--wait] PATH[:LINE[:COL]]..."),
 	(
@@ -179,6 +183,9 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	None,
+	Some("daemon.cli.problem_summary"),
+	None,
+	None,
 	Some("daemon.cli.events_summary"),
 	None,
 	None,
@@ -221,7 +228,7 @@ fn block_note() -> std::borrow::Cow<'static, str> {
 }
 
 /// Details of the commands that have more to say than their syntax.
-const DETAILS: [(&str, &str); 19] = [
+const DETAILS: [(&str, &str); 20] = [
 	("record", "daemon.cli.record_details"),
 	("move", "daemon.cli.move_details"),
 	("download", "daemon.cli.download_details"),
@@ -231,6 +238,7 @@ const DETAILS: [(&str, &str); 19] = [
 	("quick", "daemon.cli.quick_details"),
 	("wait", "daemon.cli.wait_details"),
 	("agents", "daemon.cli.agents_details"),
+	("problem", "daemon.cli.problem_details"),
 	("pip", "daemon.cli.pip_details"),
 	("dock", "daemon.cli.dock_details"),
 	("park", "daemon.cli.park_details"),
@@ -288,9 +296,10 @@ fn usage(name: &str) -> String {
 		text.push_str(&crate::i18n::tf(details, &[]));
 	}
 	// The plugins directory, restarts and the quick terminal are the
-	// machine's, not a window's, and reopen names its windows itself;
-	// transfers go to the window showing the pane.
-	if !matches!(name, "plugin" | "restart" | "reopen" | "quick" | "download" | "upload") {
+	// machine's, not a window's, problems a project's, and reopen names its
+	// windows itself; transfers go to the window showing the pane.
+	if !matches!(name, "plugin" | "restart" | "reopen" | "quick" | "download" | "upload" | "problem")
+	{
 		text.push_str("\n\n");
 		text.push_str(&window_note());
 	}
@@ -299,7 +308,7 @@ fn usage(name: &str) -> String {
 }
 
 /// Flags that take a value.
-const VALUED: [&str; 20] = [
+const VALUED: [&str; 22] = [
 	"--window",
 	"--cwd",
 	"--until",
@@ -320,6 +329,8 @@ const VALUED: [&str; 20] = [
 	"--files",
 	"--with",
 	"--reviewer",
+	"--at",
+	"--note",
 ];
 /// The flags of a block's launch.
 const LAUNCH: [&str; 3] = ["--cwd", "--keep-open", "--end-on-success"];
@@ -393,6 +404,99 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		print_json(&reply)?;
 	} else {
 		out(reply.trim_end());
+	}
+	Ok(ExitCode::SUCCESS)
+}
+
+/// `tern problem`: the problems agents found in the project of the current
+/// folder ([`crate::problems`]). It needs no window: they are in a file.
+fn problem(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
+	use crate::{
+		daemon::identity::PANE_ENV,
+		problems::{self, Error, Found, Severity, Store},
+	};
+	let wrong = || Fail::Usage(stencil_i18n::tr!("daemon.cli.problem_wrong_call").into_owned());
+	let failed = |error: Error| match error {
+		Error::Io(error) => Fail::Io(error),
+		error => Fail::Io(io::Error::other(error)),
+	};
+	args.allow(match words {
+		[] => &["--all"],
+		["add", ..] => &["--at", "--note", "--warning"],
+		_ => &[],
+	})?;
+	let text = |words: &[&str]| -> Result<String, Fail> {
+		match words {
+			["-"] => Ok(io::read_to_string(io::stdin())?),
+			words => Ok(words.join(" ")),
+		}
+	};
+	let store = Store::of(&std::env::current_dir()?).ok_or_else(|| failed(Error::Nowhere))?;
+	let problems = match words {
+		[] => {
+			let mut problems = store.read()?;
+			problems.retain(|problem| args.has("--all") || problem.fixed.is_none());
+			problems
+		},
+		["add", title @ ..] if !title.is_empty() => {
+			// Read from standard input, the title is the first line and the
+			// rest says more.
+			let given = text(title)?;
+			let (title, more) = given.trim().split_once('\n').unwrap_or((given.trim(), ""));
+			let found = Found {
+				title:    title.to_owned(),
+				note:     args.value("--note").unwrap_or(more).to_owned(),
+				place:    args.value("--at").map(str::to_owned),
+				severity: if args.has("--warning") {
+					Severity::Warning
+				} else {
+					Severity::Error
+				},
+				who:      String::new(),
+				pane:     std::env::var(PANE_ENV)
+					.ok()
+					.and_then(|pane| pane.parse().ok()),
+				at:       problems::now(),
+			};
+			vec![store.report(found).map_err(failed)?]
+		},
+		["fixed", id, how @ ..] => {
+			let id = id
+				.trim_start_matches('#')
+				.parse::<u32>()
+				.map_err(|_| wrong())?;
+			vec![store.fixed(id, &text(how)?, "").map_err(failed)?]
+		},
+		_ => return Err(wrong()),
+	};
+	if json {
+		let rows: Vec<_> = problems
+			.iter()
+			.map(|problem| {
+				serde_json::json!({
+					"id": problem.id,
+					"seen": problem.seen,
+					"found": &problem.found,
+					"fixed": words.first() == Some(&"fixed") || problem.fixed.is_some(),
+				})
+			})
+			.collect();
+		print_json(&rows)?;
+		return Ok(ExitCode::SUCCESS);
+	}
+	match (words, &problems[..]) {
+		(["add", ..], [problem]) => out(&stencil_i18n::tr!(
+			"daemon.cli.problem_added",
+			id = problem.id,
+			title = stencil_i18n::Arg::display(&problem.found.title),
+		)),
+		(["fixed", ..], [problem]) => out(&stencil_i18n::tr!(
+			"daemon.cli.problem_fixed",
+			id = problem.id,
+			title = stencil_i18n::Arg::display(&problem.found.title),
+		)),
+		(_, []) => out(&stencil_i18n::tr!("daemon.cli.problem_none")),
+		(_, problems) => out(problems::told(problems).trim_end()),
 	}
 	Ok(ExitCode::SUCCESS)
 }
@@ -1243,6 +1347,7 @@ fn run(name: &str, args: &Args) -> Result<ExitCode, Fail> {
 			Ok(ExitCode::SUCCESS)
 		},
 		("team", rest) => team(args, rest, json),
+		("problem", rest) => problem(args, rest, json),
 		("events", []) => {
 			args.allow(&["--filter"])?;
 			let events = match args.value("--filter") {

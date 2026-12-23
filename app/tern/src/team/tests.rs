@@ -123,6 +123,7 @@ fn a_task_sent_back_too_often_waits_for_the_user() {
 				.queue
 				.back()
 				.expect("the review")
+				.text
 				.contains("because")
 		);
 	}
@@ -136,6 +137,7 @@ fn a_task_sent_back_too_often_waits_for_the_user() {
 			.queue
 			.back()
 			.expect("a word")
+			.text
 			.contains("use the old table")
 	);
 }
@@ -327,4 +329,116 @@ fn what_members_hand_each_other_is_noted_as_letters() {
 		.act(ANN, Act::Send { to: "Bob".into(), text: "which port?".into() })
 		.expect("sent");
 	assert_eq!(team.letters, [(ANN, BOB)]);
+}
+
+#[test]
+fn the_chat_tells_who_said_what_to_whom() {
+	let mut team = running(&[("Ann", "a")]);
+	let send = |to: &str| Act::Send { to: to.into(), text: "hm?".into() };
+	team.act(ANN, send("Bob")).expect("a member");
+	team.act(ANN, send("user")).expect("the user");
+	done(&mut team, ANN, 1).expect("hers");
+	reject(&mut team, 1);
+	team.reported(BOB, "the build is red");
+	team.reported(99, "of someone else");
+	let said: Vec<_> = team
+		.log
+		.iter()
+		.map(|line| (line.from, line.to, line.said))
+		.collect();
+	assert_eq!(said, [
+		(None, Some(0), Said::Words),
+		(Some(0), Some(1), Said::Task(1)),
+		(Some(0), None, Said::Plan),
+		(None, None, Said::Approved),
+		(Some(1), Some(2), Said::Words),
+		(Some(1), None, Said::Words),
+		(Some(1), Some(3), Said::Done(1)),
+		(Some(3), Some(1), Said::Back(1)),
+		(Some(2), None, Said::Problem),
+	]);
+	assert!(team.members[2].queue[0].text.contains("hm?"));
+}
+
+#[test]
+fn a_task_that_stops_without_a_word_is_told_in_the_chat() {
+	let mut team = running(&[("Ann", "a")]);
+	team.left(1);
+	let line = team.log.last().expect("it stopped");
+	assert_eq!((line.from, line.to, line.said), (Some(1), None, Said::Blocked(1)));
+	assert!(!line.text.is_empty(), "and why");
+}
+
+#[test]
+fn a_member_reads_a_letter_only_from_when_it_gets_it_until_its_next_word() {
+	let mut team = running(&[("Ann", "a")]);
+	team.next_prompt(1).expect("her task");
+	team
+		.act(BOB, Act::Send { to: "Ann".into(), text: "which port?".into() })
+		.expect("sent");
+	assert!(!team.answers(1), "she is still at her task");
+	team.observe(1, false);
+	team.next_prompt(1).expect("the letter");
+	assert!(team.answers(1));
+	done(&mut team, ANN, 1).expect("hers");
+	reject(&mut team, 1);
+	team.next_prompt(1).expect("the review");
+	assert!(!team.answers(1), "back at her task");
+}
+
+#[test]
+fn a_finished_team_hears_the_leads_last_word_and_nothing_else() {
+	let mut team = running(&[("Ann", "a")]);
+	done(&mut team, ANN, 1).expect("hers");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert!(team.say("mention the README"));
+	settle(&mut team);
+	assert_eq!(team.phase, Phase::Finished);
+	assert!(!team.answers(0), "it only sums up");
+	let send = |to: &str| Act::Send { to: to.into(), text: "all done".into() };
+	team.act(LEAD, send("User")).expect("the user reads it");
+	assert_eq!(team.log.last().map(|line| line.text.as_str()), Some("all done"));
+	team
+		.act(LEAD, send("Ann"))
+		.expect_err("nobody works any more");
+	assert_eq!(team.phase, Phase::Finished);
+}
+
+#[test]
+fn a_plan_handed_in_twice_is_told_once() {
+	let mut team = team();
+	add(&mut team, "Ann", "a");
+	for _ in 0..2 {
+		team.act(LEAD, Act::Ready).expect("the plan is whole");
+	}
+	let plans = team.log.iter().filter(|line| line.said == Said::Plan);
+	assert_eq!(plans.count(), 1);
+}
+
+#[test]
+fn a_goal_an_agent_set_is_not_told_as_the_users() {
+	let mut team = team();
+	team.brief_lead();
+	assert_eq!((team.log[0].from, team.log[0].to), (Some(0), None));
+	assert!(team.members[0].reply.contains("ship it"));
+}
+
+#[test]
+fn the_user_writes_to_the_lead_or_to_who_is_left() {
+	let mut team = running(&[("Ann", "a")]);
+	assert!(team.say(" use tabs \n"));
+	let heard = team.next_prompt(0).expect("the lead hears it");
+	assert!(heard.ends_with("use tabs") && heard.contains("tern team send User"), "{heard}");
+	assert!(team.answers(0) && !team.answers(3));
+	team.left(0);
+	assert!(team.say("and you?"));
+	assert!(
+		team.members[1]
+			.queue
+			.iter()
+			.any(|word| word.text.ends_with("and you?"))
+	);
+	assert!(!team.say("  "));
+	team.stop();
+	assert!(!team.say("too late"));
 }

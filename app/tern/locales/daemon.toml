@@ -1703,6 +1703,30 @@ th = "ไม่ใช่คำสั่งของทีม หรือยั�
 en = "only an agent running in a block of the team can do that"
 th = "ทำได้เฉพาะ agent ที่รันอยู่ในบล็อกของทีม"
 
+[daemon.cli.problem_summary]
+en = "the problems agents found in this project and left for later"
+th = "ปัญหาที่ agent เจอในโปรเจคนี้และเก็บไว้แก้ทีหลัง"
+
+[daemon.cli.problem_details]
+en = "`tern problem` prints the open problems of the project the current folder is in, --all the fixed ones too; Tern shows the same list under Problems agents found. `add` keeps one: say what is wrong in TITLE, where in --at and how it shows in --note; --warning is for what works, but not as it should. With - the first line of standard input is the title and the rest the note. The same title at the same place counts as one problem seen again. `fixed` marks problem NUMBER fixed, TEXT saying what you changed. The list is kept in Tern, not in the project."
+th = "`tern problem` แสดงปัญหาที่ยังไม่แก้ของโปรเจคที่โฟลเดอร์ปัจจุบันอยู่ ใส่ --all เพื่อดูที่แก้แล้วด้วย รายการเดียวกับหน้า ปัญหาที่ AI เจอ ใน Tern `add` เก็บปัญหาใหม่ บอกว่าอะไรผิดใน TITLE อยู่ที่ไหนใน --at และอาการใน --note ส่วน --warning ใช้กับสิ่งที่ยังทำงานได้แต่ไม่ถูกต้องนัก ถ้าใส่ - บรรทัดแรกของ standard input คือชื่อปัญหา ที่เหลือคือรายละเอียด ชื่อเดียวกันที่จุดเดียวกันนับเป็นปัญหาเดิมที่เจอซ้ำ `fixed` ทำเครื่องหมายว่าปัญหา NUMBER แก้แล้ว โดย TEXT บอกว่าแก้อะไรไป รายการนี้เก็บไว้ใน Tern ไม่ได้อยู่ในโปรเจค"
+
+[daemon.cli.problem_wrong_call]
+en = "that is not a problem command, or its title or number is missing"
+th = "ไม่ใช่คำสั่งของ problem หรือยังไม่ได้ใส่ชื่อปัญหาหรือหมายเลข"
+
+[daemon.cli.problem_added]
+en = "kept as problem {id}: {title}"
+th = "เก็บเป็นปัญหา {id} แล้ว: {title}"
+
+[daemon.cli.problem_fixed]
+en = "problem {id} is marked fixed: {title}"
+th = "ทำเครื่องหมายว่าปัญหา {id} แก้แล้ว: {title}"
+
+[daemon.cli.problem_none]
+en = "no problems are open in this project"
+th = "โปรเจคนี้ไม่มีปัญหาค้างอยู่"
+
 [daemon.cli.last_takes_a_count]
 en = "--last takes a count of messages, not {n}"
 

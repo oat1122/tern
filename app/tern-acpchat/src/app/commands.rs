@@ -354,6 +354,16 @@ impl App {
 		}
 	}
 
+	/// The menu of the composer's `+`: the mode, what each prompt lets the
+	/// agent do, and the agent's other settings.
+	pub(super) fn open_more(&mut self) {
+		let session = &self.transcript.session;
+		let mode = self.mode_name();
+		let settings = crate::config::has_extra(&session.config);
+		let picker = Picker::menu(mode, self.prompts.team, self.prompts.colab, settings);
+		self.overlays.open(picker);
+	}
+
 	/// The mode picker: the session modes, else the mode option's values.
 	pub(super) fn open_mode(&mut self) {
 		if let Some(modes) = self

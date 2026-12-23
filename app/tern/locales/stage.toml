@@ -57150,6 +57150,10 @@ th = "เครื่องรุ่นนี้เต็มอยู่ ยั�
 en = "Colab took too long. The machine may still start: if an unnamed one shows up, shut it down."
 th = "Colab ตอบช้าเกินไป เครื่องอาจเปิดตามมาทีหลัง ถ้าเห็นเครื่องที่ไม่มีชื่อให้ปิดเครื่องนั้น"
 
+[stage.colab.unsure]
+en = "Colab did not answer. The machine may still be running and using units."
+th = "Colab ไม่ตอบ เครื่องอาจยังเปิดอยู่และใช้หน่วยอยู่"
+
 [stage.colab.looking]
 en = "Asking Colab…"
 th = "กำลังถาม Colab…"
@@ -57189,6 +57193,58 @@ th = "พร้อมใช้"
 [stage.colab.running]
 en = "Running code"
 th = "กำลังรันโค้ด"
+
+[stage.colab.opening]
+en = "Starting · {time}"
+th = "กำลังเปิดเครื่อง · {time}"
+
+[stage.colab.closing]
+en = "Shutting down · {time}"
+th = "กำลังปิดเครื่อง · {time}"
+
+[stage.colab.working]
+en = "Working · {time}"
+th = "กำลังทำงาน · {time}"
+
+[stage.colab.done]
+en = "Done · took {took}"
+th = "เสร็จแล้ว · ใช้ {took}"
+
+[stage.colab.broke]
+en = "Failed · after {took}"
+th = "พัง · ใช้ {took}"
+
+[stage.colab.took.seconds]
+en = "{n} sec"
+th = "{n} วินาที"
+
+[stage.colab.took.minutes]
+en = "{n} min"
+th = "{n} นาที"
+
+[stage.colab.took.hours]
+en = "{h} h {m} min"
+th = "{h} ชม. {m} นาที"
+
+[stage.colab.told.done]
+en = "Colab: {job} is done"
+th = "Colab: {job} เสร็จแล้ว"
+
+[stage.colab.told.failed]
+en = "Colab: {job} failed"
+th = "Colab: {job} พัง"
+
+[stage.colab.told.took]
+en = "Took {took} on {machine}"
+th = "ใช้ {took} บนเครื่อง {machine}"
+
+[stage.colab.told.gone]
+en = "Colab: {machine} is gone"
+th = "Colab: ไม่มีเครื่อง {machine} แล้ว"
+
+[stage.colab.told.unended]
+en = "{job} had not ended when Tern last looked."
+th = "ครั้งล่าสุดที่ Tern ดู งาน {job} ยังไม่จบ"
 
 [stage.colab.output]
 en = "Output"
@@ -57378,6 +57434,186 @@ th = "ทำต่อ"
 en = "Approve plan"
 th = "อนุมัติแผน"
 
+[stage.team.say_placeholder]
+en = "Write to the lead…"
+th = "พิมพ์บอกหัวหน้า…"
+
+[stage.team.say]
+en = "Send"
+th = "ส่ง"
+
+[stage.team.chat]
+en = "Team chat"
+th = "แชทของทีม"
+
+[stage.team.no_tasks]
+en = "Tasks show here once the lead has planned them."
+th = "งานจะขึ้นตรงนี้เมื่อหัวหน้าวางแผนแล้ว"
+
+[stage.team.waits_for_you]
+en = "Waiting for you"
+th = "รอคำตอบจากคุณ"
+
+[stage.team.answers]
+en = "Reading a message"
+th = "กำลังอ่านข้อความ"
+
+[stage.team.you]
+en = "You"
+th = "คุณ"
+
+[stage.team.to]
+en = "{from} to {to}"
+th = "{from} ถึง {to}"
+
+[stage.team.task_no]
+en = "Task {task}"
+th = "งานที่ {task}"
+
+[stage.team.hands_in]
+en = "Hands in task {task}"
+th = "ส่งงานที่ {task}"
+
+[stage.team.passes]
+en = "Passes task {task}"
+th = "ให้ผ่านงานที่ {task}"
+
+[stage.team.sends_back]
+en = "Sends back task {task}"
+th = "ตีกลับงานที่ {task}"
+
+[stage.team.is_stuck]
+en = "Stuck on task {task}"
+th = "ติดที่งานที่ {task}"
+
+[stage.team.found_problem]
+en = "Found a problem"
+th = "เจอปัญหา"
+
+[stage.team.plan_in]
+en = "The plan is ready"
+th = "วางแผนเสร็จแล้ว"
+
+[stage.team.approved]
+en = "You approved the plan"
+th = "คุณอนุมัติแผนแล้ว"
+
+[stage.team.goes_on]
+en = "You let task {task} go on"
+th = "คุณให้ทำงานที่ {task} ต่อ"
+
+[stage.team.more]
+en = "Show all"
+th = "อ่านทั้งหมด"
+
+[stage.team.less]
+en = "Show less"
+th = "ย่อ"
+
+[stage.team.tasks]
+en = "Tasks"
+th = "รายการงาน"
+
+[stage.team.members]
+en = "Members"
+th = "สมาชิก"
+
+[stage.team.show_task]
+en = "Show the task"
+th = "ดูงานนั้น"
+
+[stage.team.fold]
+en = "Fold"
+th = "พับเก็บ"
+
+[stage.team.unfold]
+en = "Unfold"
+th = "กางออก"
+
 [stage.team.new_team]
 en = "New team"
 th = "เริ่มทีมใหม่"
+
+[stage.problems.title]
+en = "Problems agents found"
+th = "ปัญหาที่ AI เจอ"
+
+[stage.problems.open]
+en = "{n, plural, one {{n} open problem} other {{n} open problems}} agents found"
+th = "ปัญหาที่ AI เจอ ยังไม่แก้ {n, plural, other {{n}}} เรื่อง"
+
+[stage.problems.counts]
+en = "{open} open, {fixed} fixed"
+th = "ยังไม่แก้ {open} แก้แล้ว {fixed}"
+
+[stage.problems.none]
+en = "No problems yet. What agents find and leave for later shows here."
+th = "ยังไม่มีปัญหา สิ่งที่ AI เจอและเก็บไว้แก้ทีหลังจะขึ้นตรงนี้"
+
+[stage.problems.elsewhere]
+en = "Focus a block in a project folder on this computer to see its problems."
+th = "เลือกบล็อกที่อยู่ในโฟลเดอร์โปรเจคบนเครื่องนี้เพื่อดูปัญหาของโปรเจค"
+
+[stage.problems.told.one]
+en = "An agent found a problem"
+th = "AI เจอปัญหา"
+
+[stage.problems.told.many]
+en = "Agents found {n} problems"
+th = "AI เจอปัญหา {n} เรื่อง"
+
+[stage.problems.state.error]
+en = "Error"
+th = "ผิดพลาด"
+
+[stage.problems.state.warning]
+en = "Warning"
+th = "ควรระวัง"
+
+[stage.problems.state.fixed]
+en = "Fixed"
+th = "แก้แล้ว"
+
+[stage.problems.fixed]
+en = "Fixed"
+th = "แก้แล้ว"
+
+[stage.problems.fixed_by]
+en = "Fixed by {who}"
+th = "{who} แก้แล้ว"
+
+[stage.problems.seen]
+en = "seen {n} times"
+th = "เจอ {n} ครั้ง"
+
+[stage.problems.more]
+en = "Details"
+th = "รายละเอียด"
+
+[stage.problems.less]
+en = "Hide"
+th = "ซ่อน"
+
+[stage.problems.no_details]
+en = "The agent wrote no details."
+th = "AI ไม่ได้เขียนรายละเอียดไว้"
+
+[stage.problems.fix]
+en = "Fix"
+th = "ให้ AI แก้"
+
+[stage.problems.fix_all]
+en = "Fix all {n}"
+th = "ให้ AI แก้ทั้ง {n} เรื่อง"
+
+[stage.problems.show_agent]
+en = "Show agent"
+th = "ไปดู AI ที่แก้อยู่"
+
+[stage.problems.reopen]
+en = "Reopen"
+th = "เปิดใหม่"
+
+[stage.problems.remove]
+en = "Remove"
+th = "ลบออก"

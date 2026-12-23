@@ -17,8 +17,8 @@
 //! - `tern acp --typed=<cli> ARGS…` is what Tern's shell wrappers run for a
 //!   typed agent CLI: the chat when it can take the arguments over, else the
 //!   CLI itself with them ([`typed`]).
-//! - `tern acp --todo-tool` is the to-do list tool a chat gives its agent
-//!   ([`todo`]).
+//! - `tern acp --todo-tool` is the MCP server a chat gives its agent, with a
+//!   to-do list and the project's problems ([`todo`]).
 //!
 //! Errors in the arguments exit 2.
 
@@ -114,8 +114,10 @@ pub fn main() -> ExitCode {
 		stencil_trace::errln!("{}", stencil_i18n::tr!("cli.acp_mod.arguments_must_be_utf8"));
 		return ExitCode::from(2);
 	};
-	if args == [todo::ARG] {
-		return todo::serve();
+	if let [first, agent @ ..] = &args[..]
+		&& first == todo::ARG
+	{
+		return todo::serve(agent);
 	}
 	match args::parse(args) {
 		Ok(Invocation::Typed { cli, args }) => typed::run(&cli, &args),
@@ -310,7 +312,7 @@ fn run_chat(
 		Box::new(move |request: &ForkRequest<'_>| fork::fork_pane(&cache, request)) as _
 	});
 	let mut mcp_servers = mcp_servers(settings, &agent.id);
-	mcp_servers.extend(todo::server(&agent.id, &mcp_servers));
+	mcp_servers.extend(todo::server(&agent.id, &agent.name, &cwd, &mcp_servers));
 	let host_tools = host_tools(settings, &agent.id);
 	// The chat creates it when it first writes there.
 	let state_dir =
@@ -335,6 +337,10 @@ fn run_chat(
 		dirs,
 		path,
 		fork,
+		#[cfg(any(target_os = "macos", target_os = "linux"))]
+		block_of: in_pane.then_some(block_of),
+		#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+		block_of: None,
 		tern_version: crate::VERSION.to_owned(),
 		exe: crate::exe().map(str::to_owned),
 		mcp_servers,
@@ -344,6 +350,14 @@ fn run_chat(
 		state_dir,
 		forward: chat.forward,
 	})
+}
+
+/// The number of the block process `pid` runs in, off its environment.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn block_of(pid: u32) -> Option<u64> {
+	crate::daemon::process::environ(pid)
+		.iter()
+		.find_map(|var| var.strip_prefix(PANE_ENV)?.strip_prefix('=')?.parse().ok())
 }
 
 /// Whether Tern serves agent `id`'s file and terminal tools: unless

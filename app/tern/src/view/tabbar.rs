@@ -900,6 +900,8 @@ pub fn mount(app: &mut Tern) {
 	let mut blocks = None;
 	let mut team = None;
 	let mut colab = None;
+	let mut problems = None;
+	let mut problem_count = None;
 	let bar = ui!(retain ui, body =>
 		<nav id="tabbar" aria-label={stencil_i18n::tr!("core.tabbar.tabs")}>
 			<div ref={&mut inner} class="tb-in" retain="fragment">
@@ -953,6 +955,9 @@ pub fn mount(app: &mut Tern) {
 					<button ref={&mut colab} class="icon-btn tb-colab" title={Command::Colab.title()}
 						aria-label="Colab" aria-haspopup="dialog" aria-expanded="false"
 						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/></button>
+					<button ref={&mut problems} class="icon-btn tb-problems" title={Command::AgentProblems.title()}
+						aria-label={stencil_i18n::tr!("stage.problems.title")} aria-haspopup="dialog" aria-expanded="false"
+						on:click={|doc, _| super::defer(doc, |app| Command::AgentProblems.run(app))}><i:octagon-alert/><span ref={&mut problem_count} class="tb-problems-n none" aria-hidden="true"/></button>
 				</div>
 			</div>
 		</nav>
@@ -1008,6 +1013,11 @@ pub fn mount(app: &mut Tern) {
 	{
 		super::team::install(app, team.expect("mounted tabbar team"));
 		super::colab::install(app, colab.expect("mounted tabbar colab"));
+		super::problems::install(
+			app,
+			problems.expect("mounted tabbar problems"),
+			problem_count.expect("mounted tabbar problem count"),
+		);
 		super::letters::install(app, bar);
 	}
 	super::inbox::badge(app, inner, None);

@@ -439,6 +439,7 @@ impl App {
 			dock::Action::Mode => self.open_mode(),
 			dock::Action::Team => self.prompts.team = !self.prompts.team,
 			dock::Action::Colab => self.prompts.colab = self.prompts.colab.map(|on| !on),
+			dock::Action::More => self.open_more(),
 			dock::Action::Config => {
 				self.local(ui, "config", "");
 			},
@@ -539,6 +540,7 @@ impl App {
 			},
 			Effect::SetConfig { id, value } => self.set_config(id, value),
 			Effect::SetMode(mode) => self.set_mode(mode),
+			Effect::Dock(action) => self.dock(ui, action),
 			Effect::Load { id, cwd, add_dirs } => {
 				if self.prompts.turn.is_some() {
 					self.transcript.notice(

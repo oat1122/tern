@@ -799,6 +799,12 @@ pub(super) fn sync_attach(cx: &mut Cx<'_>) -> bool {
 		return true;
 	};
 	let el = old.unwrap_or_else(|| {
+		// An ACP chat's bar has a + of its own, a menu.
+		let menu = cx.ui.children(host).iter().any(|&kid| {
+			let is =
+				|name, value| cx.ui.attr(kid, name).and_then(|v| v.text()).as_deref() == Some(value);
+			is("data-role", "omp.composer.mode") && is("data-tone", "neutral")
+		});
 		let el = cx.ui.create(Tag::Button);
 		cx.ui.add_class(el, "sf-deco");
 		cx.ui.add_class(el, "sf-attach");
@@ -806,7 +812,7 @@ pub(super) fn sync_attach(cx: &mut Cx<'_>) -> bool {
 			.set_attr(el, "aria-label", tr!("view_composer.attach"));
 		cx.ui.set_attr(el, "title", tr!("view_composer.attach"));
 		cx.ui.set_attr(el, "aria-haspopup", "menu");
-		chips::append_icon(cx.ui, el, Icon::Plus);
+		chips::append_icon(cx.ui, el, if menu { Icon::Image } else { Icon::Plus });
 		// The keys stay in the prompt: its keyboard, and the composer on
 		// it, stay put under the menu.
 		cx.on(el, EventKind::PointerDown, |_, _, ev| ev.keep_focus());

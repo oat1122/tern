@@ -1561,6 +1561,10 @@ impl Doc for Tern {
 			}
 			super::managed::start(self, &bus.waker(Capability::Managed));
 			super::cloud::attach(self, bus.waker(Capability::Cloud));
+			if !self.session.ephemeral() {
+				super::colab::watch(self);
+				super::problems::watch(self);
+			}
 		}
 		super::carly::set_wake(self, bus.waker(Capability::Carly));
 		let windows = bus.clone();
@@ -1987,6 +1991,11 @@ impl HasSystem for Tern {
 			SystemEvent::NotificationClicked { id, .. }
 				if super::notices::plugin_clicked(self, id) =>
 			{
+				return;
+			},
+			// A Colab job's end: the Colab panel shows its machine.
+			#[cfg(desktop)]
+			SystemEvent::NotificationClicked { id, .. } if super::notices::colab_clicked(self, id) => {
 				return;
 			},
 			// An agent's notification: Tern comes forward on its pane.

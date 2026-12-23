@@ -269,8 +269,8 @@ impl App {
 	/// `session/fork` of session `id` in the chat's folder, cut after the
 	/// message `at` names when given; the copy opens once forked.
 	pub(super) fn fork_session(&mut self, id: acp::SessionId, at: Option<&ForkPoint>) {
-		let dirs = self.launch.add_dirs.clone();
-		let (servers, dirs) = self.extras(&dirs);
+		let (cwd, dirs) = (self.launch.cwd.clone(), self.launch.add_dirs.clone());
+		let (servers, dirs) = self.extras(&cwd, &dirs);
 		let mut meta = self.session_meta();
 		if let Some(at) = at {
 			let fork = ext::fork_meta(&at.message_id, at.fingerprint.as_deref(), at.occurrence);
@@ -302,8 +302,8 @@ impl App {
 	/// Keep the cut on the request, so a failed switch leaves the old
 	/// transcript intact and a retried request uses the same boundary.
 	pub(super) fn new_session_with_prefix(&mut self, keep: usize) {
-		let dirs = self.launch.add_dirs.clone();
-		let (servers, dirs) = self.extras(&dirs);
+		let (cwd, dirs) = (self.launch.cwd.clone(), self.launch.add_dirs.clone());
+		let (servers, dirs) = self.extras(&cwd, &dirs);
 		let request = acp::NewSessionRequest::new(self.launch.cwd.clone())
 			.mcp_servers(servers)
 			.additional_directories(dirs)
@@ -315,7 +315,7 @@ impl App {
 	/// reopen: once it opens, the chat moves there and says why the
 	/// conversation didn't come along.
 	fn renew_in(&mut self, place: Place) {
-		let (servers, dirs) = self.extras(&place.add_dirs);
+		let (servers, dirs) = self.extras(&place.cwd, &place.add_dirs);
 		let request = acp::NewSessionRequest::new(place.cwd.clone())
 			.mcp_servers(servers)
 			.additional_directories(dirs)
@@ -373,14 +373,16 @@ impl App {
 		}
 	}
 
-	/// The launch's MCP servers and the directories `add_dirs` as this agent
-	/// takes them, with one notice each (per chat) for what it can't.
-	fn extras(&mut self, add_dirs: &[PathBuf]) -> (Vec<acp::McpServer>, Vec<PathBuf>) {
+	/// The launch's MCP servers and the directories `add_dirs` for a session in
+	/// `cwd` as this agent takes them, with one notice each (per chat) for what
+	/// it can't.
+	fn extras(&mut self, cwd: &Path, add_dirs: &[PathBuf]) -> (Vec<acp::McpServer>, Vec<PathBuf>) {
 		let none = acp::McpCapabilities::default();
 		let caps = self.agent.caps();
 		let mcp = caps.map_or(&none, |c| &c.mcp_capabilities);
 		let roots = caps.is_some_and(|c| c.session_capabilities.additional_directories.is_some());
-		let (servers, left_out) = mcp_for(&self.launch.mcp_servers, mcp);
+		let (mut servers, left_out) = mcp_for(&self.launch.mcp_servers, mcp);
+		crate::todo::work_in(&mut servers, cwd);
 		let (dirs, unusable) = if roots {
 			let (dirs, unusable) = usable_dirs(add_dirs);
 			let unusable: Vec<String> = unusable.iter().map(|d| d.display().to_string()).collect();
@@ -460,14 +462,14 @@ impl App {
 				self.transcript.clear();
 			}
 			self.transcript.push(Entry::Welcome);
-			let (servers, dirs) = self.extras(&place.add_dirs);
+			let (servers, dirs) = self.extras(&place.cwd, &place.add_dirs);
 			let request = acp::LoadSessionRequest::new(id.clone(), place.cwd)
 				.mcp_servers(servers)
 				.additional_directories(dirs)
 				.meta(self.session_meta());
 			self.request(acp::AGENT_METHOD_NAMES.session_load, &request, Pending::Load(id));
 		} else if resume {
-			let (servers, dirs) = self.extras(&place.add_dirs);
+			let (servers, dirs) = self.extras(&place.cwd, &place.add_dirs);
 			let request = acp::ResumeSessionRequest::new(id.clone(), place.cwd)
 				.mcp_servers(servers)
 				.additional_directories(dirs)

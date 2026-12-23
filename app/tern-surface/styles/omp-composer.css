@@ -845,16 +845,34 @@
 		&:hover {
 			color: var(--t1);
 		}
-		/* ticked (an ACP chat's Team): a chip, as the model's beside it */
+		/* an ACP chat's menu button, and an icon for each thing ticked in it (Team, Colab) */
 		&[data-tone] {
+			flex: none;
 			align-self: center;
-			gap: 6px;
+			justify-content: center;
+			width: 24px;
 			height: 24px;
-			padding: 0 8px;
+			padding: 0;
 			border-radius: 8px;
-			background: var(--fill-2);
-			color: var(--t1);
+			color: var(--t2);
+			&:hover {
+				background: var(--fill-2);
+				color: var(--t1);
+			}
 		}
+		&[data-tone='neutral'] {
+			background: var(--fill-2);
+			&:hover {
+				background: var(--fill-3);
+			}
+		}
+	}
+	/* beside that menu the checkout is its branch alone: the counts are in its tooltip */
+	.sf-row[data-role='omp.composer.bar']:has(> [data-role='omp.composer.mode'][data-tone='neutral'])
+		> .sf-tags
+		> .sf-git
+		> .sf-git-c {
+		display: none;
 	}
 	/* short of room, items go whole (bar.rs): the folder, tok/s, the effort chip
 	   (its glyph then leads the model chip), the usage. `.sf-measure` is the
@@ -2170,26 +2188,69 @@
 		border-radius: var(--r-card);
 		font: 13px/18px var(--sans);
 	}
-	.sf-row[data-role='omp.dock.todo.head'] {
-		height: 24px;
+	.sf-row:is([data-role='omp.dock.todo.head'], [data-role='omp.dock.todo.head.folded']) {
+		height: 28px;
 		gap: 8px;
-		color: var(--t3);
-		font-size: 12px;
+		color: var(--t2);
+		font-size: 13px;
 		font-variant-numeric: tabular-nums;
 		cursor: pointer;
-		&:hover {
+		/* the lid's arrow: down while the steps show */
+		> .sf-icon {
+			flex: none;
+			box-sizing: border-box;
+			width: 24px;
+			height: 24px;
+			padding: 4px;
+			margin-left: -6px;
+			border-radius: 6px;
+			transform: rotate(90deg);
+			transition: transform 0.24s var(--ease);
+		}
+		> .sf-text {
+			flex: none;
+		}
+		/* folded: the step at work, as much as fits */
+		> .sf-text:nth-child(4) {
+			flex: 1;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 			color: var(--t1);
 		}
-		> .sf-icon {
-			width: 12px;
-			height: 12px;
-			margin-left: auto;
+		&:hover {
+			color: var(--t1);
+			> .sf-icon {
+				background: var(--fill-2);
+			}
 		}
+	}
+	.sf-row[data-role='omp.dock.todo.head.folded'] > .sf-icon {
+		transform: rotate(0deg);
 	}
 	[data-role='omp.dock.todo'] > .sf-checklist {
 		max-height: 228px;
 		overflow: auto;
 		scrollbar-width: thin;
+		transition:
+			max-height 0.24s var(--ease),
+			opacity 0.18s var(--ease),
+			visibility 0.24s;
+	}
+	[data-role='omp.dock.todo.head.folded'] + .sf-checklist {
+		max-height: 0;
+		overflow: hidden;
+		visibility: hidden;
+		opacity: 0;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		[data-role='omp.dock.todo'] > .sf-checklist,
+		[data-role='omp.dock.todo'] > .sf-row > .sf-icon {
+			transition: none;
+		}
+	}
+	[data-role='omp.dock.todo'] > .sf-checklist {
 		.sf-ck-item {
 			min-height: 28px;
 			column-gap: 10px;

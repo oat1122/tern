@@ -455,6 +455,23 @@ const COMMANDS: &[Cmd] = &[
 		..cmd("team", "the window's agent team")
 	},
 	Cmd {
+		flags: &[JSON],
+		local: &[flag("--all", "the fixed ones too")],
+		verbs: &[
+			Cmd {
+				flags: &[
+					valued("--at", "the file it is in, with its line", Arg::Path),
+					valued("--note", "how it shows and what may cause it", Arg::Text),
+					flag("--warning", "it works, but not as it should"),
+				],
+				args: &[Arg::Text],
+				..cmd("add", "keep a problem for later")
+			},
+			Cmd { args: &[Arg::Text], ..cmd("fixed", "mark a problem fixed") },
+		],
+		..cmd("problem", "the problems agents found in this project")
+	},
+	Cmd {
 		flags: &[JSON, WINDOW, valued("--filter", "only these kinds, joined by commas", Arg::Events)],
 		..cmd("events", "the daemon's events as JSON lines")
 	},

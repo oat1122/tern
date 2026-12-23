@@ -82,6 +82,9 @@ pub struct Launch {
 	/// Splits the pane into a copy of this chat (`/fork`); `None` outside a
 	/// daemon pane.
 	pub fork:          Option<ForkHook>,
+	/// The number of the block process `pid` runs in; `None` outside a daemon
+	/// pane.
+	pub block_of:      Option<fn(u32) -> Option<u64>>,
 	/// Tern's version, for `clientInfo`.
 	pub tern_version:  String,
 	/// The program that runs this Tern from a console (`tern::exe`: on

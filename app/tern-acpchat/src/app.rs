@@ -375,9 +375,10 @@ struct Prompts {
 	/// The composer's Team is ticked: each prompt tells the agent it may
 	/// start and lead a team ([`crate::prompt::team_mode`]).
 	team:     bool,
-	/// The composer's Colab is ticked: each prompt tells the agent it may run
-	/// heavy work on Google Colab ([`crate::prompt::colab_mode`]). `None`
-	/// without a `colab` program to do it with.
+	/// The composer's Colab is ticked, as it is when a chat opens: each prompt
+	/// tells the agent it may run heavy work on Google Colab
+	/// ([`crate::prompt::colab_mode`]). `None` without a `colab` program to do
+	/// it with.
 	colab:    Option<bool>,
 	/// The calls whose message to another session was announced
 	/// ([`osc::SENT_VAR`]).
@@ -502,7 +503,7 @@ impl App {
 		});
 		let mut transcript = Transcript::new();
 		transcript.push(Entry::Welcome);
-		let colab = stencil_os::path::which("colab", &launch.path, None).map(|_| false);
+		let colab = stencil_os::path::which("colab", &launch.path, None).map(|_| true);
 		Self {
 			tsp: Tsp {
 				options,

@@ -177,6 +177,10 @@ pub enum Command {
 	/// Show the Google Colab machines, or start one ([`super::colab`]).
 	#[key(label = "core.commands.colab", icon = Icon::Server)]
 	Colab,
+	/// Show the problems agents found in the project and left for later
+	/// ([`super::problems`]).
+	#[key(label = "core.commands.agent_problems", icon = Icon::OctagonAlert)]
+	AgentProblems,
 	/// Open a blank browser block beside the focused one, its address field
 	/// focused.
 	#[key(label = "core.commands.new_browser_block", icon = Icon::Globe)]
@@ -1915,7 +1919,7 @@ impl Command {
 			Self::NewCanvasBlock | Self::OpenCanvas => crate::session::canvas::SUPPORTED,
 			// Builds that offer the Workplane (`cfg(workplane)`, build.rs).
 			Self::NewWorkplane => cfg!(workplane),
-			Self::AgentTeam => cfg!(desktop),
+			Self::AgentTeam | Self::AgentProblems => cfg!(desktop),
 			// Its tabs run `colab`, which is signed in on this machine.
 			Self::Colab => {
 				cfg!(desktop) && crate::session::hosts::on_this_machine(app.session.current_host())
@@ -2145,6 +2149,11 @@ impl Command {
 			Self::Colab => {
 				#[cfg(desktop)]
 				super::colab::toggle(app);
+				return;
+			},
+			Self::AgentProblems => {
+				#[cfg(desktop)]
+				super::problems::toggle(app);
 				return;
 			},
 			Self::NewBoardBlock => {

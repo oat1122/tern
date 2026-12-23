@@ -222,8 +222,10 @@ pub fn plan(entries: &[acp::PlanEntry], entry: u64, live: bool, fold: Option<boo
 }
 
 /// The plan over the composer (`Transcript::pinned_plan`): a heading with
-/// `done/total` that folds it, and its steps. `stale`: the user wrote since
-/// the agent last changed it.
+/// `done/total` that folds it, and its steps. Folded, the heading names the
+/// step at work; the steps stay in the tree, for the lid's motion
+/// (`omp-composer.css`). `stale`: the user wrote since the agent last changed
+/// it.
 pub fn pinned_plan(entries: &[acp::PlanEntry], stale: bool, folded: bool) -> Node<Msg> {
 	let done = entries
 		.iter()
@@ -234,23 +236,34 @@ pub fn pinned_plan(entries: &[acp::PlanEntry], stale: bool, folded: bool) -> Nod
 	} else {
 		stencil_i18n::tr!("view_tools_todo.todo")
 	};
-	let head = ui::row()
+	let mut head = ui::row()
 		.align("center")
 		.gap("sm")
 		.key("head")
-		.role("omp.dock.todo.head")
+		.role(if folded {
+			"omp.dock.todo.head.folded"
+		} else {
+			"omp.dock.todo.head"
+		})
 		.on_click(Msg::Transcript(Action::Toggle {
 			key:       PINNED_PLAN.to_owned(),
 			collapsed: !folded,
 		}))
+		.child(ui::icon("chevron-right").key("chev"))
 		.child(ui::text(title.into_owned()).key("title"))
-		.child(ui::text(format!("{done}/{}", entries.len())).key("count"))
-		.child(ui::icon(if folded { "chevron-right" } else { "chev" }).key("chev"));
-	let mut col = ui::col().key("todo").role("omp.dock.todo").child(head);
-	if !folded {
-		col = col.child(checklist(plan_items(entries)));
+		.child(ui::text(format!("{done}/{}", entries.len())).key("count"));
+	let at_work = entries
+		.iter()
+		.find(|e| e.status == acp::PlanEntryStatus::InProgress);
+	if let Some(step) = at_work.filter(|_| folded) {
+		head = head.child(ui::text(step.content.clone()).key("now"));
 	}
-	col.into()
+	ui::col()
+		.key("todo")
+		.role("omp.dock.todo")
+		.child(head)
+		.child(checklist(plan_items(entries)))
+		.into()
 }
 
 /// A plan document (`plan_update`): omp's plan card keyed by its fold key

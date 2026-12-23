@@ -1469,6 +1469,10 @@
 	.sf-picker.flow-up .pk-scroll {
 		padding-bottom: 14px;
 	}
+	/* a short menu (no search, so no head over it): as far from the sheet's top as from its foot */
+	.sf-picker.sq-none.no-query .pk-scroll {
+		padding-top: 8px;
+	}
 	.pk-rows {
 		position: relative;
 		margin: 0 8px;

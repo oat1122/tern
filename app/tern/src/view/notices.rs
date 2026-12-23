@@ -110,6 +110,9 @@ const PREFIX: &str = "pane:";
 /// What a plugin's notification id starts with (`plugin:<plugin>:<id>`).
 #[cfg(native)]
 const PLUGIN_PREFIX: &str = "plugin:";
+/// What a Colab job's notification id starts with.
+#[cfg(desktop)]
+const COLAB_PREFIX: &str = "colab:";
 
 /// What the window posted.
 #[derive(Debug, Default)]
@@ -173,6 +176,34 @@ pub fn post_for_plugin(app: &mut Tern, plugin: &str, notice: PluginNotice) -> bo
 		silent: notice.silent,
 		..Notification::default()
 	});
+	true
+}
+
+/// Posts what became of Colab job `id` unless the user looks at this window;
+/// true when it posted.
+#[cfg(desktop)]
+pub fn post_for_colab(app: &mut Tern, id: &str, title: &str, body: &str) -> bool {
+	if app.ui.window_focused() {
+		return false;
+	}
+	app.system.notify(Notification {
+		id: format!("{COLAB_PREFIX}{id}"),
+		title: title.to_owned(),
+		body: body.to_owned(),
+		..Notification::default()
+	});
+	true
+}
+
+/// A click on a Colab job's notification `id`: Tern comes forward with the
+/// Colab panel open. False for another notification.
+#[cfg(desktop)]
+pub fn colab_clicked(app: &mut Tern, id: &str) -> bool {
+	if !id.starts_with(COLAB_PREFIX) {
+		return false;
+	}
+	bring_forward(app, None);
+	super::colab::show(app);
 	true
 }
 

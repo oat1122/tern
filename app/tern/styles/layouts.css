@@ -148,7 +148,7 @@
 	}
 	/* a narrow window keeps the room for its tabs; the palette still opens these */
 	@media (max-width: 760px) {
-		.tb-tools > :is(.tb-team, .tb-colab) {
+		.tb-tools > :is(.tb-team, .tb-colab, .tb-problems) {
 			display: none;
 		}
 	}
@@ -223,6 +223,30 @@
 		background: var(--accent-fill);
 		.tn-team-waits > & {
 			display: block;
+		}
+	}
+	/* the button of the problems agents found shows only while the project has
+	   open ones, their number over its corner (view/problems.rs) */
+	.tb-tools > .tb-problems:not(.tn-problems-open) {
+		display: none;
+	}
+	.tb-problems-n {
+		position: absolute;
+		top: 1px;
+		right: -1px;
+		min-width: 15px;
+		height: 15px;
+		padding: 0 4px;
+		box-sizing: border-box;
+		border-radius: 999px;
+		background: var(--accent-fill);
+		color: #fff;
+		pointer-events: none;
+		font: 550 10px/15px var(--sans);
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+		&.none {
+			display: none;
 		}
 	}
 	/* ---------- one hover plate per tool group (the tab bar's tools and the

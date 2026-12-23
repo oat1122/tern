@@ -182,6 +182,12 @@ machines your Google Colab account runs and the compute units you have left.
 It uses Google's `colab` command line tool, so install that and sign in once;
 the panel offers both when they are missing.
 
+Each machine is drawn as a server rack. Its lights blink and its fan turns
+while it works, with a clock beside it; a badge says whether the last job came
+out or failed, and how long it took. Tern also tells you when a job ends, with
+the panel closed too (it looks once a minute then), or with a system
+notification while you are in another app.
+
 - **Output** follows the `/content/*.log` files on a machine in a new tab.
 - **Terminal** opens a shell there. Colab lets one shell into a machine at a
   time, so an agent at work on it may have to wait for you.
@@ -190,13 +196,19 @@ the panel offers both when they are missing.
 - The buttons at the bottom start a machine. An account runs one GPU at a
   time, and the bigger ones are often taken.
 
+Tern knows of a job by two lines in `/content/tern.jobs` on the machine: `NAME
+start TIME` when it begins and `NAME exit CODE TIME` when it ends, with times
+from `date +%s`. Agents write them by themselves; add them to a script of your
+own to see it here too. A notebook that runs code shows as working without them.
+
 Machines without a name were started elsewhere, or by a start that took too
 long; you can only shut those down.
 
-To let an agent use Colab by itself, tick **Colab** in an ACP chat's composer.
-It may then start machines and spend units on heavy work without asking, and is
-told to log to `/content`, never to upload secrets and to shut its machines
-down when done. The tick shows where `colab` is installed.
+Where `colab` is installed, an ACP chat's agent uses Colab by itself: it may
+start machines and spend units on heavy work without asking, and is told to log
+to `/content` and note its jobs there, never to upload secrets and to shut its
+machines down when done. To keep it from that in a chat, turn off **Colab** in
+the **+** menu of its composer.
 
 ## Carly
 

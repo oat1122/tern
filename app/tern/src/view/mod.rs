@@ -117,6 +117,8 @@ pub mod hud;
 pub mod inbox;
 pub(crate) mod keymap;
 pub(crate) mod keys;
+#[cfg(desktop)]
+mod letters;
 pub mod lightbox;
 pub mod link;
 #[cfg(desktop)]
@@ -164,6 +166,8 @@ pub mod place;
 pub mod plugins;
 pub mod power_off;
 pub mod prefs;
+#[cfg(desktop)]
+mod problems;
 pub mod procs;
 pub mod profiler;
 #[cfg(native)]
@@ -219,8 +223,6 @@ pub mod tabcard;
 pub mod tabdrag;
 mod tabrow;
 pub mod tabswipe;
-#[cfg(desktop)]
-mod letters;
 #[cfg(desktop)]
 mod team;
 pub mod term_actions;
@@ -711,6 +713,8 @@ pub struct Desktop {
 	pub cloud_env:     cloud_env::Sheet,
 	/// The Colab panel and its button ([`colab`]).
 	pub colab:         colab::Panel,
+	/// The panel of the problems agents found and its button ([`problems`]).
+	pub problems:      problems::Panel,
 	/// The Agent team panel and its button ([`team`]).
 	pub team:          team::Panel,
 	/// The Connect from mobile sheet ([`pair`]).

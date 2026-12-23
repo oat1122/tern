@@ -23,11 +23,14 @@ use crate::{
 	msg::Msg,
 	overlay::{Action, Effect, Feed, ModelChoice, Overlay, Scope, Step},
 	search,
+	view::dock,
 };
 
 /// The prompt selector used to rewind a chat.
 mod rewind;
 
+/// The composer's menu's key ([`Picker::menu`]).
+pub const MENU: &str = "more";
 /// The key of the sessions picker (fed pages of `session/list`).
 pub const SESSIONS: &str = "sessions";
 
@@ -58,6 +61,10 @@ enum Pick {
 	},
 	/// Leaves for another agent.
 	Agent(Target),
+	/// Opens what a control of the composer opens, in this one's place.
+	Goes(dock::Action),
+	/// Ticks or unticks what this control does (now `.1`).
+	Tick(dock::Action, bool),
 	/// Puts a prompt sent before in the composer.
 	Prompt(String),
 	/// Rewinds to just before a transcript entry.
@@ -222,6 +229,8 @@ pub struct Picker {
 	/// Drawn as omp's model switcher: rising from the composer, the search
 	/// leading the list, no action bar.
 	switcher:    bool,
+	/// Its few rows need no search (a [`Self::switcher`]'s).
+	short:       bool,
 	/// The model switcher's thinking slider.
 	level:       Option<Level>,
 }
@@ -251,6 +260,7 @@ impl Picker {
 			scope: None,
 			folder: None,
 			switcher: false,
+			short: false,
 			level: None,
 		}
 	}
@@ -481,6 +491,59 @@ impl Picker {
 			})
 			.collect();
 		picker.mark_current(modes.current_mode_id.0.to_string());
+		picker
+	}
+
+	/// The menu of the composer's `+`: the `mode`, what each prompt lets the
+	/// agent do (`colab` where it can) and its other `settings`.
+	pub fn menu(mode: Option<&str>, team: bool, colab: Option<bool>, settings: bool) -> Self {
+		let mut picker = Self::new(
+			MENU,
+			stencil_i18n::tr!("view_dock.more").into_owned(),
+			"plus",
+			"overlays_picker.noun_config",
+		);
+		picker.switcher = true;
+		picker.short = true;
+		picker.verb = "overlays_picker.verb_change";
+		let mut push = |id: &str, label: String, detail: Option<String>, value: String, pick| {
+			let mut facts = Map::new();
+			facts.insert("value".into(), Value::String(value));
+			picker.rows.push(Row {
+				id: id.to_owned(),
+				label,
+				detail,
+				group: None,
+				facts,
+				title: None,
+				pick,
+			});
+		};
+		if let Some(mode) = mode {
+			let label = stencil_i18n::tr!("overlays_picker.title_modes").into_owned();
+			push("mode", label, None, mode.to_owned(), Pick::Goes(dock::Action::Mode));
+		}
+		push(
+			"team",
+			stencil_i18n::tr!("view_dock.team").into_owned(),
+			Some(stencil_i18n::tr!("view_dock.team_about").into_owned()),
+			toggle(team),
+			Pick::Tick(dock::Action::Team, team),
+		);
+		if let Some(on) = colab {
+			push(
+				"colab",
+				"Colab".to_owned(),
+				Some(stencil_i18n::tr!("view_dock.colab_about").into_owned()),
+				toggle(on),
+				Pick::Tick(dock::Action::Colab, on),
+			);
+		}
+		if settings {
+			let label = stencil_i18n::tr!("overlays_picker.title_config").into_owned();
+			push("config", label, None, String::new(), Pick::Goes(dock::Action::Config));
+		}
+		picker.selected = picker.rows.first().map(|r| r.id.clone());
 		picker
 	}
 
@@ -742,6 +805,12 @@ impl Picker {
 			Pick::Session { id, .. } if self.current.as_deref() == Some(&*id.0) => Step::Close,
 			Pick::Session { id, cwd, add_dirs } => Step::Finish(Effect::Load { id, cwd, add_dirs }),
 			Pick::Agent(target) => Step::Finish(Effect::Switch(target)),
+			Pick::Goes(action) => Step::Finish(Effect::Dock(action)),
+			Pick::Tick(action, on) => {
+				row.pick = Pick::Tick(action.clone(), !on);
+				row.facts.insert("value".into(), Value::String(toggle(!on)));
+				Step::Run(Effect::Dock(action))
+			},
 			Pick::Prompt(text) => Step::Finish(Effect::Draft(text)),
 			Pick::Rewind(entry) => Step::Finish(Effect::Rewind(entry)),
 			Pick::Nothing => self.keep_level(),
@@ -926,14 +995,12 @@ impl Overlay for Picker {
 			.key(self.key.as_str())
 			.prop("icon", self.icon)
 			.prop("noun", self.noun.as_str())
-			.prop("placeholder", &self.placeholder)
 			.prop("layout", self.layout)
 			.prop("state", state)
 			.prop("items", items)
 			.prop("order", order)
 			.prop("hits", hits)
 			.prop("columns", columns)
-			.prop("query", &self.query)
 			.prop("current", self.current.iter().collect::<Vec<_>>())
 			.prop(
 				"empty",
@@ -955,10 +1022,19 @@ impl Overlay for Picker {
 			picker
 				.prop("size", "md")
 				.prop("anchor", "composer")
-				.prop("search", "list")
+				.prop("search", if self.short { "none" } else { "list" })
 				.prop("density", "snug")
 		} else {
 			picker.prop("title", &self.title).prop("size", "lg")
+		};
+		picker = if self.short {
+			// Without a query a phone's sheet has no search either: its title
+			// heads it.
+			picker.prop("title", &self.title)
+		} else {
+			picker
+				.prop("placeholder", &self.placeholder)
+				.prop("query", &self.query)
 		};
 		if let Some(level) = &self.level {
 			picker = picker
@@ -1044,7 +1120,9 @@ impl Overlay for Picker {
 			self.selected = Some(to);
 			return self.more(&shown);
 		}
-		if let Some(query) = search::edit_query(key, &self.query) {
+		if !self.short
+			&& let Some(query) = search::edit_query(key, &self.query)
+		{
 			self.query = query;
 		}
 		Step::Stay
@@ -1129,6 +1207,11 @@ impl Overlay for Picker {
 						.map(|r| r.id.clone());
 				}
 			},
+			Feed::Mode(mode) => {
+				if let Some(row) = self.rows.iter_mut().find(|r| r.id == "mode") {
+					row.facts.insert("value".into(), Value::String(mode));
+				}
+			},
 			Feed::Failed(err) => {
 				self.deleting = None;
 				if let Source::Sessions { loading, .. } = &mut self.source {
@@ -1185,6 +1268,17 @@ mod tests {
 			Step::Finish(Effect::Draft(text)) => Some(text),
 			_ => None,
 		}
+	}
+
+	#[test]
+	fn the_composers_menu_ticks_in_place_and_leaves_for_the_modes() {
+		let mut picker = Picker::menu(Some("Auto"), false, None, false);
+		let team = |step| matches!(step, Step::Run(Effect::Dock(dock::Action::Team)));
+		assert!(team(picker.pick(Some("team"))) && team(picker.pick(Some("team"))));
+		assert!(matches!(picker.pick(Some("mode")), Step::Finish(Effect::Dock(dock::Action::Mode))));
+		assert!(matches!(picker.pick(Some("colab")), Step::Stay), "there is no `colab` program");
+		picker.feed(Feed::Mode("Plan".into()));
+		assert_eq!(picker.rows[0].facts["value"], "Plan", "the agent changed it meanwhile");
 	}
 
 	#[test]

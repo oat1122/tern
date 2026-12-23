@@ -58,7 +58,14 @@ pub(super) fn install(app: &mut Tern, owner: NodeId) {
 /// Flies an envelope from block `from` to block `to`, unless neither shows or
 /// both stand behind the same tab.
 fn fly(app: &mut Tern, from: u64, to: u64) {
-	let (Some((start, _)), Some((end, at_tab))) = (spot(app, from), spot(app, to)) else {
+	// In the open team room it goes from robot to robot, and the chat there
+	// says what it is.
+	let seats = super::team::seat(app, from).zip(super::team::seat(app, to));
+	let (start, end, at_tab) = if let Some((start, end)) = seats {
+		(start, end, false)
+	} else if let (Some((start, _)), Some((end, at_tab))) = (spot(app, from), spot(app, to)) {
+		(start, end, at_tab)
+	} else {
 		return;
 	};
 	// A side bar that is tucked away holds its tabs beyond the edge.
@@ -85,7 +92,9 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 	let root = ui!(retain ui, body =>
 		<div class="tn-letter" class:below={at_tab} class:start={left} class:end={right && !left} aria-hidden="true">
 			<i class="tn-letter-e"/>
-			<span class="tn-letter-n">{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+			if seats.is_none() {
+				<span class="tn-letter-n">{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+			}
 		</div>
 	);
 	ui.attach_component_sheets(root, "tn-letter", &[SHEET]);

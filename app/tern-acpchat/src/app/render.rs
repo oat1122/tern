@@ -29,6 +29,43 @@ pub(super) fn placeholder(title: Option<&str>, agent: &str) -> ui::Text {
 }
 
 impl App {
+	/// The session mode's name, when there are two or more.
+	pub(super) fn mode_name(&self) -> Option<&str> {
+		match self
+			.session
+			.modes
+			.as_ref()
+			.filter(|m| m.available_modes.len() > 1)
+		{
+			Some(modes) => {
+				let current = self.transcript.session.mode.as_deref();
+				modes
+					.available_modes
+					.iter()
+					.find(|m| Some(&*m.id.0) == current)
+					.map(|m| m.name.as_str())
+			},
+			None => {
+				select_of(&self.transcript.session.config, &acp::SessionConfigOptionCategory::Mode)
+					.filter(|(_, s)| choices(s).len() > 1)
+					.and_then(|(_, s)| current_name(s))
+			},
+		}
+	}
+
+	/// The mode's name while it is not the agent's first one.
+	pub(super) fn unusual_mode(&self) -> Option<&str> {
+		let name = self.mode_name()?;
+		let first = match &self.session.modes {
+			Some(modes) if modes.available_modes.len() > 1 => {
+				modes.available_modes.first().map(|m| m.name.as_str())
+			},
+			_ => select_of(&self.transcript.session.config, &acp::SessionConfigOptionCategory::Mode)
+				.and_then(|(_, s)| choices(s).first().map(|o| o.name.as_str())),
+		};
+		(first != Some(name)).then_some(name)
+	}
+
 	/// The active model's name, when the session reports one.
 	pub(super) fn active_model(&self) -> Option<&str> {
 		match select_of(&self.transcript.session.config, &acp::SessionConfigOptionCategory::Model) {
@@ -98,24 +135,6 @@ impl App {
 		let model = self.active_model().unwrap_or(&self.launch.agent.name);
 		let effort = select_of(config, &acp::SessionConfigOptionCategory::ThoughtLevel)
 			.and_then(|(_, s)| current_name(s));
-		let mode = match self
-			.session
-			.modes
-			.as_ref()
-			.filter(|m| m.available_modes.len() > 1)
-		{
-			Some(modes) => {
-				let current = self.transcript.session.mode.as_deref();
-				modes
-					.available_modes
-					.iter()
-					.find(|m| Some(&*m.id.0) == current)
-					.map(|m| m.name.as_str())
-			},
-			None => select_of(config, &acp::SessionConfigOptionCategory::Mode)
-				.filter(|(_, s)| choices(s).len() > 1)
-				.and_then(|(_, s)| current_name(s)),
-		};
 		let label = self.transcript.working().map_or_else(
 			|| {
 				if self.prompts.turn.as_ref().is_some_and(|turn| turn.stopping) {
@@ -157,7 +176,7 @@ impl App {
 				now,
 				model,
 				effort,
-				mode,
+				mode: self.unusual_mode(),
 				team: self.prompts.team,
 				colab: self.prompts.colab,
 				context: usage.map(|u| (u.used, u.size)),

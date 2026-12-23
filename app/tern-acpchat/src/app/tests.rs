@@ -17,7 +17,7 @@ use super::{
 	agent::{client_caps, thinking, thinking_meta, with_ask_note},
 	answers::advertised_name,
 	commands::{log_name, log_text, next_mode, next_value},
-	events::{owner, turn_is_ours},
+	events::{own_tool_allowed, owner, turn_is_ours},
 	input::{Escape, Shortcut, escape, plan_outcome, shortcut},
 	prompts::{
 		Gate, Lane, decoded_len, enqueue, limit_images, preempted_end, preview_images, run_status,
@@ -169,6 +169,22 @@ fn terns_stop_ends_the_turn_and_keeps_the_draft() {
 	let wire = chat.wire_until(|wire| wire.iter().any(|m| m["method"] == "session/cancel"));
 	assert!(wire.iter().any(|m| m["method"] == "session/cancel"));
 	assert_eq!(chat.app.draft.composer.text, "a");
+}
+
+#[test]
+fn a_shell_command_named_as_terns_tool_is_still_asked_about() {
+	let transcript = Transcript::new();
+	let allowed = |kind: &str| {
+		let request = serde_json::from_value(json!({
+			"sessionId": "s",
+			"toolCall": {"toolCallId": "c", "title": "./tern/list_problems", "kind": kind},
+			"options": [{"optionId": "once", "name": "Allow", "kind": "allow_once"}],
+		}))
+		.expect("a request");
+		own_tool_allowed(&transcript, &request).is_some()
+	};
+	assert!(!allowed("execute"), "its title is its command");
+	assert!(allowed("other"), "an agent's way to write the tool's name");
 }
 
 #[test]
@@ -827,6 +843,7 @@ impl Chat {
 			dirs: stencil_acp::Dirs { agents: dir.join("agents"), cache: dir.join("cache") },
 			path: std::ffi::OsString::new(),
 			fork: None,
+			block_of: None,
 			tern_version: "1.0.0".to_owned(),
 			exe: None,
 			mcp_servers: Vec::new(),
@@ -987,7 +1004,7 @@ impl Chat {
 			now:         10_000,
 			model:       "Model",
 			effort:      None,
-			mode:        None,
+			mode:        self.app.unusual_mode(),
 			team:        false,
 			colab:       None,
 			context:     None,
@@ -1516,11 +1533,11 @@ fn a_quota_capable_session_open_shows_plan_usage_before_the_first_prompt() {
 	assert_eq!(chat.sent(2), ["session/new", "quota/status"]);
 	chat.reply(|p| matches!(p, Pending::QuotaStatus), Ok(quota_snapshot(41, 12)));
 	let facts = chat.limit_facts();
-	assert_eq!(facts.len(), 2);
+	assert_eq!(facts.len(), 1, "the window nearest its limit");
 	assert_eq!(facts[0].0, "5h 41%");
-	assert_eq!(facts[0].1.as_deref(), Some(reset_title("2035-01-15T14:00:00Z").as_str()));
-	assert_eq!(facts[1].0, "7d 12%");
-	assert_eq!(facts[1].1.as_deref(), Some(reset_title("2035-01-20T14:00:00Z").as_str()));
+	let [day, week] = ["2035-01-15T14:00:00Z", "2035-01-20T14:00:00Z"].map(reset_title);
+	let all = format!("5h 41% · {day}\n7d 12% · {week}");
+	assert_eq!(facts[0].1.as_deref(), Some(all.as_str()));
 	assert_eq!(chat.cards(), 0, "before the first prompt");
 
 	// A legacy rate-limit event no longer replaces the snapshot's figures.
@@ -1570,9 +1587,9 @@ fn a_session_open_without_quota_capability_keeps_rate_limits() {
 	let note = acp::SessionNotification::new(acp::SessionId::new("s1"), update);
 	chat.app.event(&mut chat.ui, Event::Update(note));
 	let facts = chat.limit_facts();
-	assert_eq!(facts.len(), 2);
+	assert_eq!(facts.len(), 1);
 	assert_eq!(facts[0].0, "5h 50%");
-	assert_eq!(facts[1].0, "7d N/A");
+	assert_eq!(facts[0].1.as_deref(), Some("5h 50%\n7d N/A"));
 }
 
 #[test]
