@@ -114,6 +114,9 @@ pub struct Task {
 	pub state: TaskState,
 	/// What was last said about it: the result, or why it is blocked.
 	pub note:  String,
+	/// Why it is blocked when no agent said so; [`Self::note`] says it to the
+	/// agents.
+	pub stuck: Option<Stuck>,
 	/// What its builder hears when it takes the task up again, instead of the
 	/// first brief.
 	resume:    Option<String>,
@@ -121,6 +124,16 @@ pub struct Task {
 	rounds:    u8,
 	/// Its builder was reminded to report on it.
 	reminded:  bool,
+}
+
+/// What blocks a task without an agent saying so; members as indices into
+/// [`Team::members`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuck {
+	/// It ended its turn twice without a report.
+	Silent(usize),
+	/// It is no longer running.
+	Left(usize),
 }
 
 /// One agent of the team.
@@ -228,13 +241,15 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
 	/// Who says it (index into [`Team::members`]); `None`: the user.
-	pub from: Option<usize>,
+	pub from:  Option<usize>,
 	/// Whom to; `None`: the user, or everyone.
-	pub to:   Option<usize>,
+	pub to:    Option<usize>,
 	/// What it is about.
-	pub said: Said,
+	pub said:  Said,
 	/// The words; may be empty.
-	pub text: String,
+	pub text:  String,
+	/// No agent's words: `text` is what the agents read of this.
+	pub stuck: Option<Stuck>,
 }
 
 /// What a [`Line`] is about; tasks by their number.
@@ -483,8 +498,7 @@ impl Team {
 				let reviewer = self.with_role(Role::Reviewer);
 				self.tell(Some(me), Some(reviewer), Said::Done(task), note.clone());
 				if self.members[reviewer].gone {
-					let why = format!("{} is no longer running", self.members[reviewer].name);
-					self.stuck(at, why);
+					self.stuck(at, Stuck::Left(reviewer));
 					self.assign();
 					return Ok(format!(
 						"nobody is left to review task {task}; it waits for the user; end your turn"
@@ -540,6 +554,7 @@ impl Team {
 			files: files.into_iter().filter(|f| !f.trim().is_empty()).collect(),
 			state: TaskState::Proposed,
 			note: String::new(),
+			stuck: None,
 			resume: None,
 			rounds: 0,
 			reminded: false,
@@ -679,7 +694,7 @@ impl Team {
 	}
 
 	fn tell(&mut self, from: Option<usize>, to: Option<usize>, said: Said, text: String) {
-		self.log.push(Line { from, to, said, text });
+		self.log.push(Line { from, to, said, text, stuck: None });
 	}
 
 	/// The user approves the proposed tasks: the builders start.
@@ -807,8 +822,7 @@ impl Team {
 		let Some(task) = open else { return };
 		let id = self.tasks[task].id;
 		if std::mem::replace(&mut self.tasks[task].reminded, true) {
-			let note = format!("{} ended its turn twice without reporting", self.members[at].name);
-			self.stuck(task, note);
+			self.stuck(task, Stuck::Silent(at));
 			self.assign();
 			return;
 		}
@@ -835,7 +849,6 @@ impl Team {
 		self.members[at].queue.clear();
 		self.members[at].busy = false;
 		let reviewer = self.members[at].role == Role::Reviewer;
-		let note = format!("{} is no longer running", self.members[at].name);
 		for task in 0..self.tasks.len() {
 			let hit = match self.tasks[task].state {
 				TaskState::Proposed | TaskState::Todo | TaskState::Working => {
@@ -845,7 +858,7 @@ impl Team {
 				TaskState::Done | TaskState::Blocked => false,
 			};
 			if hit {
-				self.stuck(task, note.clone());
+				self.stuck(task, Stuck::Left(at));
 			}
 		}
 		self.assign();
@@ -1012,10 +1025,23 @@ impl Team {
 	}
 
 	/// Task `at` cannot go on, though no member said so.
-	fn stuck(&mut self, at: usize, note: String) {
+	fn stuck(&mut self, at: usize, why: Stuck) {
 		let Task { owner, id, .. } = self.tasks[at];
-		self.tell(Some(owner), None, Said::Blocked(id), note.clone());
-		self.moved(at, TaskState::Blocked, note);
+		let text = match why {
+			Stuck::Silent(who) => {
+				format!("{} ended its turn twice without reporting", self.members[who].name)
+			},
+			Stuck::Left(who) => format!("{} is no longer running", self.members[who].name),
+		};
+		self.log.push(Line {
+			from:  Some(owner),
+			to:    None,
+			said:  Said::Blocked(id),
+			text:  text.clone(),
+			stuck: Some(why),
+		});
+		self.moved(at, TaskState::Blocked, text);
+		self.tasks[at].stuck = Some(why);
 	}
 
 	/// Moves task `at` on: the counters that watch for idling start over.
@@ -1023,6 +1049,7 @@ impl Team {
 		let task = &mut self.tasks[at];
 		task.state = state;
 		task.note = note;
+		task.stuck = None;
 		task.reminded = false;
 		self.progress();
 	}
