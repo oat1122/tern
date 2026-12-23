@@ -6,10 +6,12 @@
 //!
 //! - `state.json`: the team as it is, always replaced as a whole. It counts.
 //! - `log.jsonl`: what was said ([`Team::log`]), a line each; it only grows.
-//! - `lock`: held by the window the team is in. That one alone writes here: two
-//!   windows may show the same blocks.
+//! - `out/`: what the last checks of each task printed, which `tern team check`
+//!   writes where the window says ([`super::Act::Check`]).
+//! - `lock`: held by the window the team is in. That one alone writes the rest:
+//!   two windows may show the same blocks.
 //!
-//! Only the window reads and writes them; agents go through `tern team`.
+//! Agents go through `tern team`.
 //!
 //! What a later version adds to a [`Team`] has to be optional or have a
 //! `#[serde(default)]`: the ledgers of this one lack it.
@@ -31,6 +33,7 @@ const VERSION: u32 = 1;
 const KEPT: usize = 20;
 const STATE: &str = "state.json";
 const LOG: &str = "log.jsonl";
+const OUT: &str = "out";
 
 /// `state.json`.
 #[derive(Serialize, Deserialize)]
@@ -83,6 +86,7 @@ impl Ledger {
 			}
 		};
 		let lock = hold(&dir)?.ok_or(io::ErrorKind::ResourceBusy)?;
+		team.out = dir.join(OUT);
 		Ok(Self { dir, window: window.to_owned(), state: Vec::new(), logged: 0, _lock: lock })
 	}
 
@@ -134,6 +138,7 @@ impl Ledger {
 		};
 		team.log = said(&dir);
 		team.old = team.log.len();
+		team.out = dir.join(OUT);
 		let ledger = Self { dir, window: window.to_owned(), state, logged: team.old, _lock: lock };
 		Some((ledger, team))
 	}

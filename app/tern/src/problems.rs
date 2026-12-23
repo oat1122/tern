@@ -405,7 +405,7 @@ fn shared_by(root: &Path) -> Option<PathBuf> {
 }
 
 /// `text` on one line, at most `max` bytes.
-fn line(text: &str, max: usize) -> String {
+pub(crate) fn line(text: &str, max: usize) -> String {
 	let printed: String = text
 		.chars()
 		.map(|c| if c.is_control() { ' ' } else { c })

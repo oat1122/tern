@@ -422,6 +422,14 @@ impl Session {
 		Ok(())
 	}
 
+	/// Google Colab machines called `names` run ([`Team::machines`]).
+	#[cfg(native)]
+	pub(crate) fn team_machines(&mut self, names: &[String]) {
+		if self.team.as_mut().is_some_and(|team| team.machines(names)) {
+			self.keep_team();
+		}
+	}
+
 	/// The messages agents sent each other since the last call, as the blocks
 	/// they went from and to, oldest first; those to a chat no block here shows
 	/// are left out.

@@ -50,6 +50,11 @@ const USER: &str = "User";
 const MAX_CHANGED: usize = 40;
 /// Longest text an agent may pass on (bytes); more belongs in a file.
 const MAX_TEXT: usize = 8000;
+/// Checks kept per task, the newest.
+const MAX_CHECKS: usize = 5;
+/// Notes of a kind kept per task, the newest, and the longest one (bytes).
+const MAX_NOTES: usize = 10;
+const MAX_NOTE: usize = 600;
 
 /// What an agent does in its team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,8 +128,7 @@ pub struct Task {
 	pub state:   TaskState,
 	/// What was last said about it: the result, or why it is blocked.
 	pub note:    String,
-	/// What its builder hears when it takes the task up again, instead of the
-	/// first brief.
+	/// What its builder hears first when it takes the task up again.
 	resume:      Option<String>,
 	/// Reviews that sent it back.
 	rounds:      u8,
@@ -140,6 +144,50 @@ pub struct Task {
 	pub base:    Option<String>,
 	/// The commit its work went into; none while the agents don't commit.
 	pub commit:  Option<String>,
+	/// The commands run to check it, oldest first.
+	#[serde(default)]
+	pub checks:  Vec<Check>,
+	/// How many were begun, which says where the next one's output goes.
+	#[serde(default)]
+	checked:     u32,
+	/// What was decided on the way.
+	#[serde(default)]
+	pub decided: Vec<String>,
+	/// What was tried and does not work.
+	#[serde(default)]
+	pub failed:  Vec<String>,
+	/// What its agent was to do next.
+	#[serde(default)]
+	pub next:    String,
+	/// The Google Colab machine it last ran on ([`Team::machines`]).
+	#[serde(default)]
+	pub machine: Option<String>,
+}
+
+/// A command run to check a task ([`Act::Checked`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+	/// The command line.
+	pub cmd:  String,
+	/// What it exited with; -1 when it was killed.
+	pub code: i32,
+	/// The end of what it printed.
+	pub tail: String,
+	/// The file with all of it, if it could be written.
+	pub log:  Option<PathBuf>,
+	/// When it ended.
+	pub at:   i64,
+}
+
+/// What a note on a task is about ([`Act::Note`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+	/// Something was decided.
+	Decided,
+	/// Something was tried and does not work.
+	Failed,
+	/// What comes next.
+	Next,
 }
 
 /// One agent of the team.
@@ -255,6 +303,35 @@ pub enum Act {
 		/// What it needs.
 		note: String,
 	},
+	/// A command that checks a task is about to run (its builder or, in review,
+	/// the reviewer); the answer names the file its output goes to, if any.
+	Check {
+		/// Its number.
+		task: u32,
+	},
+	/// It ended.
+	Checked {
+		/// The task's number.
+		task: u32,
+		/// The command line.
+		cmd:  String,
+		/// What it exited with; -1 when it was killed.
+		code: i32,
+		/// The end of what it printed.
+		tail: String,
+		/// The file with all of it, if it could be written.
+		log:  Option<PathBuf>,
+	},
+	/// What whoever goes on with a task has to know (its builder or, in review,
+	/// the reviewer).
+	Note {
+		/// Its number.
+		task: u32,
+		/// What about.
+		kind: Kind,
+		/// What it is.
+		text: String,
+	},
 	/// A message to one member.
 	Send {
 		/// Its name.
@@ -349,6 +426,9 @@ pub struct Team {
 	pub members: Vec<Member>,
 	/// Its tasks, in the order of their numbers.
 	pub tasks:   Vec<Task>,
+	/// Tasks that were taken out of the plan, as they were then; the newest.
+	#[serde(default)]
+	pub removed: Vec<Task>,
 	/// What it does now.
 	pub phase:   Phase,
 	/// The lead said the plan is complete: proposed tasks can be approved.
@@ -372,6 +452,9 @@ pub struct Team {
 	/// How many of those lines are from before the window took the team up.
 	#[serde(skip)]
 	pub old:     usize,
+	/// The folder the output of its checks goes to; empty while it is not kept.
+	#[serde(skip)]
+	out:         PathBuf,
 	/// The lead was told that everyone went quiet, since a task last moved on.
 	roused:      bool,
 	/// The lead is to sum the work up; the team ends once it hears so.
@@ -422,6 +505,7 @@ impl Team {
 			goal,
 			members,
 			tasks: Vec::new(),
+			removed: Vec::new(),
 			phase: Phase::Planning,
 			ready: false,
 			stalled: false,
@@ -431,6 +515,7 @@ impl Team {
 			letters: Vec::new(),
 			log: Vec::new(),
 			old: 0,
+			out: PathBuf::new(),
 			roused: false,
 			closing: false,
 		};
@@ -463,7 +548,11 @@ impl Team {
 		count(Role::Lead) == 1
 			&& count(Role::Reviewer) == 1
 			&& self.members.iter().all(|m| m.chatter.len() == len)
-			&& self.tasks.iter().all(|t| t.owner < len)
+			&& self
+				.tasks
+				.iter()
+				.chain(&self.removed)
+				.all(|t| t.owner < len)
 	}
 
 	/// The member running in block `pane`.
@@ -550,6 +639,11 @@ impl Team {
 		{
 			return Err(format!("say in 1 to {MAX_TEXT} bytes what you did, checked or need"));
 		}
+		if let Act::Note { text, .. } = &act
+			&& (text.trim().is_empty() || text.len() > MAX_NOTE)
+		{
+			return Err(format!("say it in 1 to {MAX_NOTE} bytes"));
+		}
 		match act {
 			Act::Start { .. } => Err(String::from("a team is still at work; `tern team` shows it")),
 			Act::Add { to, files, text } => self.add(me, &to, files, text),
@@ -568,10 +662,15 @@ impl Team {
 				))
 			},
 			Act::Done { task, note } => {
-				let at = self.task(task, TaskState::Working)?;
+				let at = self.position(task)?;
 				if self.tasks[at].owner != me {
 					return Err(format!("task {task} is not yours"));
 				}
+				// One that was interrupted cannot know that its report arrived.
+				if matches!(self.tasks[at].state, TaskState::Review | TaskState::Done) {
+					return Ok(format!("task {task} is handed in already; end your turn"));
+				}
+				self.task(task, TaskState::Working)?;
 				let reviewer = self.with_role(Role::Reviewer);
 				self.tell(Some(me), Some(reviewer), Said::Done(task), note.clone());
 				if self.members[reviewer].gone {
@@ -601,6 +700,37 @@ impl Team {
 			},
 			Act::Reject { task, note } => self.reject(me, task, note),
 			Act::Block { task, note } => self.block(me, task, note),
+			Act::Check { task } => {
+				let at = self.mine(me, task)?;
+				let task = &mut self.tasks[at];
+				let slot = task.checked as usize % MAX_CHECKS;
+				task.checked += 1;
+				if self.out.as_os_str().is_empty() {
+					return Ok(String::new());
+				}
+				let log = self.out.join(format!("{}-{slot}.log", task.id));
+				Ok(log.to_string_lossy().into_owned())
+			},
+			Act::Checked { task, cmd, code, tail, log } => {
+				let at = self.position(task)?;
+				// Its report may have been faster.
+				if self.tasks[at].owner != me && role != Role::Reviewer {
+					return Err(format!("task {task} is not yours"));
+				}
+				let checks = &mut self.tasks[at].checks;
+				keep(checks, Check { cmd, code, tail, log, at: now() }, MAX_CHECKS);
+				Ok(format!("exit code {code}; that is on record for task {task}"))
+			},
+			Act::Note { task, kind, text } => {
+				let at = self.mine(me, task)?;
+				let task = &mut self.tasks[at];
+				match kind {
+					Kind::Decided => keep(&mut task.decided, text, MAX_NOTES),
+					Kind::Failed => keep(&mut task.failed, text, MAX_NOTES),
+					Kind::Next => task.next = text,
+				}
+				Ok(format!("that is on record for task {}", task.id))
+			},
 			Act::Send { to, text } => self.send(me, &to, &text),
 		}
 	}
@@ -641,6 +771,12 @@ impl Team {
 			moved: now(),
 			base: None,
 			commit: None,
+			checks: Vec::new(),
+			checked: 0,
+			decided: Vec::new(),
+			failed: Vec::new(),
+			next: String::new(),
+			machine: None,
 		});
 		self.ready = false;
 		Ok(format!("task {id} proposed; run `tern team ready` when the plan is complete"))
@@ -660,10 +796,8 @@ impl Team {
 				"task {task} was sent back too often and waits for the user; end your turn"
 			));
 		}
-		self.tasks[at].resume = Some(format!(
-			"The review of task {task} found problems. Fix them, then run `tern team done {task} \
-			 \"what you changed and how you checked it\"`.\n\n{note}"
-		));
+		self.tasks[at].resume =
+			Some(format!("The review of task {task} found problems. Fix them.\n\n{note}"));
 		self.tell(Some(me), Some(owner), Said::Back(task), note.clone());
 		self.letter(me, owner);
 		// Back in line: another task may hold its files by now.
@@ -674,19 +808,24 @@ impl Team {
 
 	/// Member `me` cannot go on with `task` without the user.
 	fn block(&mut self, me: usize, task: u32, note: String) -> Result<String, String> {
-		let at = self.position(task)?;
+		let at = self.mine(me, task)?;
+		self.tell(Some(me), None, Said::Blocked(task), note.clone());
+		self.moved(at, TaskState::Blocked, note);
+		self.assign();
+		Ok(format!("task {task} waits for the user; end your turn"))
+	}
+
+	/// Task `id`, which has to be what member `me` works on.
+	fn mine(&self, me: usize, id: u32) -> Result<usize, String> {
+		let at = self.position(id)?;
 		let mine = match self.tasks[at].state {
 			TaskState::Working => self.tasks[at].owner == me,
 			TaskState::Review => self.members[me].role == Role::Reviewer,
 			_ => false,
 		};
-		if !mine {
-			return Err(format!("you are not working on task {task}"));
-		}
-		self.tell(Some(me), None, Said::Blocked(task), note.clone());
-		self.moved(at, TaskState::Blocked, note);
-		self.assign();
-		Ok(format!("task {task} waits for the user; end your turn"))
+		mine
+			.then_some(at)
+			.ok_or_else(|| format!("you are not working on task {id}"))
 	}
 
 	/// Member `me` writes to the one called `to`.
@@ -809,7 +948,8 @@ impl Team {
 		else {
 			return;
 		};
-		self.tasks.remove(at);
+		let task = self.tasks.remove(at);
+		keep(&mut self.removed, task, MAX_TASKS);
 		self.progress();
 		if !self.tasks.is_empty() {
 			self.close();
@@ -844,12 +984,6 @@ impl Team {
 		if !note.trim().is_empty() {
 			let _ = write!(text, "\n\nThe user says: {note}");
 		}
-		let _ = write!(
-			text,
-			"\n\nWhen it is finished run `tern team done {id} \"what you changed and how you checked \
-			 it\"`.\n\nThe task: {}",
-			self.tasks[at].text
-		);
 		self.tell(None, Some(self.tasks[at].owner), Said::GoOn(id), note.trim().to_owned());
 		self.tasks[at].rounds = 0;
 		self.tasks[at].resume = Some(text);
@@ -880,7 +1014,7 @@ impl Team {
 	/// user has seen to it.
 	pub fn unsaved(&mut self) {
 		if self.phase != Phase::Paused {
-			self.halt(Said::Unsaved, String::new());
+			self.pause_over(Said::Unsaved, String::new());
 		}
 	}
 
@@ -1013,6 +1147,23 @@ impl Team {
 		}
 	}
 
+	/// Puts on record which tasks run on the Google Colab machines called
+	/// `names`, by how [`machine`] has agents call them. Whether any is new.
+	pub fn machines(&mut self, names: &[String]) -> bool {
+		let mut new = false;
+		for task in &mut self.tasks {
+			let start = machine(self.id, task.id);
+			let mut its = names.iter().filter(|name| name.starts_with(&start));
+			if let Some(name) = its.next()
+				&& !names.iter().any(|name| task.machine.as_ref() == Some(name))
+			{
+				task.machine = Some(name.clone());
+				new = true;
+			}
+		}
+		new
+	}
+
 	/// Whether what was handed to member `at` is in the whole text of its
 	/// `chat`; `None` where nothing in there says it would be.
 	pub fn heard(&self, at: usize, chat: &str) -> Option<bool> {
@@ -1039,7 +1190,7 @@ impl Team {
 		}
 		let name = member.name.clone();
 		self.untaken(at);
-		self.halt(Said::Unsure, name);
+		self.pause_over(Said::Unsure, name);
 	}
 
 	/// The members not [`Member::settled`] are taking too long: the user has to
@@ -1052,11 +1203,11 @@ impl Team {
 			.map(|m| m.name.as_str())
 			.collect();
 		let names = names.join(", ");
-		self.halt(Said::Away, names);
+		self.pause_over(Said::Away, names);
 	}
 
 	/// Pauses the team, saying why in its chat.
-	fn halt(&mut self, said: Said, text: String) {
+	fn pause_over(&mut self, said: Said, text: String) {
 		if self.live() {
 			self.phase = Phase::Paused;
 			self.tell(None, None, said, text);
@@ -1356,13 +1507,14 @@ impl Team {
 			let Some(at) = next else { continue };
 			// One taken up again comes from the reviewer, who already sent it,
 			// or from the user.
-			let brief = if let Some(again) = self.tasks[at].resume.take() {
-				again.into()
+			let mut brief = self.task_brief(at);
+			if let Some(again) = self.tasks[at].resume.take() {
+				brief = format!("{again}\n\n{brief}");
 			} else {
 				self.letter(self.with_role(Role::Lead), owner);
-				Word { task: Some(self.tasks[at].id), ..self.task_brief(at).into() }
-			};
+			}
 			let task = &mut self.tasks[at];
+			let brief = Word { task: Some(task.id), ..brief.into() };
 			task.state = TaskState::Working;
 			task.moved = now();
 			task.started = task.started.or(Some(task.moved));
@@ -1482,6 +1634,7 @@ impl Team {
 
 	fn task_brief(&self, at: usize) -> String {
 		let task = &self.tasks[at];
+		let id = task.id;
 		let files = if task.files.is_empty() {
 			String::from("No files were named; change only what the task needs.")
 		} else {
@@ -1489,26 +1642,73 @@ impl Team {
 		};
 		format!(
 			"You are {} in a team of agents in Tern; others work in this folder at the same time. \
-			 This is task {} of the plan the user approved. {files} Don't undo changes you didn't \
-			 make, and don't commit.\n\nWhen it is finished run `tern team done {} \"what you \
-			 changed and how you checked it\"`. If you can't go on run `tern team block {} \"why\"`. \
-			 `tern team` shows the team, `tern team send \"NAME\" \"…\"` asks a member.\n\nThe goal: \
-			 {}\n\nYour task: {}",
-			self.members[task.owner].name, task.id, task.id, task.id, self.goal, task.text
+			 This is task {id} of the plan the user approved. {files} Don't undo changes you didn't \
+			 make, and don't commit.\n\nWhen it is finished run `tern team done {id} \"what you \
+			 changed and how you checked it\"`. If you can't go on run `tern team block {id} \
+			 \"why\"`. `tern team` shows the team, `tern team send \"NAME\" \"…\"` asks a \
+			 member.\n\nAnother agent may have to take over from you, so keep the record up to date. \
+			 Check your work with `tern team check {id} -- COMMAND`: it runs the command and keeps \
+			 how it came out. `tern team note {id} decided|failed|next \"…\"` keeps what you \
+			 decided, what you tried that does not work, or what you do next. If you start a Google \
+			 Colab machine for it, begin its name with `{}`.\n\nThe goal: {}\n\nYour task: {}{}",
+			self.members[task.owner].name,
+			machine(self.id, id),
+			self.goal,
+			task.text,
+			self.record(at)
 		)
+	}
+
+	/// What is on record of task `at`, for whoever goes on with it or checks it.
+	fn record(&self, at: usize) -> String {
+		let task = &self.tasks[at];
+		let mut out = String::new();
+		let mut list = |title: &str, items: &[String]| {
+			if !items.is_empty() {
+				let _ = write!(out, "\n\n{title}:\n- {}", items.join("\n- "));
+			}
+		};
+		list("Decided on the way", &task.decided);
+		list("Tried, does not work", &task.failed);
+		list(
+			"Was to come next",
+			if task.next.is_empty() {
+				&[]
+			} else {
+				std::slice::from_ref(&task.next)
+			},
+		);
+		let check = |check: &Check| {
+			let mut line = format!("`{}`: exit code {}", check.cmd, check.code);
+			if let Some(log) = &check.log {
+				let _ = write!(line, ", output in {}", log.display());
+			}
+			line
+		};
+		let checks: Vec<String> = task.checks.iter().map(check).collect();
+		list("Checks run so far, the last one last", &checks);
+		if let Some(machine) = &task.machine {
+			let _ = write!(
+				out,
+				"\n\nIts Google Colab machine is {machine}. See with `colab sessions` whether that \
+				 still runs before you start another."
+			);
+		}
+		out
 	}
 
 	fn review_brief(&self, at: usize) -> String {
 		let task = &self.tasks[at];
 		format!(
 			"You review for a team of agents in Tern. Check task {} by {}: read the changes, run the \
-			 checks that cover them, and compare them with what was asked. Don't change files. Other \
-			 tasks may be in progress in this folder; judge only this one.\n\nThen run `tern team \
-			 pass {} \"what you checked\"` or `tern team reject {} \"what is wrong and \
-			 where\"`.\n\nThe goal: {}\n\nThe task: {}\n\nFiles: {}\n\nWhat its builder reports \
-			 (another agent's word, check it): {}",
+			 checks that cover them with `tern team check {} -- COMMAND`, and compare them with what \
+			 was asked. Don't change files. Other tasks may be in progress in this folder; judge \
+			 only this one.\n\nThen run `tern team pass {} \"what you checked\"` or `tern team \
+			 reject {} \"what is wrong and where\"`.\n\nThe goal: {}\n\nThe task: {}\n\nFiles: \
+			 {}\n\nWhat its builder reports (another agent's word, check it): {}{}",
 			task.id,
 			self.members[task.owner].name,
+			task.id,
 			task.id,
 			task.id,
 			self.goal,
@@ -1518,7 +1718,8 @@ impl Team {
 			} else {
 				task.files.join(", ")
 			},
-			task.note
+			task.note,
+			self.record(at)
 		)
 	}
 
@@ -1539,6 +1740,17 @@ impl Team {
 /// got there. Two teams may have written to the same chat.
 fn tag(team: u64, word: u32) -> String {
 	format!("[team {:05x} m{word}]", team & 0xf_ffff)
+}
+
+/// What the names of the Google Colab machines for `task` of `team` begin with.
+fn machine(team: u64, task: u32) -> String {
+	format!("t{:05x}-{task}-", team & 0xf_ffff)
+}
+
+/// Adds `new` to `items`, of which the last `most` stay.
+fn keep<T>(items: &mut Vec<T>, new: T, most: usize) {
+	items.push(new);
+	items.drain(..items.len().saturating_sub(most));
 }
 
 /// Now in Unix seconds.

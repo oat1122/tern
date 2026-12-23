@@ -1691,6 +1691,10 @@ th = "ทีม agent ของหน้าต่าง: สมาชิกแ�
 en = "hand the proposed tasks to the user"
 th = "ส่งแผนงานให้ผู้ใช้อนุมัติ"
 
+[daemon.cli.team_check_summary]
+en = "run a command that checks a task and keep how it came out"
+th = "รันคำสั่งที่ใช้ตรวจงาน และเก็บผลไว้"
+
 [daemon.cli.team_none]
 en = "this window has no agent team; the user starts one with the Agent team button"
 th = "หน้าต่างนี้ยังไม่มีทีม agent ผู้ใช้เริ่มทีมได้จากปุ่มทีม agent"

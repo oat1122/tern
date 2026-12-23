@@ -25,7 +25,7 @@ versions (`src/changelog.rs`).
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
 - **Agent team**: agents plan, build and review one goal together; watch them at their desks, read their chat and write to them (the Agent team button in the tab bar)
-- An Agent team goes on by itself after Tern was closed or an agent crashed: each agent takes its task up where it was
+- An Agent team goes on by itself after Tern was closed or an agent crashed: chats resume, and what was decided, tried and checked is kept per task
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan first
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails

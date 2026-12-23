@@ -553,3 +553,18 @@ fn a_member_the_user_ends_is_not_started_again() {
 	assert!(team.members[1].gone);
 	assert_eq!(team.tasks[0].state, TaskState::Blocked);
 }
+
+#[test]
+fn a_checks_output_has_a_file_with_the_team_and_its_result_is_on_record() {
+	let root = tempfile::tempdir().unwrap();
+	let ((mut session, _sent), panes, _) = at_work(root.path());
+	session.team_act(panes[1], Act::Check { task: 1 }).unwrap();
+	let reply = &session.team.as_ref().unwrap().members[1].reply;
+	assert_eq!(Path::new(reply), folder(root.path()).join("out/1-0.log"));
+
+	let (cmd, tail) = (String::from("just test"), String::from("1 failed"));
+	let checked = Act::Checked { task: 1, cmd, code: 1, tail, log: Some(reply.into()) };
+	session.team_act(panes[1], checked).unwrap();
+	let check = &on_disk(root.path())["team"]["tasks"][0]["checks"][0];
+	assert_eq!((&check["code"], &check["cmd"]), (&json!(1), &json!("just test")));
+}
