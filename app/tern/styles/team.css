@@ -762,6 +762,7 @@
 			padding: 0;
 		}
 		.tn-team-list {
+			margin: 0;
 			padding: 0;
 		}
 		.tn-team-r {
@@ -772,6 +773,8 @@
 		.tn-team-note,
 		.tn-team-bar,
 		.tn-team-x,
+		.tn-team-led,
+		.tn-team-answer,
 		.tn-team-r > .icon-btn {
 			display: none;
 		}
@@ -821,14 +824,11 @@
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		padding-right: 16px;
+		/* on the left, room for the plate of a task under the pointer */
+		margin-left: -8px;
+		padding: 0 16px 0 8px;
 		overflow: auto;
 		scrollbar-width: thin;
-	}
-	/* room for the plate of a task under the pointer */
-	.plan .tn-team-list {
-		margin-left: -8px;
-		padding-left: 8px;
 	}
 	.tn-team-r {
 		flex: none;
@@ -884,12 +884,54 @@
 		flex-direction: column;
 		gap: 2px;
 	}
+	/* what was written down about a task, under its unfolded row */
+	.tn-team-led {
+		flex: 0 0 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 2px 16px 0 34px;
+		overflow-wrap: anywhere;
+	}
+	.tn-team-lp {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.tn-team-lh {
+		color: var(--t3);
+		font-size: 12px;
+	}
+	.tn-team-ln {
+		white-space: pre-wrap;
+		&.good {
+			color: var(--ok-ink);
+		}
+		&.odd {
+			color: var(--warn-ink);
+		}
+	}
+	.tn-team-out {
+		max-height: 128px;
+		padding: 8px;
+		overflow: auto;
+		scrollbar-width: thin;
+		border-radius: 8px;
+		background: var(--fill-1);
+		color: var(--t2);
+		font: 12px/16px var(--mono);
+		white-space: pre-wrap;
+	}
 	/* what the user says to a stuck task as it goes on */
 	.tn-team-answer {
+		flex: 0 0 100%;
+		box-sizing: border-box;
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		margin-top: 6px;
+		padding: 0 16px 0 34px;
 	}
 	.tn-team-in {
 		flex: 1;

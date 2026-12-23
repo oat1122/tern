@@ -27,9 +27,6 @@ use stencil_i18n::tr;
 use super::{Act, Phase, Role, Said, Task, TaskState, Team, Word, keep, machines};
 use crate::auto::guard::Stop;
 
-/// How often a team may go on past the most messages it may send.
-const EXTRA: u8 = 1;
-
 /// How long the agents have to fetch what is on a Google Colab machine before
 /// Tern shuts it down, in seconds.
 const FETCH: i64 = 600;
@@ -100,8 +97,6 @@ pub struct Alone {
 	/// Why it paused by itself, but for too many messages, and when.
 	#[serde(default)]
 	pub(super) paused: Option<(Said, i64)>,
-	/// How often it went on past the most messages since a task was done.
-	extra:             u8,
 }
 
 /// The Google Colab compute units of a round.
@@ -242,36 +237,23 @@ impl Team {
 			if !self.halted {
 				return false;
 			}
-			let alone = self.alone.as_mut().expect("a team by itself");
-			match alone.paused {
+			match self.alone.as_ref().and_then(|alone| alone.paused) {
 				// Work that is not on record is not to go on.
-				Some((Said::Unsaved, _)) => {
-					self.give_up();
-					return true;
-				},
+				Some((Said::Unsaved, _)) => self.give_up(),
 				Some((Said::Away, since)) => {
 					let back = |m: &super::Member| m.settled || m.gone;
 					if self.members.iter().all(back) {
 						self.set_paused(false);
-						return true;
-					}
-					if super::now() - since <= AWAY {
+					} else if super::now() - since <= AWAY {
 						return false;
-					}
-					if self.members[self.with_role(Role::Lead)].settled {
+					} else if self.members[self.with_role(Role::Lead)].settled {
 						self.wind_up();
 					} else {
 						self.give_up();
 					}
-					return true;
 				},
-				_ => {},
-			}
-			if alone.extra < EXTRA {
-				alone.extra += 1;
-				self.set_paused(false);
-			} else {
-				self.wind_up();
+				// Its lead was asked to see to that, and it was no help.
+				_ => self.wind_up(),
 			}
 			return true;
 		}
@@ -281,13 +263,6 @@ impl Team {
 		}
 		let approved = self.start_plan();
 		self.talk_over() || approved
-	}
-
-	/// A task is done: a team by itself may talk past the most messages again.
-	pub(super) fn got_on(&mut self) {
-		if let Some(alone) = &mut self.alone {
-			alone.extra = 0;
-		}
 	}
 
 	/// The part of a complete plan inside what was approved starts; the rest is

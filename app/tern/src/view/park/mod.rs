@@ -51,6 +51,10 @@ use stencil_window::grammar::Grammar;
 
 use self::face::{Face, Request, Taking};
 pub use self::pile::{dodge, dragging};
+pub(in crate::view) use self::{
+	digest::{Plan, Step, todos, working},
+	pile::{caret, shown as pile},
+};
 use super::{
 	Tern,
 	reactive::{self, Change, Phase, Reaction},

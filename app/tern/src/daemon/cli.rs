@@ -75,7 +75,7 @@ pub(crate) const COMMANDS: [&str; 37] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 66] = [
+pub(crate) const SYNTAX: [(&str, &str); 67] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -111,6 +111,7 @@ pub(crate) const SYNTAX: [(&str, &str); 66] = [
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
 	("team", "tern team done|block|drop TASK TEXT|-"),
+	("team", "tern team resume [TASK TEXT|-]            "),
 	("team", "tern team pass|reject TASK TEXT|-"),
 	("team", "tern team check TASK -- COMMAND...         "),
 	("team", "tern team note TASK decided|failed|next TEXT|-"),
@@ -185,6 +186,7 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	Some("daemon.cli.team_ready_summary"),
 	None,
+	Some("daemon.cli.team_resume_summary"),
 	None,
 	Some("daemon.cli.team_check_summary"),
 	None,
@@ -404,6 +406,8 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			text:  text(rest)?,
 		}),
 		["ready"] => Some(Act::Ready),
+		["resume"] => Some(Act::Resume { task: None, note: String::new() }),
+		["resume", id, rest @ ..] => Some(Act::Resume { task: Some(task(id)?), note: text(rest)? }),
 		["done", id, rest @ ..] => Some(Act::Done { task: task(id)?, note: text(rest)? }),
 		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
 		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),

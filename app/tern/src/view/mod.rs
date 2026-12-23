@@ -172,6 +172,8 @@ pub mod prefs;
 mod problems;
 pub mod procs;
 pub mod profiler;
+#[cfg(desktop)]
+mod progress;
 #[cfg(native)]
 pub mod push;
 #[cfg(native)]
@@ -724,6 +726,8 @@ pub struct Desktop {
 	pub problems:      problems::Panel,
 	/// The Agent team panel and its button ([`team`]).
 	pub team:          team::Panel,
+	/// The pill that says how far the work under way is ([`progress`]).
+	pub progress:      progress::Pill,
 	/// The Connect from mobile sheet ([`pair`]).
 	pub pair:          pair::Sheet,
 	/// Session links being looked up in the daemon ([`session_link`]).
@@ -1017,6 +1021,8 @@ impl Tern {
 		notices::mount(&mut app);
 		peek::mount(&mut app);
 		park::mount(&mut app);
+		#[cfg(desktop)]
+		progress::mount(&mut app);
 		tabswipe::mount(&mut app);
 		softkeys::mount(&mut app);
 		zoom::mount(&mut app);
@@ -1061,6 +1067,8 @@ impl Tern {
 		files::install(&mut app);
 		peek::install(&mut app);
 		park::install(&mut app);
+		#[cfg(desktop)]
+		progress::install(&mut app);
 		find::install(&mut app);
 		palette::install(&mut app);
 		needs::install(&mut app);

@@ -50,7 +50,7 @@ const READS: [&str; 9] =
 
 /// One todo of a plan, as its box shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Step {
+pub(in crate::view) enum Step {
 	/// Done, or dropped.
 	Done,
 	/// Under way.
@@ -61,7 +61,7 @@ pub(super) enum Step {
 
 /// An agent's todo list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Plan {
+pub(in crate::view) struct Plan {
 	/// Every todo, in order.
 	pub steps: Vec<Step>,
 	/// The todo under way, else the next one, else `All done`.
@@ -502,6 +502,20 @@ fn counts(meta: &str, whole: bool) -> Option<(u32, u32)> {
 	}
 	let (lines, unit) = meta.trim().split_once(' ')?;
 	(whole && unit.starts_with("line")).then(|| lines.parse().ok().map(|n| (n, 0)))?
+}
+
+/// The todo list over the composer of chat `doc`: the current one.
+pub(in crate::view) fn todos(doc: &Document) -> Option<Plan> {
+	let list = find(doc, doc.get("dock")?, &|n| n.kind() == Kind::Checklist)?;
+	Some(plan(list))
+}
+
+/// What the working row of chat `doc` says; empty without one.
+pub(in crate::view) fn working(doc: &Document) -> String {
+	let row = doc
+		.get("dock")
+		.and_then(|dock| find(doc, dock, &|n| role(n) == "omp.working.label"));
+	row.map_or_default(|row| crate::agent_snapshot::node_text(doc, row))
 }
 
 /// The todo list of checklist `node`: its phases' items in order.
