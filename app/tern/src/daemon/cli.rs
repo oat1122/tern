@@ -109,7 +109,7 @@ pub(crate) const SYNTAX: [(&str, &str); 63] = [
 	("team", "tern team start [--with AGENT,...] [--reviewer AGENT] GOAL|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
-	("team", "tern team done|block TASK TEXT|-"),
+	("team", "tern team done|block|drop TASK TEXT|-"),
 	("team", "tern team pass|reject TASK TEXT|-"),
 	("team", "tern team send NAME TEXT|-"),
 	("problem", "tern problem [--all]                      "),
@@ -386,6 +386,7 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
 		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),
 		["block", id, rest @ ..] => Some(Act::Block { task: task(id)?, note: text(rest)? }),
+		["drop", id, rest @ ..] => Some(Act::Drop { task: task(id)?, note: text(rest)? }),
 		["send", to, rest @ ..] => Some(Act::Send { to: (*to).to_owned(), text: text(rest)? }),
 		_ => return Err(wrong()),
 	};

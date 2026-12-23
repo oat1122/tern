@@ -153,6 +153,7 @@ tern team start --with claude,codex "GOAL"             start a team and lead it
 tern team                                              the members and tasks
 tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
 tern team ready                                        hand the plan to you (lead)
+tern team drop 1 "TEXT"                                take back a task you did not approve yet (lead)
 tern team done 1 "TEXT"                                finished, review it (builder)
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
 tern team block 1 "TEXT"                               it needs you
@@ -165,7 +166,8 @@ top, each with what it does now; the one at work types, letters fly from one to
 the other, and a click opens its block. Below are what they told each other, as
 a chat, and the tasks. What you write there goes to the lead, which answers in
 the same chat. While the room is closed, a toast and a dot on the button tell
-you that someone wrote to you.
+you that someone wrote to you. When the team waits for you, a card stays at the
+top right until you see to it; a plan is approved right there.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
 the plan, tasks the lead adds later included. Tasks that name the same file

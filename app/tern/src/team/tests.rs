@@ -224,6 +224,24 @@ fn a_task_taken_out_of_the_plan_never_starts_and_keeps_its_number() {
 	assert!(done(&mut team, BOB, 2).is_err());
 }
 
+#[test]
+fn the_lead_takes_back_a_task_nobody_approved_and_the_team_can_end() {
+	let mut team = running(&[("Ann", "a")]);
+	add(&mut team, "Bob", "b");
+	team.act(LEAD, Act::Ready).expect("a plan");
+	let take = |task| Act::Drop { task, note: "I did it myself".into() };
+	assert!(team.act(BOB, take(2)).is_err(), "only the lead");
+	assert!(team.act(LEAD, take(1)).is_err(), "the user approved it");
+	team.act(LEAD, take(2)).expect("not approved yet");
+	assert_eq!(states(&team), [TaskState::Working]);
+	assert_eq!(team.log.last().map(|line| line.said), Some(Said::Dropped(2)));
+	assert_eq!(team.needs_user(), None);
+	done(&mut team, ANN, 1).expect("Ann's");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	settle(&mut team);
+	assert_eq!(team.phase, Phase::Finished);
+}
+
 /// Plays every member's turns to the end: each hears what is queued for it and
 /// ends its turn.
 fn settle(team: &mut Team) {

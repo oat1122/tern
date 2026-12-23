@@ -30022,6 +30022,10 @@ vi = "Phê duyệt"
 zh-Hans = "审批"
 zh-Hant = "核准請求"
 
+[stage.needs.open_team]
+en = "Open team"
+th = "เปิดห้องทีม"
+
 [stage.needs.approve]
 en = "Approve"
 ar = "موافقة"
@@ -57485,6 +57489,10 @@ th = "ตีกลับงานที่ {task}"
 [stage.team.is_stuck]
 en = "Stuck on task {task}"
 th = "ติดที่งานที่ {task}"
+
+[stage.team.takes_back]
+en = "Takes back task {task}"
+th = "ถอนงานที่ {task}"
 
 [stage.team.found_problem]
 en = "Found a problem"
