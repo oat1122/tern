@@ -1842,6 +1842,20 @@ fn a_pasted_api_key_never_lands_in_the_draft() {
 	assert_eq!(chat.sent(1), ["authenticate"]);
 }
 
+#[test]
+fn the_window_hears_when_the_agent_ended_and_when_it_runs_again() {
+	let mut chat = Chat::with(resuming());
+	let told = |chat: &mut Chat| {
+		chat.app.render(&mut chat.ui);
+		chat.app.agent.told
+	};
+	assert_eq!(told(&mut chat), Some(false));
+	chat.exit();
+	assert_eq!(told(&mut chat), Some(true));
+	chat.app.restart();
+	assert_eq!(told(&mut chat), Some(false));
+}
+
 /// The form `elicitation/create` that request `id` asks in `session`.
 fn form(id: u64, session: &str) -> Event {
 	let request = serde_json::from_value(json!({

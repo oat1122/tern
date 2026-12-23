@@ -455,6 +455,8 @@ const COMMANDS: &[Cmd] = &[
 			cmd("block", "say why a task cannot go on"),
 			cmd("pass", "accept a task (the reviewer)"),
 			cmd("reject", "send a task back (the reviewer)"),
+			cmd("check", "run a command that checks a task and keep how it came out"),
+			cmd("note", "keep what whoever goes on with a task has to know"),
 			cmd("send", "write to a member of the team"),
 		],
 		..cmd("team", "the window's agent team")

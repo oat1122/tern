@@ -762,6 +762,8 @@ mod server;
 pub mod sqlite;
 #[cfg(native)]
 mod state;
+#[cfg(native)]
+pub(crate) use state::write as replace_file;
 #[cfg(desktop)]
 pub(crate) use state::{session_file, typed_resume};
 pub mod sync;

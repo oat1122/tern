@@ -90,6 +90,8 @@ fn a_task_is_passed_by_the_reviewer_and_the_lead_closes_the_team() {
 	while team.next_prompt(1).is_some() || team.next_prompt(3).is_some() {}
 	assert_eq!(team.phase, Phase::Running);
 	assert!(team.next_prompt(0).is_some());
+	assert!(team.live(), "the lead has yet to take it up");
+	team.taken(0);
 	assert_eq!(team.phase, Phase::Finished);
 	assert!(
 		team
@@ -220,7 +222,8 @@ fn a_task_taken_out_of_the_plan_never_starts_and_keeps_its_number() {
 	add(&mut team, "Bob", "c");
 	team.act(LEAD, Act::Ready).expect("a plan");
 	team.approve_plan();
-	assert_eq!(team.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 3]);
+	let ids = |tasks: &[Task]| tasks.iter().map(|t| t.id).collect::<Vec<_>>();
+	assert_eq!((ids(&team.tasks), ids(&team.removed)), (vec![1, 3], vec![2]));
 	assert!(done(&mut team, BOB, 2).is_err());
 }
 
@@ -235,6 +238,8 @@ fn the_lead_takes_back_a_task_nobody_approved_and_the_team_can_end() {
 	team.act(LEAD, take(2)).expect("not approved yet");
 	assert_eq!(states(&team), [TaskState::Working]);
 	assert_eq!(team.log.last().map(|line| line.said), Some(Said::Dropped(2)));
+	let kept = team.removed.last().expect("it stays on record");
+	assert_eq!((kept.id, kept.note.as_str()), (2, "I did it myself"));
 	assert_eq!(team.needs_user(), None);
 	done(&mut team, ANN, 1).expect("Ann's");
 	pass(&mut team, REVIEWER, 1).expect("in review");
@@ -276,6 +281,8 @@ fn a_message_still_on_its_way_does_not_keep_a_team_from_ending() {
 		.expect("a message");
 	pass(&mut team, REVIEWER, 1).expect("in review");
 	assert!(team.next_prompt(0).is_some());
+	assert!(team.live(), "the lead has yet to take it up");
+	team.taken(0);
 	assert_eq!(team.phase, Phase::Finished);
 }
 
@@ -446,7 +453,7 @@ fn the_user_writes_to_the_lead_or_to_who_is_left() {
 	let mut team = running(&[("Ann", "a")]);
 	assert!(team.say(" use tabs \n"));
 	let heard = team.next_prompt(0).expect("the lead hears it");
-	assert!(heard.ends_with("use tabs") && heard.contains("tern team send User"), "{heard}");
+	assert!(heard.contains("use tabs") && heard.contains("tern team send User"), "{heard}");
 	assert!(team.answers(0) && !team.answers(3));
 	team.left(0);
 	assert!(team.say("and you?"));
@@ -459,4 +466,95 @@ fn the_user_writes_to_the_lead_or_to_who_is_left() {
 	assert!(!team.say("  "));
 	team.stop();
 	assert!(!team.say("too late"));
+}
+
+#[test]
+fn an_agent_that_is_back_hears_what_changed_in_the_folder() {
+	let mut team = running(&[("Ann", "a")]);
+	team.begun(|_| Some("old".into()));
+	team.next_prompt(1).expect("the task");
+	team.taken(1);
+	let changed = (0..MAX_CHANGED + 2).map(|n| format!("f{n}")).collect();
+	team.settled(1, false, false, &Tree { head: Some("new".into()), changed });
+	let told = team.next_prompt(1).expect("a word");
+	assert!(told.contains("at commit new now; it was at old"), "{told}");
+	assert!(told.contains("f0, f1") && told.contains("and 2 more"), "{told}");
+	assert!(told.contains("do it"));
+
+	// One that waits for an answer, or has a word of the team's before it,
+	// knows how to go on.
+	team.taken(1);
+	team
+		.act(ANN, Act::Send { to: "Bob".into(), text: "which?".into() })
+		.expect("a question");
+	team.settled(1, false, false, &Tree::default());
+	assert!(team.next_prompt(1).is_none());
+}
+
+#[test]
+fn a_report_that_arrived_may_be_made_again() {
+	let mut team = running(&[("Ann", "a")]);
+	done(&mut team, ANN, 1).expect("Ann's");
+	done(&mut team, ANN, 1).expect("she cannot know");
+	let told = |team: &Team| {
+		let lines = team.log.iter();
+		lines.filter(|line| line.said == Said::Done(1)).count()
+	};
+	assert_eq!((states(&team), told(&team)), (vec![TaskState::Review], 1));
+	assert!(done(&mut team, BOB, 1).is_err(), "not Bob's");
+	reject(&mut team, 1);
+	pass(&mut team, REVIEWER, 1).expect_err("back in Ann's hands");
+}
+
+#[test]
+fn what_is_on_record_of_a_task_reaches_whoever_goes_on_with_it() {
+	let mut team = running(&[("Ann", "a")]);
+	team.next_prompt(1).expect("the task");
+	team.taken(1);
+	team.out = "out".into();
+	let notes = [(Kind::Decided, "tabs"), (Kind::Failed, "spaces"), (Kind::Next, "measure")];
+	for (kind, text) in notes {
+		let note = Act::Note { task: 1, kind, text: text.into() };
+		team.act(ANN, note.clone()).expect("her task");
+		team.act(BOB, note).expect_err("not Bob's");
+	}
+	let mut logs = Vec::new();
+	for code in 0..7 {
+		let log = team.act(ANN, Act::Check { task: 1 }).expect("her task");
+		logs.push(log.clone());
+		let (cmd, log) = (format!("test {code}"), Some(log.into()));
+		team
+			.act(ANN, Act::Checked { task: 1, cmd, code, tail: "end".into(), log })
+			.expect("her task");
+	}
+	let kept: Vec<_> = team.tasks[0]
+		.checks
+		.iter()
+		.map(|check| check.code)
+		.collect();
+	assert_eq!(kept, [2, 3, 4, 5, 6]);
+	assert_eq!(logs[5..], logs[..2], "the files are used again");
+	logs.truncate(5);
+	logs.dedup();
+	assert_eq!(logs.len(), 5, "each kept check has its own");
+
+	let mine = format!("{}gpu", machine(team.id, 1));
+	let names = ["t0-1-x".into(), format!("{}gpu", machine(team.id, 11)), mine.clone()];
+	assert!(team.machines(&names) && !team.machines(&names));
+
+	let told = |prompt: Option<String>| {
+		let prompt = prompt.expect("a brief");
+		let all = ["tabs", "spaces", "measure", "`test 6`: exit code 6", mine.as_str(), "do it"];
+		assert!(all.iter().all(|part| prompt.contains(part)), "{prompt}");
+	};
+	// Another agent in Ann's place, the reviewer, and Ann once it came back.
+	team.settled(1, true, false, &Tree::default());
+	told(team.next_prompt(1));
+	done(&mut team, ANN, 1).expect("Ann's");
+	told(team.next_prompt(3));
+	team
+		.act(ANN, Act::Check { task: 1 })
+		.expect_err("it is out of her hands");
+	reject(&mut team, 1);
+	told(team.next_prompt(1));
 }
