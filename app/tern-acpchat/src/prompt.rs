@@ -34,6 +34,15 @@ const TEAM: (&str, &str) = ("<tern-team-mode>", "</tern-team-mode>");
 const COLAB: (&str, &str) = ("<tern-colab-mode>", "</tern-colab-mode>");
 /// The same for [`blocks`].
 const BLOCKS: (&str, &str) = ("<tern-blocks>", "</tern-blocks>");
+/// The same for [`read_up`].
+const MEMBER: (&str, &str) = ("<tern-team-member>", "</tern-team-member>");
+
+/// What the agent of a team's member hears once its context was compacted.
+pub const READ_UP: &str = "Your context was just compacted, so what you remember of your task may \
+                           be incomplete. Before you change a file, run `tern team` to read your \
+                           task and what is on record of it, then `git status` and `git diff` to \
+                           see what is changed already. Then say in a line or two the goal, what \
+                           you must not do and your next step, and go on.";
 
 /// What the agent reads with a prompt sent while the composer's Team is
 /// ticked: that it may start and lead a team, and how.
@@ -122,6 +131,11 @@ pub fn blocks(peers: &[(u64, Peer)], gone: &[Mention<'_>]) -> ContentBlock {
 	told(BLOCKS, &text)
 }
 
+/// [`READ_UP`] with a prompt sent after the context was compacted.
+pub fn read_up() -> ContentBlock {
+	told(MEMBER, READ_UP)
+}
+
 /// `text` for the agent alone, between a mode's `tags`.
 fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 	ContentBlock::Text(
@@ -133,7 +147,7 @@ fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 /// `text` of a replayed prompt without what the ticked modes told the agent,
 /// which some agents replay as the user's own words.
 pub fn without_modes(mut text: String) -> String {
-	for (open, close) in [TEAM, COLAB, BLOCKS] {
+	for (open, close) in [TEAM, COLAB, BLOCKS, MEMBER] {
 		while let Some(from) = text.find(open)
 			&& let Some(len) = text[from..].find(close)
 		{

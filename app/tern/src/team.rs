@@ -1702,6 +1702,13 @@ impl Team {
 		}
 		out.push_str("Tasks:\n");
 		out.push_str(&self.list());
+		// One that forgot what it was at reads it here.
+		let mine = |task: &Task| {
+			task.state == TaskState::Working && Some(self.members[task.owner].pane) == pane
+		};
+		if let Some(at) = self.tasks.iter().position(mine) {
+			let _ = writeln!(out, "What you work on:\n{}", self.task_brief(at));
+		}
 		out
 	}
 

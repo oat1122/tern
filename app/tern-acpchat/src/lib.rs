@@ -120,6 +120,9 @@ pub struct Launch {
 	pub forward:       Forward,
 	/// What it may do while nobody is there to ask; `None`: the user is asked.
 	pub alone:         Option<Alone>,
+	/// Whether it is the chat of an Agent team's member: once its context was
+	/// compacted, its agent is told to read up on its task.
+	pub member:        bool,
 }
 
 /// What a chat hands its agent as the agent's CLI was typed with it, for

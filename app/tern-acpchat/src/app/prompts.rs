@@ -415,6 +415,9 @@ impl App {
 		}
 		if !built.blocks.is_empty() && !self.names_command(text) {
 			// Last: an agent reads its own commands off the first block.
+			if std::mem::take(&mut self.prompts.read_up) {
+				built.blocks.push(prompt::read_up());
+			}
 			if self.prompts.team {
 				built.blocks.push(prompt::team_mode());
 			}
@@ -440,6 +443,25 @@ impl App {
 				.ok()
 		});
 		built
+	}
+
+	/// The context of the agent of a team's member was compacted (`id`): it
+	/// is told to read up on its task, in the running turn if it takes
+	/// anything into one, else with the next prompt.
+	pub(super) fn compacted(&mut self, ui: &mut Ui, id: String) {
+		if self.prompts.compacted.as_ref() == Some(&id) {
+			return;
+		}
+		self.prompts.compacted = Some(id);
+		if self.gate().lane(Delivery::Interrupt) == Lane::Steer {
+			self.steer(ui, Queued {
+				text:        prompt::READ_UP.to_owned(),
+				attachments: Vec::new(),
+				delivery:    Delivery::Interrupt,
+			});
+		} else {
+			self.prompts.read_up = true;
+		}
 	}
 
 	/// Sends `prompt` into the running turn: as `_session/steering`, which

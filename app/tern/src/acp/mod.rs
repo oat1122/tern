@@ -88,6 +88,8 @@ struct Chat {
 	/// What it may change while nobody is there to ask, as paths in the working
 	/// directory (`--alone`, `.` for all of it).
 	alone:    Option<Vec<String>>,
+	/// It is the chat of an Agent team's member (`--member`).
+	member:   bool,
 }
 
 impl Default for Chat {
@@ -103,6 +105,7 @@ impl Default for Chat {
 			cwd:      None,
 			forward:  Forward::default(),
 			alone:    None,
+			member:   false,
 		}
 	}
 }
@@ -280,6 +283,21 @@ fn to_acp(server: McpServer) -> acp::McpServer {
 	}
 }
 
+/// The environment that has agent `id` compact its context once that holds
+/// `tokens`; `None` for one that has no word for it.
+fn compact_at(id: &str, tokens: u32) -> Option<(String, String)> {
+	let (name, value) = match id {
+		"claude" => ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", tokens.to_string()),
+		"codex" => {
+			let config = serde_json::json!({ "model_auto_compact_token_limit": tokens });
+			("CODEX_CONFIG", config.to_string())
+		},
+		"agy" => ("AGY_CLI_AUTO_COMPACT_OVERRIDE", tokens.to_string()),
+		_ => return None,
+	};
+	Some((name.to_owned(), value))
+}
+
 /// Runs `agent`'s chat in this pane until it ends; `agents` is the catalog
 /// it was found in, `settings` hold its MCP servers.
 fn run_chat(
@@ -347,6 +365,12 @@ fn run_chat(
 		host_tools,
 		"acp chat starting"
 	);
+	let mut forward = chat.forward;
+	if chat.member {
+		forward
+			.env
+			.extend(compact_at(&agent.id, settings.team_compact_tokens));
+	}
 	let alone = chat.alone.map(|files| Alone { dir: cwd.clone(), files });
 	tern_acpchat::run(Launch {
 		agent,
@@ -373,8 +397,9 @@ fn run_chat(
 		show_thinking: settings.show_claude_thinking,
 		host_tools,
 		state_dir,
-		forward: chat.forward,
+		forward,
 		alone,
+		member: chat.member,
 	})
 }
 

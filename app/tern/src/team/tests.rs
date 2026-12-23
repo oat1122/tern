@@ -777,6 +777,17 @@ mod alone {
 	}
 
 	#[test]
+	fn a_member_that_forgot_its_task_reads_it_with_its_record() {
+		let mut team = alone(&[("Ann", "src/a")]);
+		hears(&mut team, ANN, "do it");
+		let tried = Act::Note { task: 1, kind: Kind::Failed, text: "a cache".into() };
+		team.act(ANN, tried).expect("its task");
+		let reads = |pane| team.text(Some(pane));
+		assert!(reads(ANN).contains("src/a") && reads(ANN).contains("a cache"));
+		assert!(!reads(LEAD).contains("a cache"), "another's task");
+	}
+
+	#[test]
 	fn another_agent_goes_on_from_what_is_on_record() {
 		let mut team = alone(&[("Ann", "src/a")]);
 		hears(&mut team, ANN, "do it");

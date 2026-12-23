@@ -35,7 +35,7 @@ use tern_surface::Chat;
 
 use super::{At, TernPrefsModel};
 #[cfg(desktop)]
-use crate::settings::agents::{CustomAgent, McpServer};
+use crate::settings::agents::{COMPACT_TOKENS, CustomAgent, McpServer};
 use crate::{
 	settings::{
 		AgentPlacement, DEFAULT_AGENT, MAX_HIBERNATE_IDLE_MINUTES, MAX_HIBERNATE_RSS_MB,
@@ -606,6 +606,19 @@ fn acp_chats(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 		&stencil_i18n::tr!("prefs.agents.claude_s_chat_shows_a_summary_of"),
 		|s| s.agents.show_claude_thinking,
 		|s, v| s.agents.show_claude_thinking = v,
+	);
+	let (least, most) = COMPACT_TOKENS;
+	stepper(
+		doc,
+		prefs,
+		model,
+		sec,
+		&stencil_i18n::tr!("prefs.agents.team_compact"),
+		&stencil_i18n::tr!("prefs.agents.team_compact_detail"),
+		|s| i64::from(s.agents.team_compact_tokens / 1000),
+		|s, v| s.agents.team_compact_tokens = u32::try_from(v * 1000).unwrap_or(COMPACT_TOKENS.0),
+		Steps::new(i64::from(least / 1000), i64::from(most / 1000), 50)
+			.unit(stencil_i18n::tr!("prefs.units.k_tokens")),
 	);
 	let builtins: Vec<Agent> = model
 		.agents_list

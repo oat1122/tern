@@ -111,7 +111,7 @@ fn a_round_works_out_of_sight_until_its_lead_summed_it_up() {
 	let ((mut session, sent), panes) = round(root.path());
 	let shown = session.visible();
 	assert!(panes.iter().all(|pane| !shown.contains(pane)), "the user is elsewhere");
-	assert!(command_of(&session, panes[0]).ends_with(" --alone=src"));
+	assert!(command_of(&session, panes[0]).ends_with(" --alone=src --member"));
 	assert!(session.works_alone());
 
 	planned(&mut session, &panes);
@@ -163,7 +163,7 @@ fn a_builder_whose_plan_is_nearly_used_up_is_relieved_but_not_by_the_reviewers_a
 	assert!(command_of(&session, panes[1]).contains("claude"));
 
 	uses(&mut session, panes[1], "71@99999999999 5@-");
-	assert_eq!(command_of(&session, panes[1]), "tern acp gemini --alone=src");
+	assert_eq!(command_of(&session, panes[1]), "tern acp gemini --alone=src --member");
 	let pane = session.pane_mut(panes[1]).unwrap();
 	(pane.exited, pane.restarting) = (None, false);
 	chatting(&mut session, panes[1], "gemini:d", &[]);
@@ -184,7 +184,7 @@ fn a_round_with_every_plan_used_up_rests() {
 	says(&mut session, panes[1], WORKS);
 	uses(&mut session, panes[1], &format!("90@{soon}"));
 	let command = command_of(&session, panes[1]);
-	assert_eq!(command, "tern acp --resume claude:b --alone=src", "it stops where it is");
+	assert_eq!(command, "tern acp --resume claude:b --alone=src --member", "it stops where it is");
 	assert!(session.teams[0].live());
 	assert!(session.works_alone());
 }

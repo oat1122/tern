@@ -854,6 +854,7 @@ impl Chat {
 			state_dir: dir.join("state"),
 			forward: crate::Forward::default(),
 			alone: None,
+			member: false,
 		};
 		let (input, typed) = flume::unbounded();
 		input.send(HELLO.to_vec()).expect("the terminal");
@@ -1082,6 +1083,44 @@ fn antigravity_turns_take_a_second_prompt_and_end_with_its_answer() {
 	assert_eq!(chat.sent(3), ["session/prompt", "session/prompt", "session/prompt"]);
 	chat.answer(Some("later"), end_turn());
 	assert!(chat.app.prompts.turn.is_none());
+}
+
+#[test]
+fn a_team_member_reads_up_once_after_each_compaction() {
+	let read_up = |text: &String| text.contains("`tern team`") && text.contains("`git diff`");
+	let compacts = |chat: &mut Chat, id: &str| {
+		let update = json!({
+			"sessionUpdate": "compaction_update", "compactionId": id, "status": "completed",
+		});
+		let update = serde_json::from_value(update).expect("a compaction");
+		let note = acp::SessionNotification::new(acp::SessionId::new("s1"), update);
+		chat.app.event(&mut chat.ui, Event::Update(note));
+	};
+	let mut chat = Chat::agy();
+	chat.submit("paint it", Delivery::Interrupt);
+	compacts(&mut chat, "c0");
+	chat.app.launch.member = true;
+	compacts(&mut chat, "c1");
+	compacts(&mut chat, "c1");
+	chat.submit("and the door", Delivery::Interrupt);
+	let told: Vec<bool> = chat.prompted(3).iter().map(read_up).collect();
+	assert_eq!(told, [false, true, false], "into the running turn, a member alone");
+
+	// One that takes nothing into its turn hears it with the next prompt.
+	let mut chat = Chat::with(json!({"protocolVersion": 1}));
+	chat.app.launch.member = true;
+	chat.submit("paint it", Delivery::Interrupt);
+	compacts(&mut chat, "c1");
+	chat.answer(Some("paint it"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("and the door", Delivery::Interrupt);
+	chat.answer(Some("and the door"), Ok(json!({"stopReason": "end_turn"})));
+	chat.submit("and the roof", Delivery::Interrupt);
+	let told: Vec<bool> = chat
+		.wire(3)
+		.iter()
+		.map(|m| read_up(&m["params"]["prompt"].to_string()))
+		.collect();
+	assert_eq!(told, [false, true, false]);
 }
 
 #[test]
