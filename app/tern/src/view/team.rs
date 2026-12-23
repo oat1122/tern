@@ -49,8 +49,6 @@ pub struct Panel {
 	room:    Option<Room>,
 	/// Its desks are folded to a row of names, and its tasks to their rings.
 	folded:  [bool; 2],
-	/// The team waited on the user at the last look.
-	waiting: bool,
 	/// How many lines its chat had then.
 	lines:   usize,
 	/// Someone wrote to the user since the room was last open.
@@ -234,6 +232,18 @@ fn closed(app: &mut Tern) {
 	if let Some(button) = app.desktop.team.button {
 		app.ui.set_attr(button, "aria-expanded", "false");
 	}
+}
+
+/// Opens the panel, if closed.
+pub(super) fn open(app: &mut Tern) {
+	if !shown(app) {
+		toggle(app);
+	}
+}
+
+/// Whether the panel is open.
+pub(super) fn shown(app: &Tern) -> bool {
+	app.desktop.team.popover.is_some()
 }
 
 /// Closes the panel, if open.
@@ -490,14 +500,34 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
-/// What the team waits on the user for, in words.
-fn need(need: Need) -> Cow<'static, str> {
-	match need {
-		Need::Approval => tr!("stage.team.plan_ready"),
-		Need::Paused => tr!("stage.team.paused"),
-		Need::Stalled => tr!("stage.team.stalled"),
-		Need::Blocked => tr!("stage.team.a_task_waits"),
-	}
+/// The tasks behind `need` of the team of block `pane`, a line each: its
+/// number, who has it and what it is, or why it is stuck.
+pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
+	let state = match need {
+		Need::Approval => TaskState::Proposed,
+		Need::Blocked => TaskState::Blocked,
+		Need::Paused | Need::Stalled => return Vec::new(),
+	};
+	let Some(team) = session
+		.team
+		.iter()
+		.find(|team| team.member_of(pane).is_some())
+	else {
+		return Vec::new();
+	};
+	let first = |text: &str| text.lines().next().unwrap_or_default().to_owned();
+	team
+		.tasks
+		.iter()
+		.filter(|task| task.state == state)
+		.map(|task| {
+			let what = match need {
+				Need::Blocked => first(&task.note),
+				_ => first(&task.text),
+			};
+			format!("{} · {} · {what}", task.id, part(team, task.owner))
+		})
+		.collect()
 }
 
 /// What the user should know of the team as a whole; `None` when its members
@@ -510,7 +540,7 @@ fn status(team: &Team, folded: bool) -> Option<Cow<'static, str>> {
 		_ => team
 			.needs_user()
 			.filter(|&n| folded || n != Need::Blocked)
-			.map(need),
+			.map(Need::words),
 	}
 }
 
@@ -641,6 +671,7 @@ fn head(team: &Team, line: &Line) -> String {
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
 		Said::Back(task) => tr!("stage.team.sends_back", task = task),
 		Said::Blocked(task) => tr!("stage.team.is_stuck", task = task),
+		Said::Dropped(task) => tr!("stage.team.takes_back", task = task),
 		Said::Problem => tr!("stage.team.found_problem").into_owned(),
 	};
 	format!("{who} · {what}")
@@ -700,7 +731,6 @@ fn sync(app: &mut Tern) {
 	let waiting = needs.is_some();
 	let panel = &mut app.desktop.team;
 	let shut = panel.popover.is_none();
-	let was = std::mem::replace(&mut panel.waiting, waiting);
 	let lines = team.map_or(0, |team| team.log.len());
 	let seen = std::mem::replace(&mut panel.lines, lines);
 	let letter = team
@@ -713,10 +743,6 @@ fn sync(app: &mut Tern) {
 	}
 	if let Some((from, words)) = letter {
 		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &from, &words);
-	}
-	if let Some(needs) = needs.filter(|_| shut && !was) {
-		let title = tr!("stage.team.agent_team");
-		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
 	}
 	let [desks, side] = app.desktop.team.folded;
 	let (Some(room), Some(team)) = (&mut app.desktop.team.room, &app.session.team) else {

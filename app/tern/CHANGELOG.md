@@ -27,7 +27,7 @@ versions (`src/changelog.rs`).
 - **Agent team**: agents plan, build and review one goal together; watch them at their desks, read their chat and write to them (the Agent team button in the tab bar)
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
 - **The team's lead picks its members**: it knows what each installed agent is good at (Codex and Antigravity make images, Claude doesn't) and gives each a name, model and effort that fit its part
-- Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan first
+- Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan first, on a card that stays until you do
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
 - An ACP chat's agent runs heavy work on Google Colab once `colab` is installed, unless you turn Colab off in the + menu
 - **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; its arrow or Ctrl+T folds them to the current step, and Tern gives a list to agents that have none
@@ -48,8 +48,11 @@ versions (`src/changelog.rs`).
 #### omp & agent chats
 
 - **Fold finished work**: finished work shrinks to its "Worked for …" line and tool icons; click it for the steps (Settings › Agents › Chat, off by default)
+- **Reply to selected text**: select text in a chat and click Reply above it to quote it in the composer, or Copy
 - **Mistral Vibe**: type `vibe` in a Tern shell to chat with it in Tern, or pick it in the palette
 - Drop or paste audio, video and PDF files into agent chats
+- The Dock icon bounces (Windows: the taskbar button flashes) when an agent needs you while Tern is in the background
+- An agent's question sheet says which questions have no answer before it sends the rest; submit again to skip them
 - Switch between GPT-Live and Grok Voice during an omp `/live` call
 
 #### Tabs

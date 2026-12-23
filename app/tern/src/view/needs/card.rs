@@ -7,7 +7,7 @@ use stencil_ui::{Document, NodeId, PointerButton, Tag, ui};
 use tern_icons::Icon;
 
 use super::{
-	super::{Tern, banners, deck, inbox::child, tabbar},
+	super::{Tern, banners, deck, inbox::child, tabbar, team},
 	Action,
 };
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
 	needs::{Answered, Group, Item, Key, Outcome},
 	program::Program,
 	session::{Alert, Session},
+	team::Need,
 };
 
 /// Most options a card answers by number (1–9): past it, Peek.
@@ -33,6 +34,10 @@ pub enum Act {
 	Answer(Answer),
 	/// Allows every pane of a folded card once.
 	AllowAll,
+	/// Approves the team's plan.
+	Approve,
+	/// Opens the team's room.
+	Team,
 	/// Sends a Return to a program waiting on its notification.
 	SendReturn,
 	/// Peeks at the pane.
@@ -86,9 +91,16 @@ impl Choice {
 
 /// The ask's own answers, as rows and atop its Options: a permission's
 /// allow and deny, a question's options (none past [`MAX_PICK`]), a plan's
-/// approve and deny, a sign-in's code and link, Send Return for a
-/// notification. Empty for a failure and what can't be answered in a card.
+/// approve and deny, a team's Approve plan, a sign-in's code and link, Send
+/// Return for a notification. Empty for a failure and what can't be answered
+/// in a card.
 pub fn answers(item: &Item) -> Vec<Choice> {
+	if let Key::Team(_, need) = item.key {
+		return match need {
+			Need::Approval => vec![Choice::new(tr!("stage.team.approve"), "↵", Act::Approve)],
+			_ => Vec::new(),
+		};
+	}
 	if let Some(prompt) = item.prompt.as_ref().filter(|p| p.answerable()) {
 		return match (&prompt.action, prompt.kind) {
 			(PromptAction::ToolApproval { scopes, .. }, _) => {
@@ -143,7 +155,7 @@ pub fn answers(item: &Item) -> Vec<Choice> {
 }
 
 /// The rows a card expanded shows: its answers ([`answers`]); a failure's
-/// Peek and Go to tab; Peek for what can't be answered here.
+/// Peek and Go to tab; a team's room; Peek for what can't be answered here.
 pub fn rows(item: &Item) -> Vec<Choice> {
 	if item.group == Group::Failed {
 		return vec![
@@ -152,6 +164,9 @@ pub fn rows(item: &Item) -> Vec<Choice> {
 		];
 	}
 	let mut rows = answers(item);
+	if matches!(item.key, Key::Team(..)) {
+		rows.push(Choice::new(tr!("stage.needs.open_team"), "", Act::Team));
+	}
 	if rows.is_empty() && !item.reply {
 		rows.push(Choice::new(tr!("stage.needs.peek"), "P", Act::Peek));
 	}
@@ -168,8 +183,12 @@ pub enum Primary {
 }
 
 /// A collapsed card's Enter: a permission's Allow once; a question, plan
-/// or sign-in expands; anything else peeks.
+/// or sign-in expands; a team that stopped opens its room; anything else
+/// peeks.
 pub fn primary(item: &Item) -> Primary {
+	if matches!(item.key, Key::Team(_, need) if need != Need::Approval) {
+		return Primary::Act(Act::Team);
+	}
 	let answerable = item.prompt.as_ref().is_some_and(|p| p.answerable());
 	match item.group {
 		Group::Approvals if answerable => Primary::Act(Act::Answer(Answer::Once)),
@@ -325,6 +344,10 @@ impl Face {
 	) -> Self {
 		let s = &app.session;
 		let pane = s.pane(item.key.pane());
+		let tasks = match item.key {
+			Key::Team(pane, need) => team::waiting(s, pane, need),
+			_ => Vec::new(),
+		};
 		let line = item
 			.prompt
 			.as_ref()
@@ -335,6 +358,7 @@ impl Face {
 					})
 				})
 			})
+			.or_else(|| tasks.first().cloned())
 			.or_else(|| pane.map(|p| tilde(&p.dir.path, home)))
 			.unwrap_or_default();
 		let answered = match item.answered {
@@ -352,10 +376,10 @@ impl Face {
 			answered,
 			expanded,
 			rows: if expanded { rows(item) } else { Vec::new() },
-			preview: if expanded {
-				preview(s, item)
-			} else {
-				Vec::new()
+			preview: match item.key {
+				Key::Team(..) if expanded => tasks,
+				_ if expanded => preview(s, item),
+				_ => Vec::new(),
 			},
 			reply: expanded && item.reply,
 		}
@@ -586,5 +610,5 @@ pub fn tick(ui: &mut Document, c: &CardNodes, item: &Item, now: f64) {
 
 /// Whether item `key` waits (a live clock), rather than failed.
 pub const fn ticks(key: Key) -> bool {
-	matches!(key, Key::Waits(_))
+	!matches!(key, Key::Failed(..))
 }

@@ -193,6 +193,8 @@ pub mod remoteworld;
 pub mod replay;
 pub(crate) mod replica;
 #[cfg(desktop)]
+mod reply_bar;
+#[cfg(desktop)]
 pub mod report;
 pub mod retro;
 pub mod runs;
@@ -1093,6 +1095,7 @@ impl Tern {
 		termlinks::install(&mut app);
 		#[cfg(desktop)]
 		{
+			reply_bar::install(&mut app);
 			managed::subscribe(&mut app);
 			cloud_env::install(&mut app);
 			pair::install(&mut app);
@@ -1171,6 +1174,7 @@ impl Tern {
 		if full {
 			reactive::through(self, Phase::Layout);
 			bundled::pump(&mut self.ui, &self.session);
+			self.needs.model.room = team::shown(self);
 			self.needs.model.sync(&self.session, self.ui.now);
 		}
 		inbox::acknowledge_in_sight(self);

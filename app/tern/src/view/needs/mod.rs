@@ -24,9 +24,10 @@
 //! answer) and Options ▾ (the ask's own answers, then Peek, Go to tab,
 //! Snooze 10 min, Mute this tab, Allow all N for folded identical asks), and
 //! **locates** it: its tab and, when visible, its pane wear a highlight. A
-//! click on a card's body peeks at its pane ([`super::summon::peek`]), a
-//! double click goes to its tab. Dragging a stack right (a press or two
-//! fingers) past the swipe's threshold puts all of it off for later.
+//! click on a card's body peeks at its pane ([`super::summon::peek`]) or
+//! opens its team's room, a double click goes to its tab. Dragging a stack
+//! right (a press or two fingers) past the swipe's threshold puts all of it off
+//! for later.
 //!
 //! **Motion** ([`motion`]): a stack folding or unfolding, cards and stacks
 //! coming and going, and the selection moving between cards travel from
@@ -1541,6 +1542,7 @@ fn body(app: &mut Tern, shelf: Shelf, front: Key) {
 		.map(|st| st.group);
 	match folded {
 		Some(group) => unfold(app, shelf, group),
+		None if matches!(front, Key::Team(..)) => run(app, shelf, front, Act::Team),
 		None => run(app, shelf, front, Act::Peek),
 	}
 }
@@ -1632,6 +1634,20 @@ fn run(app: &mut Tern, shelf: Shelf, front: Key, act: Act) {
 					.model
 					.answer(&mut app.session, k, Answer::Once, now);
 			}
+		},
+		Act::Approve => {
+			for k in keys {
+				app.needs.model.approve(&mut app.session, k, now);
+			}
+			app.render();
+			// Nothing else wakes a quiet window to hand out the tasks.
+			app.poll();
+			return;
+		},
+		Act::Team => {
+			leave_for(app, shelf);
+			super::team::open(app);
+			return;
 		},
 		Act::SendReturn => {
 			for k in keys {
@@ -2083,5 +2099,42 @@ mod tests {
 		assert!(app.ui.click(*copy));
 		app.drain_deferred();
 		assert_eq!(app.ui.copied(), Some("ABCD-1234"));
+	}
+
+	#[test]
+	fn a_teams_plan_is_approved_from_its_card() {
+		use crate::team::{Act as Do, Need, Role, TaskState, Team};
+		let settings = Settings { reduce_motion: ReduceMotion::On, ..Settings::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		for _ in 0..2 {
+			session.new_tab();
+		}
+		let panes: Vec<u64> = session.tabs.iter().map(|tab| tab.focus).collect();
+		let members = vec![
+			(panes[0], String::from("Lead"), Role::Lead),
+			(panes[1], String::from("Builder"), Role::Builder),
+			(panes[2], String::from("Reviewer"), Role::Reviewer),
+		];
+		let mut team = Team::new("ship it".into(), members).expect("a team");
+		let add = Do::Add { to: "Builder".into(), files: Vec::new(), text: "one more".into() };
+		team.act(panes[0], add).expect("the lead adds");
+		team.act(panes[0], Do::Ready).expect("a plan");
+		session.team = Some(team);
+		let mut app = Tern::new(session);
+		app.ui.set_viewport(1280.0, 800.0, 1.0);
+		app.render();
+		app.ui.update(ARM_MS);
+		let key = Key::Team(panes[0], Need::Approval);
+		let root = app.needs.stage.cards[&key].root;
+		assert!(app.ui.text_content(root).contains("one more"), "what it is about");
+		let expand = inbox::child(&app.ui, root, "tn-nd-more");
+		assert!(app.ui.click(expand));
+		app.drain_deferred();
+		app.ui.update(2.0 * ARM_MS);
+		let approve = card::buttons(&app.ui, &app.needs.stage.cards[&key])[0];
+		assert!(app.ui.click(approve));
+		app.drain_deferred();
+		let team = app.session.team.as_ref().expect("a team");
+		assert_ne!(team.tasks[0].state, TaskState::Proposed);
 	}
 }
