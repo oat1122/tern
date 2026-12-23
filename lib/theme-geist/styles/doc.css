@@ -213,14 +213,28 @@
 		font-variant-numeric: tabular-nums;
 		color: var(--t3);
 	}
+	/* a list may mix items with and without a box: their words line up */
 	ul.tasks {
-		list-style: none;
 		padding-left: 0;
-		li {
-			display: flex;
-			gap: 10px;
-			align-items: flex-start;
+		> li:not(.task) {
+			margin-left: 26px;
 			padding-left: 0;
+		}
+	}
+	ul > li.task {
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+		padding-left: 0;
+	}
+	/* a numbered item keeps its number before its box */
+	ol > li.task {
+		> .cb {
+			float: left;
+			margin-right: 10px;
+		}
+		> .li-t {
+			display: flow-root;
 		}
 	}
 	.cb {

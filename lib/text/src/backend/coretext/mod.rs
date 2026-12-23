@@ -1019,6 +1019,32 @@ pub fn fallback(
 	face_mapping(fonts, font, primary, ch)
 }
 
+/// The face of `face`'s installed family that CSS font matching picks at
+/// `weight`, slant and `width`. `None` when the family has no such style, for
+/// text of regular weight and slant, which the cascade's own pick serves
+/// (Hiragino Sans W3, where matching would take W4), and for Apple's private
+/// families (`.ThonburiUI`), which no name lookup finds.
+pub fn styled_sibling(
+	fonts: &mut FontSystem,
+	face: FaceId,
+	weight: f32,
+	italic: bool,
+	width: f32,
+) -> Option<FaceId> {
+	let regular = (400.0..=500.0).contains(&weight);
+	if regular && !italic {
+		return None;
+	}
+	let font = &fonts.faces[face as usize].platform.ct.as_ref()?.0;
+	// SAFETY: plain getter on a live font.
+	let family = unsafe { font.family_name() }.to_string();
+	if family.starts_with('.') {
+		return None;
+	}
+	let (sibling, _) = system(fonts, &family, weight, italic, width)?;
+	(!regular || fonts.faces[sibling as usize].italic).then_some(sibling)
+}
+
 /// The first face of CoreText's cascade list from `primary` (the user's
 /// preferred languages) that maps `ch` and carries [`GLYPH_TABLES`], for
 /// consumers that draw glyphs from the font's own tables. When the cascade

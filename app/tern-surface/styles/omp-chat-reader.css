@@ -175,9 +175,9 @@
 		margin: 0 0 4px;
 		padding-left: 0;
 	}
-	:scope [data-role^='omp.assistant'] > .sf-md .md ul:not(.tasks) {
+	:scope [data-role^='omp.assistant'] > .sf-md .md ul {
 		padding-left: 0;
-		> li {
+		> li:not(.task) {
 			position: relative;
 			padding-left: 16px;
 			&::marker {
@@ -196,7 +196,15 @@
 			}
 		}
 	}
-	:scope [data-role^='omp.assistant'] > .sf-md .md ul:not(.tasks) ul:not(.tasks) > li::before {
+	/* beside items with a box: its words with theirs, the bullet in the box's middle */
+	:scope [data-role^='omp.assistant'] > .sf-md .md ul.tasks > li:not(.task) {
+		margin-left: 0;
+		padding-left: 26px;
+		&::before {
+			left: 6px;
+		}
+	}
+	:scope [data-role^='omp.assistant'] > .sf-md .md ul ul > li:not(.task)::before {
 		background: none;
 		box-shadow: inset 0 0 0 1px var(--t3);
 	}

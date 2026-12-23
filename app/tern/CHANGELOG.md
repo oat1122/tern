@@ -148,6 +148,9 @@ versions (`src/changelog.rs`).
 - The error under the last field of an agent's form could stay hidden behind the buttons
 - The shortcuts list (`?`) left out what its Editing keys do
 - The composer's expand button covered the end of the first line
+- Bold Thai text looked the same as regular text, and `**bold (note)**` right before a Thai, Chinese or Japanese word showed its asterisks
+- A link in parentheses took in the Thai text after it and opened the wrong page
+- In lists that mix checkboxes with plain or numbered items, text fell below its checkbox and bullets went missing
 
 #### Tabs
 

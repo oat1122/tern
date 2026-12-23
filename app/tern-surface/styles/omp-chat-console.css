@@ -821,16 +821,16 @@
 	:scope .sf-md .md strong {
 		color: var(--t1);
 	}
-	:scope .sf-md .md ul:not(.tasks) {
+	:scope .sf-md .md ul {
 		list-style: none;
 		padding-left: 0;
 	}
-	:scope .sf-md .md ul:not(.tasks) > li {
+	:scope .sf-md .md ul > li:not(.task) {
 		position: relative;
 		margin: 0 0 2px;
 		padding-left: calc(2 * var(--sf-cw));
 	}
-	:scope .sf-md .md ul:not(.tasks) > li::before {
+	:scope .sf-md .md ul > li:not(.task)::before {
 		content: '-';
 		position: absolute;
 		left: 0;
@@ -845,7 +845,12 @@
 	:scope .sf-md .md li li {
 		color: var(--t2);
 	}
-	:scope .sf-md .md ul:not(.tasks) ul:not(.tasks) > li::before {
+	/* beside items with a box: its words with theirs */
+	:scope .sf-md .md ul.tasks > li:not(.task) {
+		margin-left: 0;
+		padding-left: 26px;
+	}
+	:scope .sf-md .md ul ul > li:not(.task)::before {
 		content: '·';
 	}
 	:scope .sf-md .md li > .li-t > :is(ul, ol) {
@@ -4491,7 +4496,7 @@
 			ul:not(.tasks) {
 				padding-left: 0;
 			}
-			ul:not(.tasks) > li {
+			ul:not(.tasks) > li:not(.task) {
 				margin: 0 0 2px;
 				padding-left: calc(2 * var(--sf-cw));
 			}
