@@ -466,6 +466,11 @@ impl Team {
 			.filter(|&need| need != Need::Paused || self.halted)
 	}
 
+	/// The first task that waits for the user's word.
+	pub fn blocked(&self) -> Option<&Task> {
+		self.tasks.iter().find(|t| t.state == TaskState::Blocked)
+	}
+
 	/// Whether blocked `task` can go on: its builder is there to do it and the
 	/// reviewer to check it.
 	pub fn can_go_on(&self, task: &Task) -> bool {

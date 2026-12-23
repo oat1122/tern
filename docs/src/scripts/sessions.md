@@ -175,7 +175,8 @@ the other, and a click opens its block. Below are what they told each other, as
 a chat, and the tasks. What you write there goes to the lead, which answers in
 the same chat. While the room is closed, a toast and a dot on the button tell
 you that someone wrote to you. When the team waits for you, a card stays at the
-top right until you see to it; a plan is approved right there.
+top right until you see to it: a plan is approved right there, and a task that
+is stuck goes on with the answer you type.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
 the plan, tasks the lead adds later included. Tasks that name the same file
