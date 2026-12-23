@@ -307,9 +307,14 @@ pub fn typed(app: &mut Tern) {
 /// What arrives meanwhile arrives without motion (the needs-you cards,
 /// [`super::needs`]).
 pub fn typing(app: &Tern) -> bool {
-	app.summon
-		.typed
-		.is_some_and(|at| app.ui.now - at < QUIET_MS)
+	pause(app).is_some()
+}
+
+/// How long until your typing counts as paused (ms); `None` while you don't
+/// type.
+pub fn pause(app: &Tern) -> Option<f64> {
+	let rest = QUIET_MS - (app.ui.now - app.summon.typed?);
+	(rest > 0.0).then_some(rest)
 }
 
 /// Peeks at pane `pane` on demand: a needs-you card's body, Peek next waiting.

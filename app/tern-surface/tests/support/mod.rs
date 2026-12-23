@@ -105,6 +105,9 @@ pub struct Pane {
 	/// The host edits drafts in its own editor
 	/// ([`tern_surface::Env::draft_editor`]).
 	pub draft_editor:    bool,
+	/// Whether the host's plate says whose chat it is
+	/// ([`tern_surface::Env::seat`]).
+	pub seat:            tern_surface::Seat,
 	/// The host draws the pane out of sight, for a picture of it
 	/// ([`tern_surface::Env::visible`] off).
 	pub unseen:          bool,
@@ -181,6 +184,7 @@ impl Pane {
 			phone: false,
 			attach: false,
 			draft_editor: false,
+			seat: tern_surface::Seat::None,
 			unseen: false,
 			host: main,
 			images: None,
@@ -361,6 +365,7 @@ impl Pane {
 			images_version:    self.images_version,
 			attach:            self.attach,
 			draft_editor:      self.draft_editor,
+			seat:              self.seat,
 			web:               None,
 		};
 		self.app.ui.begin_layout_batch();

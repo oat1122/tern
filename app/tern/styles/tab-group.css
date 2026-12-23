@@ -1,0 +1,224 @@
+/* The frame around an agent team's tabs, in the tab bar and the vertical list
+   (view/tabgroup.rs), and the ring that says how far a job is (view/progress.rs).
+
+   .tn-tg                  the head: ring (.tn-dial) · the team's name (.tn-tg-n) · done of all (.tn-tg-c)
+   .tn-tg-in               a tab in a frame, .tn-tg-end its last
+
+   One plate lies under them all, drawn in parts: each one's ::after reaches from its own start to
+   the next one's, below the fill that flows between tabs (z-index -1, layouts.css). */
+
+@layer defaults;
+
+@scope (html) {
+	.tn-tg {
+		/* the room between two tabs, how far the plate reaches past them, its corners */
+		--tg-gap: 2px;
+		--tg-out: 3px;
+		--tg-r: 11px;
+		position: relative;
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 26px;
+		margin-left: 6px;
+		padding: 0 7px 0 9px;
+		color: var(--t2);
+		font-size: var(--fs-chrome, 13px);
+		letter-spacing: -0.003em;
+		white-space: nowrap;
+		transition: color 0.15s var(--ease);
+		&:first-child {
+			margin-left: 0;
+		}
+		&:hover {
+			color: var(--t1);
+			transition: color 0s;
+		}
+		&:focus-visible {
+			outline: none;
+			border-radius: var(--tg-r);
+			box-shadow: 0 0 0 1px var(--accent);
+		}
+	}
+	.tn-tg-n {
+		max-width: 150px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.tn-tg-c {
+		color: var(--t3);
+		font-variant-numeric: tabular-nums;
+	}
+	.tn-tg-in {
+		--tg-gap: 2px;
+		--tg-out: 3px;
+		--tg-r: 11px;
+	}
+	.tn-tg::after,
+	.tn-tg-in::after {
+		content: '';
+		position: absolute;
+		z-index: -2;
+		top: calc(-1 * var(--tg-out));
+		bottom: calc(-1 * var(--tg-out));
+		left: 0;
+		right: calc(-1 * var(--tg-gap));
+		background: var(--fill-2);
+		pointer-events: none;
+	}
+	.tn-tg::after {
+		border-radius: var(--tg-r) 0 0 var(--tg-r);
+	}
+	.tn-tg-end {
+		margin-right: 7px;
+		&::after {
+			right: calc(-1 * var(--tg-out));
+			border-radius: 0 var(--tg-r) var(--tg-r) 0;
+		}
+	}
+	/* a head makes way with its tabs while one is dragged past it (tabdrag.rs) */
+	.dragging .tn-tg {
+		pointer-events: none;
+		transition: transform 0.32s var(--out);
+	}
+	/* the narrow window keeps the count whole */
+	@media (max-width: 600px) {
+		.tn-tg-n {
+			max-width: 76px;
+		}
+	}
+
+	html.lay-float {
+		.tn-tg {
+			height: 24px;
+		}
+		.tn-tg,
+		.tn-tg-in {
+			--tg-r: 15px;
+		}
+	}
+	html.lay-dock {
+		.tn-tg {
+			height: 32px;
+		}
+		.tn-tg,
+		.tn-tg-in {
+			--tg-r: 19px;
+		}
+	}
+	html.lay-studio {
+		.tn-tg {
+			height: 28px;
+		}
+		.tn-tg,
+		.tn-tg-in {
+			--tg-gap: 0px;
+			--tg-r: 17px;
+		}
+		/* the frame's edge parts its first tab and the one after it */
+		.tn-tg + .tt::before,
+		.tn-tg-end + .tt::before {
+			display: none;
+		}
+	}
+
+	/* a column of tabs: the head is a line over them, and the plate is as wide as an unframed row */
+	html.lay-rail .tb-tabs,
+	.tn-vt {
+		.tn-tg,
+		.tn-tg-in {
+			--tg-out: 4px;
+			--tg-r: 12px;
+			margin-left: 4px;
+		}
+		.tn-tg {
+			height: 30px;
+			margin-top: 6px;
+			padding: 0 9px 0 10px;
+			&:first-child {
+				margin-top: 0;
+			}
+			&:focus-visible {
+				border-radius: 8px;
+			}
+		}
+		.tn-tg-n {
+			max-width: none;
+		}
+		.tn-tg-c {
+			margin-left: auto;
+		}
+		.tn-tg::after,
+		.tn-tg-in::after {
+			top: 0;
+			bottom: calc(-1 * var(--tg-gap));
+			left: calc(-1 * var(--tg-out));
+			right: calc(-1 * var(--tg-out));
+		}
+		.tn-tg::after {
+			border-radius: var(--tg-r) var(--tg-r) 0 0;
+		}
+		.tn-tg-end {
+			margin-bottom: 10px;
+			&::after {
+				bottom: calc(-1 * var(--tg-out));
+				border-radius: 0 0 var(--tg-r) var(--tg-r);
+			}
+		}
+	}
+	html.lay-rail .tb-tabs :is(.tn-tg, .tn-tg-in) {
+		margin-right: 14px;
+	}
+	.tn-vt :is(.tn-tg, .tn-tg-in) {
+		--tg-gap: 1px;
+		width: auto;
+		margin-right: 4px;
+	}
+
+	/* how far a job is: a piece for each step, done, at work or in trouble; the track takes the
+	   warning's color while it waits for the user */
+	.tn-dial {
+		flex: none;
+		display: block;
+		width: 16px;
+		height: 16px;
+		svg {
+			display: block;
+			width: 16px;
+			height: 16px;
+			fill: none;
+			stroke-width: 4;
+		}
+		.tn-dial-t {
+			stroke: var(--l2);
+		}
+		.good {
+			stroke: var(--ok);
+		}
+		.odd {
+			stroke: var(--warn);
+		}
+		.now {
+			stroke: var(--live);
+		}
+		&.odd .tn-dial-t {
+			stroke: var(--warn);
+			opacity: 0.45;
+		}
+		/* no steps yet: an arc goes round while they are thought out */
+		&.plans svg {
+			animation: tnDialTurn 2.4s linear infinite;
+		}
+	}
+	@keyframes tnDialTurn {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.tn-dial.plans svg {
+			animation: none;
+		}
+	}
+}

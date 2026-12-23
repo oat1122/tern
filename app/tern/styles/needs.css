@@ -1,7 +1,8 @@
 /* Needs-you cards (view/needs): one stack per type at the stage's top right
    under the bar (below the banners and Carly, placed by needs.rs), and the
    Notification Center's Needs you section (.tn-nd.center, inside inbox.css's
-   column). A folded stack shows its front card with its next two cards as
+   column); what stops a job of several steps stands open in the middle of the
+   window instead (.tn-nd.middle). A folded stack shows its front card with its next two cards as
    edges behind it; an unfolded one its header and every card.
 
    A card is a macOS notification platter (the --plat-* tokens below, which
@@ -73,6 +74,67 @@
 		&.center {
 			position: relative;
 			width: 100%;
+		}
+		/* the card in the middle of the window: open, alone, nothing dimmed or
+		   caught beside it. What it asks may take the room it needs here */
+		&.middle {
+			position: fixed;
+			inset: 0;
+			align-items: center;
+			justify-content: center;
+			zoom: var(--tn-zoom, 1);
+			pointer-events: none;
+			&[hidden],
+			&.away {
+				display: none;
+			}
+			.tn-nd-list {
+				width: 420px;
+				max-width: calc(100% - 32px);
+			}
+			.tn-nd-more {
+				display: none;
+			}
+			/* it lies over a chat's text, not the window's edge */
+			.tn-nd-x {
+				background-color: var(--bg-3);
+			}
+			.tn-nd-card .tn-nd-time {
+				opacity: 1;
+			}
+			.tn-nd-t {
+				font-size: 15px;
+				line-height: 20px;
+				text-box: normal;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				line-clamp: 4;
+			}
+			.tn-nd-pre {
+				gap: 6px;
+				max-height: 220px;
+				margin: 0;
+				padding: 0 14px 14px 58px;
+				overflow-y: auto;
+				scrollbar-width: thin;
+				border-radius: 0;
+				background: none;
+			}
+			.tn-nd-pl {
+				flex: none;
+				color: var(--t1);
+				font: 13px/18px var(--sans);
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+			}
+			.tn-nd-reply {
+				height: 32px;
+				font-size: 13px;
+			}
+			/* ↵ is its only once it has the keyboard, which it never takes by itself */
+			&:not(:focus-within) .tn-nd-rh {
+				display: none;
+			}
 		}
 
 		.tn-nd-list {

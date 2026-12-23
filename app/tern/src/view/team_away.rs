@@ -6,7 +6,10 @@ use stencil_kit::Empty;
 use tern_icons::Icon;
 
 use super::{Tern, block::Factory};
-use crate::{session::Session, team::Need};
+use crate::{
+	session::{Pane, Session},
+	team::{Member, Need},
+};
 
 /// A team's room as a block.
 pub(super) static FACTORY: Factory = Factory {
@@ -32,6 +35,14 @@ pub(super) static FACTORY: Factory = Factory {
 pub(super) const fn part_of(_: &Session, _: u64) -> Option<String> {
 	None
 }
+
+/// What a member's agent runs as: no team here.
+pub(super) const fn runs_as(_: &Pane, _: &Member) -> Option<(String, Option<String>)> {
+	None
+}
+
+/// Goes to the room of team number `team`: no team here.
+pub(super) const fn go(_: &mut Tern, _: u64) {}
 
 /// Goes to the room of the team of block `pane`: no team here.
 pub(super) const fn open(_: &mut Tern, _: u64) {}

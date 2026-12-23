@@ -1049,6 +1049,9 @@ pub struct AgentTurn {
 	/// The chat (`<agent>:<session>`) it shows and the sign that chat wears
 	/// ([`crate::signs`]).
 	pub sign:               Option<(String, tern_icons::Sign)>,
+	/// The user writes to it though it gets its work from a team's lead: its
+	/// composer shows (`view::member`).
+	pub writes:             bool,
 }
 
 /// What a pane's program signalled: alerts, bells, finished turns and
@@ -1168,6 +1171,7 @@ impl Pane {
 				launching: false,
 				listed_omp_session: None,
 				sign: None,
+				writes: false,
 			},
 			commands: PaneCommands {
 				handles:    shell_events::HandleTracker::new(),

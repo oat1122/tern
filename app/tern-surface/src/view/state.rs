@@ -232,6 +232,7 @@ impl State {
 			&& self.look.compact == env.compact
 			&& self.look.run_code == env.run_code
 			&& self.look.native_output == env.native_output
+			&& self.look.seat == env.seat
 			&& self.sf == surface.id()
 			&& self.sync.role.as_deref() == surface.role()
 			&& self.sans == (surface.font() == SurfaceFont::Sans)

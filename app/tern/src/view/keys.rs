@@ -970,6 +970,8 @@ pub(super) struct KeyContext {
 	web:            bool,
 	/// A surface `doc` is being edited ([`super::surface::doc_editing`]).
 	doc_editing:    bool,
+	/// ↵ would send a draft the user doesn't see ([`super::member`]).
+	sealed:         bool,
 	/// The settings sheet has focus ([`prefs::key`]).
 	prefs:          bool,
 	/// The focused pane's program ended: ↵ restarts it ([`restart_ended`]).
@@ -1123,6 +1125,7 @@ pub(super) fn publish(app: &mut Tern) {
 		leaves_agent: super::surface::leaves_agent(app, &escape),
 		web: super::surface::web_focused(app),
 		doc_editing: super::surface::doc_editing(app),
+		sealed: super::member::holds_enter(app),
 		prefs: prefs::has_focus(app),
 		ended: !prefs::has_focus(app) && app.session.focused().is_some_and(|p| !p.alive()),
 		extra_held: super::extrakeys::holds_mods(app),
@@ -1205,6 +1208,7 @@ pub(super) fn grid_keeps(doc: &Document, _: NodeId, press: &KeyPress) -> bool {
 	ctx.web
 		|| ctx.copies(press)
 		|| ctx.composer.takes(press)
+		|| (ctx.sealed && super::member::enter(press))
 		|| (plain_escape && (doc.layer_owns_back() || ctx.closes_popover || ctx.leaves_agent))
 		|| is_kept(ctx.resolve(doc, press))
 }
@@ -1548,6 +1552,9 @@ fn keydown_acts(app: &mut Tern, press: &KeyPress, mods: Modifiers, time: f64) ->
 		if !mods.primary && !mods.secondary {
 			return false;
 		}
+	}
+	if super::member::take_enter(app, press) {
+		return true;
 	}
 	// omp's way back from a subagent (Esc on an empty draft; ←← is
 	// `surface::tray_keys`'), taken here so it never depends on the keys

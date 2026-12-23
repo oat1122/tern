@@ -244,6 +244,10 @@
 		min-height: 0;
 		min-width: 0;
 		display: flex;
+		/* the name plate of a team's member (view/member.rs) stands over the chat */
+		&.plated {
+			flex-direction: column;
+		}
 	}
 
 	/* ⌘ over a path in terminal output (termlinks): the grid draws the accent underline under the path's cells

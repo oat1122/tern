@@ -573,8 +573,11 @@ fn teams_at_work_side_by_side_keep_apart() {
 	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "do it".into() };
 	s.team_act(leads[1], add).expect("its lead plans");
 	assert_eq!((s.teams[0].tasks.len(), s.teams[1].tasks.len()), (0, 1));
-	let ring = |s: &Session, lead| s.tab_progress(&s.tabs[s.tab_of(lead).expect("its tab")]);
-	assert_eq!((ring(&s, leads[0]), ring(&s, leads[1])), (None, Some((0, 1))));
+	let framed = |s: &Session| -> Vec<(u64, usize)> {
+		let groups = s.team_tabs().into_iter();
+		groups.map(|group| (group.team, group.tabs.len())).collect()
+	};
+	assert_eq!(framed(&s), [(one, 2), (two, 2)], "each has a frame");
 
 	let others = || crew("tern acp codex").split_off(1);
 	assert!(s.lead_team(leads[0], "three".into(), others()).is_err(), "it leads one");
@@ -596,8 +599,33 @@ fn teams_at_work_side_by_side_keep_apart() {
 	assert_eq!(calls(&s), [leads[1]]);
 
 	s.stop_team(one);
-	assert_eq!(ring(&s, leads[0]), None);
+	assert_eq!(framed(&s), [(two, 2)], "one that ended has none");
 	assert!(s.team(two).is_some_and(Team::live), "the other goes on");
+}
+
+#[test]
+fn a_teams_frame_holds_its_tabs_only_while_they_stand_together() {
+	let mut s = session();
+	s.start_team("ship it".into(), crew("tern acp claude"))
+		.expect("a team");
+	let [lead, builder] = [0, 1].map(|at| s.teams[0].members[at].pane);
+	let [first, second] = [lead, builder].map(|pane| s.tabs[s.tab_of(pane).unwrap()].id);
+	let framed = |s: &Session| s.team_tabs().first().map(|group| group.tabs.clone());
+	assert_eq!(framed(&s), Some(vec![first, second]));
+
+	s.new_tab();
+	let own = s.tab().expect("a tab").id;
+	assert_eq!(s.tabs.last().map(|tab| tab.id), Some(own), "a new tab opens after the frame");
+
+	s.move_tab_to(own, 2);
+	assert_eq!(framed(&s), None, "another tab stands between them");
+	s.move_tab_to(own, 3);
+	assert_eq!(framed(&s), Some(vec![first, second]), "it comes back with them");
+
+	let crew = |s: &Session, tab| s.crew_in(&s.team_tabs()[0], s.tab_by_id(tab).unwrap());
+	assert_eq!((crew(&s, first), crew(&s, second)), (None, Some(2)));
+	s.name_tab(second, Some("mine"));
+	assert_eq!(crew(&s, second), None, "the user's name for it stays");
 }
 
 #[test]

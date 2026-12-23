@@ -57410,30 +57410,6 @@ th = "แผนพร้อมแล้ว อนุมัติเพื่อ�
 en = "Paused"
 th = "หยุดชั่วคราว"
 
-[stage.progress.under_way]
-en = "Work under way"
-th = "งานที่กำลังทำ"
-
-[stage.progress.put_away]
-en = "Hide until there is news"
-th = "ซ่อนจนกว่าจะมีเรื่องใหม่"
-
-[stage.progress.check_failed]
-en = "A check failed: {cmd}"
-th = "ตรวจไม่ผ่าน: {cmd}"
-
-[stage.progress.asks]
-en = "Waits for your answer"
-th = "รอคำตอบจากคุณ"
-
-[stage.progress.failed]
-en = "Stopped by an error"
-th = "หยุดเพราะเกิดข้อผิดพลาด"
-
-[stage.progress.done]
-en = "All steps are done"
-th = "เสร็จครบทุกขั้น"
-
 [stage.team.led_result]
 en = "Result"
 th = "ผลลัพธ์"
@@ -57933,6 +57909,50 @@ th = "เริ่มทีมใหม่"
 [stage.team.room]
 en = "Team room"
 th = "ห้องทีม"
+
+[stage.team.workers]
+en = "Workers {count}"
+th = "คนทำงาน {count}"
+
+[stage.member.write]
+en = "Write to it"
+th = "พิมพ์คุย"
+
+[stage.member.hide]
+en = "Hide the text field"
+th = "ซ่อนช่องพิมพ์"
+
+[stage.member.plan]
+en = "Waiting for the lead's plan"
+th = "รอหัวหน้าวางแผน"
+
+[stage.member.approval]
+en = "Waiting for you to approve the plan"
+th = "รอคุณอนุมัติแผน"
+
+[stage.member.turn]
+en = "Next: task {task}"
+th = "รอทำงานที่ {task}"
+
+[stage.member.review]
+en = "Task {task} is being checked"
+th = "รอผลตรวจงานที่ {task}"
+
+[stage.member.stuck]
+en = "Task {task} needs you"
+th = "งานที่ {task} รอคุณ"
+
+[stage.member.leads]
+en = "Leading the team"
+th = "กำลังดูแลทีม"
+
+[stage.member.crew]
+en = "Waiting for the workers"
+th = "รอคนทำงานส่งงาน"
+
+[stage.member.more]
+en = "{count} more"
+th = "อีก {count} ตัว"
 
 [stage.team.tab]
 en = "Team · {goal}"

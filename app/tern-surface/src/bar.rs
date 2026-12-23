@@ -968,6 +968,7 @@ mod tests {
 				images_version:    0,
 				attach:            false,
 				draft_editor:      false,
+				seat:              Default::default(),
 				web:               None,
 			};
 			let surface = env.surfaces.live().expect("surface");

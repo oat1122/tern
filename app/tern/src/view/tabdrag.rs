@@ -47,7 +47,7 @@ use stencil_ui::{
 use super::{
 	Tern,
 	reactive::{self, Change, Phase, Reaction},
-	tabbar, vtabs,
+	tabbar, tabgroup, vtabs,
 };
 use crate::{session::hosts::host_of, settings::Layout};
 
@@ -530,11 +530,13 @@ fn place(app: &mut Tern) {
 		p.moved = true;
 		app.ui.deny_click();
 	}
-	// The tabs it passed close up by its length and the gap between tabs.
-	let gap = match p.slots.as_slice() {
-		[a, b, ..] => (b.start - (a.start + a.size)).max(0.0),
-		_ => 0.0,
-	};
+	// The tabs it passed close up by its length and the gap between tabs: the
+	// smallest, as the head of a team's frame stands in some.
+	let gap = p
+		.slots
+		.windows(2)
+		.map(|two| two[1].start - (two[0].start + two[0].size));
+	let gap = gap.reduce(f32::min).unwrap_or_default().max(0.0);
 	let step = held.size + gap;
 	let to = p.to;
 	let axis: fn(f32) -> Transform = if p.vertical {
@@ -542,6 +544,10 @@ fn place(app: &mut Tern) {
 	} else {
 		Transform::translate_x
 	};
+	// A team's head goes where the first tab of its frame goes, but stays when
+	// that is the one held.
+	let nodes: Vec<NodeId> = p.slots.iter().map(|slot| slot.node).collect();
+	let mut heads = Vec::new();
 	for (j, slot) in p.slots.iter_mut().enumerate() {
 		let shift = if j == from {
 			offset
@@ -552,6 +558,12 @@ fn place(app: &mut Tern) {
 		} else {
 			0.0
 		};
+		if p.what == What::Tab
+			&& let Some(head) = tabgroup::before(&app.ui, nodes[j])
+		{
+			let held = if to < from { step } else { 0.0 };
+			heads.push((head, if j == from { held } else { shift }));
+		}
 		if (shift - slot.shift).abs() < 0.01 && same {
 			continue;
 		}
@@ -563,6 +575,9 @@ fn place(app: &mut Tern) {
 				.style(slot.node)
 				.set(Property::Transform, axis(shift));
 		}
+	}
+	for (head, shift) in heads {
+		app.ui.style(head).set(Property::Transform, axis(shift));
 	}
 	app.tab_drag.press = Some(p);
 }
@@ -675,18 +690,24 @@ pub fn carries(app: &mut Tern, node: NodeId, ms: f64) {
 	}
 }
 
-/// Where `p`'s elements show relative to their places, in its list's px:
+/// Where `p`'s elements, and the heads of teams' frames among them, show
+/// relative to their places, in its list's px:
 /// the held one under the pointer, the ones it passed out of its way or
 /// still sliding there.
 fn offsets(app: &mut Tern, p: &Press) -> Vec<(NodeId, Vec2)> {
 	let host = host(app, p.list);
 	let content = app.ui.rect(host).raw().origin() - app.ui.node(host).scroll;
-	p.slots
+	let heads = p
+		.slots
 		.iter()
-		.map(|s| {
-			let place = content + app.ui.offset_in(s.node, host);
-			let at = app.ui.rect(s.node).raw().origin() - place;
-			(s.node, Vec2::new(p.zoom.local(at.x), p.zoom.local(at.y)))
+		.filter_map(|s| tabgroup::before(&app.ui, s.node));
+	let nodes: Vec<NodeId> = p.slots.iter().map(|s| s.node).chain(heads).collect();
+	nodes
+		.into_iter()
+		.map(|node| {
+			let place = content + app.ui.offset_in(node, host);
+			let at = app.ui.rect(node).raw().origin() - place;
+			(node, Vec2::new(p.zoom.local(at.x), p.zoom.local(at.y)))
 		})
 		.collect()
 }
@@ -697,6 +718,9 @@ fn rest(ui: &mut Document, slots: &[Slot]) {
 		if ui.contains(slot.node) {
 			ui.remove_class(slot.node, "lifted");
 			ui.style(slot.node).clear(Property::Transform);
+			if let Some(head) = tabgroup::before(ui, slot.node) {
+				ui.style(head).clear(Property::Transform);
+			}
 		}
 	}
 }
