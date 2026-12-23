@@ -20,6 +20,7 @@ use stencil_ui::{
 	top_layer::KeyScope,
 	ui,
 };
+use tern_icons::Icon;
 
 use super::{
 	Tern, composer,
