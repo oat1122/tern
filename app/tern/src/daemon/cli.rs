@@ -375,6 +375,7 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			.map(str::to_owned)
 			.collect()
 	};
+	#[cfg(desktop)]
 	if let ["agents"] = words {
 		let agents = crate::team::crew::describe(&crate::team::crew::installed());
 		if json {
@@ -2264,6 +2265,7 @@ fn block_line(block: &Block, detail: bool) -> String {
 		&& block.board.is_none()
 		&& block.screen.is_none()
 		&& block.profile.is_none()
+		&& !block.team
 		&& !block.chooser
 		&& !block.workplane
 	{

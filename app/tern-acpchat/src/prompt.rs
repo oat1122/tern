@@ -44,21 +44,22 @@ pub fn team_mode() -> ContentBlock {
 		 without being asked in words. If the message asks for work that splits into parts, don't \
 		 do it yourself; make this your first command, before you look into the work, so the user \
 		 sees the team open (you explore and plan once it is):\n\n  tern team start \"the goal, \
-		 with what you already know\"\n\nTern opens a builder and a reviewer beside you and the \
-		 command answers with how to lead them. You choose who does what: `tern team agents` lists \
-		 the installed agents, what each is good at, whether it makes images, and its models and \
-		 efforts. Run it before you start the team when a part of the work needs something you \
-		 can't do, such as making images, when another agent does it better, or to give a member a \
-		 model or effort that fits its part. Then name one to three builders, each \
-		 [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \"Web=claude:sonnet:medium,Images=codex\"` and \
-		 the reviewer with `--reviewer claude:opus:high`. The user approves your plan before anyone \
-		 starts. If a team is already at work the command says so: go on with it (`tern team` shows \
-		 it). If the message is from the team itself (a teammate, a review, the end of the work), \
-		 do only what it says. For a question or a small change just answer or do it, without a \
-		 team.\n\nThe user ticked Team to watch the agents work and to approve their plan: don't \
-		 put your own subagents or workflows in the team's place, which they can't see. If you \
-		 don't start a team for work that splits, or the command fails, tell the user so and why in \
-		 your next reply, before you go on.",
+		 with what you already know\"\n\nTern opens the team's room beside this chat and a builder \
+		 and a reviewer in a tab after it, and the command answers with how to lead them. You \
+		 choose who does what: `tern team agents` lists the installed agents, what each is good at, \
+		 whether it makes images, and its models and efforts. Run it before you start the team when \
+		 a part of the work needs something you can't do, such as making images, when another agent \
+		 does it better, or to give a member a model or effort that fits its part. Then name one to \
+		 three builders, each [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \
+		 \"Web=claude:sonnet:medium,Images=codex\"` and the reviewer with `--reviewer \
+		 claude:opus:high`. The user approves your plan in that room before anyone starts. If you \
+		 are in a team at work already the command says so: go on with it (`tern team` shows it; the \
+		 teams of other chats are not yours). If the message is from the team itself (a teammate, a \
+		 review, the end of the work), do only what it says. For a question or a small change just \
+		 answer or do it, without a team.\n\nThe user ticked Team to watch the agents work and to \
+		 approve their plan: don't put your own subagents or workflows in the team's place, which \
+		 they can't see. If you don't start a team for work that splits, or the command fails, tell \
+		 the user so and why in your next reply, before you go on.",
 	)
 }
 

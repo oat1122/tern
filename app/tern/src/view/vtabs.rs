@@ -137,6 +137,8 @@ struct Row {
 	color:    Option<TabColor>,
 	/// Its resource limits (a gauge shows while it has any).
 	limits:   Limits,
+	/// How far the agent team led from it is ([`Session::tab_progress`]).
+	work:     Option<(usize, usize)>,
 	/// Filter hits in the title.
 	hits:     Vec<usize>,
 	/// The active tab of the current session.
@@ -436,6 +438,7 @@ fn groups(
 						title: option.label,
 						color: tab.color,
 						limits: tab.limits,
+						work: s.tab_progress(tab),
 						hits,
 						on: current && i == s.nav.active,
 						picked: picked.contains(&tab.id),
@@ -734,6 +737,7 @@ fn patch_row(doc: &mut Document, root: NodeId, row: &Row) {
 		on:      row.on,
 		picked:  row.picked,
 		nth:     row.nth,
+		work:    row.work,
 		content: tabrow::Content::Vertical {
 			hits:     &row.hits,
 			activity: row.activity.as_deref().unwrap_or_default(),

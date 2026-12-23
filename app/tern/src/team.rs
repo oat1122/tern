@@ -408,7 +408,7 @@ pub enum Act {
 	},
 }
 
-/// Something said in the team, as the panel's chat shows it.
+/// Something said in the team, as the room's chat shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
 	/// Who says it (index into [`Team::members`]); `None`: the user.
@@ -499,7 +499,8 @@ impl Need {
 /// A team of agents working toward one goal.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Team {
-	/// Its number: when it started, in Unix milliseconds.
+	/// Its number, which no other team of the window has: when it started, in
+	/// Unix milliseconds.
 	pub id:      u64,
 	/// The folder it works in.
 	pub dir:     PathBuf,
@@ -551,6 +552,11 @@ pub struct Team {
 	/// Nobody is there to answer it: what it may do was approved beforehand.
 	#[serde(default)]
 	pub alone:   Option<Alone>,
+	/// Its room was open at the last look: one that ended goes with it, and one
+	/// at work has it again after Tern was closed
+	/// ([`crate::session::Session::poll_team`]).
+	#[serde(default)]
+	pub shown:   bool,
 }
 
 impl Team {
@@ -613,6 +619,7 @@ impl Team {
 			roused: false,
 			closing: false,
 			alone: None,
+			shown: false,
 		};
 		let lead = team.with_role(Role::Lead);
 		let goal = team.goal.clone();
@@ -665,6 +672,14 @@ impl Team {
 	/// The team still hands work over, or would once resumed.
 	pub const fn live(&self) -> bool {
 		!matches!(self.phase, Phase::Finished | Phase::Stopped)
+	}
+
+	/// How many of its tasks are done, and how many there are; `None` before
+	/// the first.
+	pub fn done_of(&self) -> Option<(usize, usize)> {
+		let done = |task: &&Task| task.state == TaskState::Done;
+		let all = self.tasks.len();
+		(all > 0).then(|| (self.tasks.iter().filter(done).count(), all))
 	}
 
 	/// Tasks wait for the user's approval.
@@ -985,9 +1000,7 @@ impl Team {
 			if self.live() && self.messages >= MAX_MESSAGES {
 				self.halt();
 			}
-			return Ok(String::from(
-				"the user reads it in the team's panel; don't wait for an answer",
-			));
+			return Ok(String::from("the user reads it in the team's room; don't wait for an answer"));
 		}
 		let to = self.named(to)?;
 		if to == me {
@@ -1036,7 +1049,7 @@ impl Team {
 		};
 		self.tell(None, Some(to), Said::Words, text.to_owned());
 		let text = format!(
-			"The user writes in the team's panel. Answer there with `tern team send {USER} \"…\"`, \
+			"The user writes in the team's room. Answer there with `tern team send {USER} \"…\"`, \
 			 and pass on to the others what concerns them.\n\n{text}"
 		);
 		self.members[to]
@@ -1823,7 +1836,7 @@ impl Team {
 			 you add later. `tern team drop NUMBER \"why\"` takes a task back that they have not \
 			 approved; do that first if they ask you to do it yourself. `tern team` shows the tasks, \
 			 `tern team send \"NAME\" \"…\"` writes to a member and `tern team send {USER} \"…\"` to \
-			 the user, in the team's panel. If the goal is unclear, ask the user before you \
+			 the user, in the team's room. If the goal is unclear, ask the user before you \
 			 plan.\n\nThe user's goal:\n\n{}",
 			self.builders(),
 			self.goal

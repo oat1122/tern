@@ -15,6 +15,7 @@ use crate::{
 		wire::{Inspect, PaneInfo, Reply, Request, VERSION},
 	},
 	session::{
+		Body,
 		hosts::{LOCAL, native},
 		tests::Played,
 	},
@@ -52,7 +53,7 @@ fn crewed(session: &mut Session) -> Vec<u64> {
 			member("Reviewer", Role::Reviewer),
 		])
 		.expect("a team starts");
-	let team = session.team.as_ref().expect("a team");
+	let team = session.teams.last().expect("a team");
 	team.members.iter().map(|m| m.pane).collect()
 }
 
@@ -63,7 +64,7 @@ fn a_lost_daemon_takes_no_member_from_the_team_and_no_message_that_waited() {
 	session.poll();
 	assert!(session.pane(panes[0]).unwrap().agent.prompt.is_some(), "the goal waits for the chat");
 	let gone = |session: &Session| {
-		let team = session.team.as_ref().unwrap();
+		let team = &session.teams[0];
 		team.members.iter().map(|m| m.gone).collect::<Vec<_>>()
 	};
 
@@ -106,7 +107,7 @@ fn a_chat_whose_agent_ended_is_started_again_once_then_it_is_no_member_until_it_
 		let said = STANDARD.encode(said);
 		let var = format!("\x1b]1337;SetUserVar=tern_acp_agent={said}\x07");
 		says(&mut session, panes[1], var.as_bytes());
-		assert_eq!(session.team.as_ref().unwrap().members[1].gone, gone, "turn {at}");
+		assert_eq!(session.teams[0].members[1].gone, gone, "turn {at}");
 		let command = session.pane(panes[1]).unwrap().agent.command.as_deref();
 		let again = command == Some("tern acp --resume claude:b");
 		assert_eq!(again, at > 0, "turn {at}");
@@ -171,13 +172,20 @@ fn says(session: &mut Session, id: u64, bytes: &[u8]) {
 const WORKS: &[u8] = b"\x1b]9;4;3\x07";
 const RESTS: &[u8] = b"\x1b]9;4;0\x07";
 
+/// The folders of the teams under `root`, which are all of one project.
+fn folders(root: &Path) -> Vec<PathBuf> {
+	let inside = |dir: &Path| -> Vec<PathBuf> {
+		let entries = std::fs::read_dir(dir).unwrap();
+		entries.map(|entry| entry.unwrap().path()).collect()
+	};
+	let mut teams = inside(&inside(root)[0]);
+	teams.sort_unstable();
+	teams
+}
+
 /// The folder of the one team under `root`.
 fn folder(root: &Path) -> PathBuf {
-	let first = |dir: &Path| {
-		let mut entries = std::fs::read_dir(dir).unwrap();
-		entries.next().unwrap().unwrap().path()
-	};
-	first(&first(root))
+	folders(root).remove(0)
 }
 
 /// The team's `state.json` under `root`.
@@ -209,7 +217,7 @@ fn a_message_is_on_record_from_before_it_leaves_until_its_agent_took_it_up() {
 	says(&mut session, panes[0], WORKS);
 	assert_eq!(handed(root.path()), Json::Null);
 	says(&mut session, panes[0], RESTS);
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert!(!team.at_work(0), "it hears nothing twice");
 }
 
@@ -225,27 +233,32 @@ fn a_team_that_cannot_be_written_down_pauses_and_nothing_leaves() {
 
 	session.poll();
 	assert!(session.pane(panes[0]).unwrap().agent.prompt.is_none());
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert_eq!(team.phase, Phase::Paused);
 	assert_eq!(team.log.last().unwrap().said, Said::Unsaved);
 
 	// Once it can be written the user has it go on.
 	std::fs::remove_dir(ledger.join("state.json.tmp")).unwrap();
-	session.team.as_mut().unwrap().set_paused(false);
+	session.teams[0].set_paused(false);
 	session.poll();
 	let prompt = session.pane(panes[0]).unwrap().agent.prompt.as_deref();
 	assert!(prompt.is_some_and(|prompt| prompt.contains("ship it") && prompt.ends_with("m1]")));
 }
 
-/// A window opened again on the blocks and the ledger [`crewed`] left in
+/// A window opened again on the blocks and the ledgers [`crewed`] left in
 /// `root`, before it looked at either.
 fn opened_again(root: &Path) -> (Session, Sent) {
 	let (mut session, sent) = joined();
-	session.kept.root = Some(root.to_owned());
-	// The daemon has them under the same ids.
-	for how in [AgentPlacement::NewTab, AgentPlacement::Split, AgentPlacement::Split] {
-		session.new_agent(std::env::temp_dir(), "tern acp claude".into(), Some(how));
+	// The daemon has them under the same ids, and each room its team's number.
+	for team in folders(root) {
+		let id = team.file_name().unwrap().to_str().unwrap().parse().unwrap();
+		crewed(&mut session);
+		let started = session.teams.pop().unwrap().id;
+		let mut panes = session.panes.iter_mut();
+		let room = panes.find(|pane| pane.team() == Some(started)).unwrap();
+		room.body = Body::Team(id);
 	}
+	session.kept = Kept { root: Some(root.to_owned()), ..Kept::default() };
 	(session, sent)
 }
 
@@ -289,11 +302,11 @@ fn until(session: &mut Session, sent: &Sent, programs: &[&str], done: impl Fn(&S
 		}
 		std::thread::sleep(std::time::Duration::from_millis(5));
 	}
-	panic!("it did not come to that: {:?}", session.team);
+	panic!("it did not come to that: {:?}", session.teams);
 }
 
 fn settled(session: &Session) -> bool {
-	let team = session.team.as_ref();
+	let team = session.teams.first();
 	team.is_some_and(|team| team.members.iter().all(|m| m.settled))
 }
 
@@ -320,13 +333,13 @@ fn at_work(root: &Path) -> ((Session, Sent), Vec<u64>, [String; 2]) {
 	session.team_act(panes[0], add).unwrap();
 	session.team_act(panes[0], Act::Ready).unwrap();
 	says(&mut session, panes[0], RESTS);
-	session.team.as_mut().unwrap().approve_plan();
+	session.teams[0].approve_plan();
 	session.poll_team();
 	let task = prompt(&session, panes[1]).to_owned();
 	assert!(task.contains("paint it"));
 	session.poll();
 	says(&mut session, panes[1], WORKS);
-	assert!(session.team.as_ref().unwrap().members[1].handed.is_none());
+	assert!(session.teams[0].members[1].handed.is_none());
 	((session, sent), panes, [goal, task])
 }
 
@@ -345,7 +358,7 @@ fn agents_go_on_after_tern_was_closed_and_are_told_only_if_they_rest() {
 			term.screen_mut().feed(WORKS);
 		}
 		// What it is told leaves the block at once.
-		let team = |s: &Session| s.team.as_ref().map(|team| team.members[1].handed.clone());
+		let team = |s: &Session| s.teams.first().map(|team| team.members[1].handed.clone());
 		until(&mut session, &sent, &[], settled);
 		let told = team(&session).flatten();
 		if working {
@@ -354,7 +367,7 @@ fn agents_go_on_after_tern_was_closed_and_are_told_only_if_they_rest() {
 			let told = told.expect("a word").text;
 			assert!(told.contains("Go on with task 1") && told.contains("paint it"), "{told}");
 		}
-		let team = session.team.as_ref().unwrap();
+		let team = &session.teams[0];
 		assert_eq!(team.phase, Phase::Running);
 		assert!(!team.at_work(0) && !team.at_work(2), "nothing waits for them");
 	}
@@ -371,7 +384,7 @@ fn a_new_chat_in_a_members_block_is_told_everything() {
 	chatting(&mut session, panes[1], "claude:other", &[]);
 	chatting(&mut session, panes[2], "claude:c", &[]);
 	until(&mut session, &sent, &[], settled);
-	let builder = &session.team.as_ref().unwrap().members[1];
+	let builder = &session.teams[0].members[1];
 	assert_eq!(builder.session.as_deref(), Some("claude:other"));
 	let told = &builder.handed.as_ref().expect("a word").text;
 	assert!(told.contains("you take its place") && told.contains("paint it"), "{told}");
@@ -399,18 +412,15 @@ fn closed_on_the_goal(shown: impl Fn(&str) -> String) -> (Vec<u64>, Session, tem
 #[test]
 fn a_message_that_may_have_arrived_goes_out_again_only_once_the_user_says_so() {
 	let (panes, mut session, _root) = closed_on_the_goal(|_| "something else".into());
-	let team = session.team.as_mut().unwrap();
+	let team = &session.teams[0];
 	assert_eq!(team.phase, Phase::Paused);
 	assert_eq!(team.log.last().unwrap().said, Said::Unsure);
 	assert!(team.members[0].handed.is_none());
 	assert!(prompt(&session, panes[0]).is_empty());
 
-	session.team.as_mut().unwrap().set_paused(false);
+	session.teams[0].set_paused(false);
 	session.poll();
-	let again = session.team.as_ref().unwrap().members[0]
-		.handed
-		.clone()
-		.unwrap();
+	let again = session.teams[0].members[0].handed.clone().unwrap();
 	assert_eq!(again.id, 1, "the same message");
 	assert!(again.text.starts_with("You may have got this") && again.text.contains("ship it"));
 }
@@ -418,14 +428,14 @@ fn a_message_that_may_have_arrived_goes_out_again_only_once_the_user_says_so() {
 #[test]
 fn a_message_the_chat_shows_is_not_sent_again_and_one_it_would_show_is() {
 	let (_, session, _root) = closed_on_the_goal(str::to_owned);
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert_eq!(team.phase, Phase::Planning);
 	let told = team.members[0].handed.as_ref().expect("a word");
 	assert!(told.id == 2 && told.text.contains("Go on planning"), "{}", told.text);
 
 	// Another message of this team is there: it would show this one as well.
 	let (_, session, _root) = closed_on_the_goal(|goal| goal.replace(" m1]", " m7]"));
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert_eq!(team.phase, Phase::Planning);
 	let told = team.members[0].handed.as_ref().expect("a word");
 	assert!(told.id == 1 && told.text.contains("ship it"), "{}", told.text);
@@ -437,7 +447,7 @@ fn a_stopped_team_comes_back_only_to_be_read() {
 	let (mut session, _sent) = joined();
 	session.kept.root = Some(root.path().to_owned());
 	let panes = crewed(&mut session);
-	session.stop_team();
+	session.stop_team(session.teams[0].id);
 	drop(session);
 	let (mut session, _sent) = opened_again(root.path());
 	for &pane in &panes {
@@ -446,9 +456,51 @@ fn a_stopped_team_comes_back_only_to_be_read() {
 	for _ in 0..20 {
 		session.poll();
 	}
-	let team = session.team.as_ref().expect("the team");
+	let team = session.teams.last().expect("the team");
 	assert_eq!(team.phase, Phase::Stopped);
 	assert!(panes.iter().all(|&pane| prompt(&session, pane).is_empty()));
+}
+
+#[test]
+fn every_team_at_work_comes_back_with_its_room_beside_its_lead() {
+	let root = tempfile::tempdir().unwrap();
+	let (mut session, _sent) = joined();
+	session.kept.root = Some(root.path().to_owned());
+	let leads = [crewed(&mut session)[0], crewed(&mut session)[0]];
+	session.poll();
+	let ids: Vec<u64> = session.teams.iter().map(|team| team.id).collect();
+	drop(session);
+
+	let (mut session, _sent) = opened_again(root.path());
+	// One room is not among the blocks any more.
+	let lost = session.room(ids[1]).unwrap();
+	session.close_pane(lost);
+	let shown = session.focus_id();
+	session.poll();
+	assert_eq!(session.teams.iter().map(|team| team.id).collect::<Vec<_>>(), ids);
+	for (&id, lead) in ids.iter().zip(leads) {
+		assert_eq!(session.team(id).unwrap().members[0].pane, lead);
+		let room = session.room(id).expect("its room");
+		assert_eq!(session.tab_of(room), session.tab_of(lead));
+	}
+	assert_eq!(session.focus_id(), shown, "the keyboard stays");
+}
+
+#[test]
+fn what_a_member_does_goes_on_the_record_of_its_own_team() {
+	let root = tempfile::tempdir().unwrap();
+	let (mut session, _sent) = joined();
+	session.kept.root = Some(root.path().to_owned());
+	let leads = [crewed(&mut session)[0], crewed(&mut session)[0]];
+	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: "paint it".into() };
+	session.team_act(leads[1], add).unwrap();
+	let planned: Vec<usize> = folders(root.path())
+		.iter()
+		.map(|dir| std::fs::read(dir.join("state.json")).unwrap())
+		.map(|state| serde_json::from_slice::<Json>(&state).unwrap())
+		.map(|state| state["team"]["tasks"].as_array().unwrap().len())
+		.collect();
+	assert_eq!(planned, [0, 1]);
 }
 
 #[test]
@@ -459,7 +511,7 @@ fn a_team_belongs_to_the_window_that_has_it() {
 	crewed(&mut first);
 	let (mut second, _sent) = opened_again(root.path());
 	second.poll();
-	assert!(second.team.is_none());
+	assert!(second.teams.is_empty());
 }
 
 /// The team of [`at_work`] in a window opened again without the builder's
@@ -473,7 +525,7 @@ fn without_the_builder(programs: &[&str], done: impl Fn(&Session, u64) -> bool) 
 	chatting(&mut session, panes[0], "claude:a", &[&goal]);
 	chatting(&mut session, panes[2], "claude:c", &[]);
 	until(&mut session, &sent, programs, |session| {
-		session.team.is_some() && done(session, panes[1])
+		!session.teams.is_empty() && done(session, panes[1])
 	});
 	(session, panes[1])
 }
@@ -481,9 +533,9 @@ fn without_the_builder(programs: &[&str], done: impl Fn(&Session, u64) -> bool) 
 #[test]
 fn a_member_whose_block_is_gone_is_opened_again_only_if_it_runs_nowhere() {
 	let (session, was) = without_the_builder(&["tern acp codex"], |session, was| {
-		session.team.as_ref().unwrap().members[1].pane != was
+		session.teams[0].members[1].pane != was
 	});
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	let pane = session.pane(team.members[1].pane).expect("a new block");
 	assert_ne!(pane.id, was);
 	assert_eq!(pane.agent.command.as_deref(), Some("tern acp --resume claude:b"));
@@ -491,7 +543,7 @@ fn a_member_whose_block_is_gone_is_opened_again_only_if_it_runs_nowhere() {
 
 	let elsewhere = "tern acp --resume claude:b";
 	let (session, was) = without_the_builder(&[elsewhere], |session, _| settled(session));
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert_eq!((team.members[1].pane, team.tasks[0].state), (was, TaskState::Blocked));
 }
 
@@ -507,7 +559,7 @@ fn a_member_is_found_in_the_block_its_chat_is_in_now() {
 	chatting(&mut session, now, "claude:b", &[&task]);
 	chatting(&mut session, panes[2], "claude:c", &[]);
 	until(&mut session, &sent, &[], settled);
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert_eq!((team.members[1].pane, team.tasks[0].state), (now, TaskState::Working));
 }
 
@@ -522,7 +574,7 @@ fn ends(session: &mut Session, id: u64, status: i32) {
 fn an_agent_that_crashes_takes_its_chat_up_again_once_until_its_task_gets_on() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, sent), panes, [_, task]) = at_work(root.path());
-	let state = |session: &Session| session.team.as_ref().unwrap().tasks[0].state;
+	let state = |session: &Session| session.teams[0].tasks[0].state;
 
 	ends(&mut session, panes[1], 1);
 	let pane = session.pane(panes[1]).unwrap();
@@ -534,7 +586,7 @@ fn an_agent_that_crashes_takes_its_chat_up_again_once_until_its_task_gets_on() {
 	(pane.exited, pane.restarting) = (None, false);
 	chatting(&mut session, panes[1], "claude:b", &[&task]);
 	until(&mut session, &sent, &[], settled);
-	let told = &session.team.as_ref().unwrap().members[1].handed;
+	let told = &session.teams[0].members[1].handed;
 	assert!(
 		told
 			.as_ref()
@@ -550,7 +602,7 @@ fn a_member_the_user_ends_is_not_started_again() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, _sent), panes, _) = at_work(root.path());
 	ends(&mut session, panes[1], 130);
-	let team = session.team.as_ref().unwrap();
+	let team = &session.teams[0];
 	assert!(team.members[1].gone);
 	assert_eq!(team.tasks[0].state, TaskState::Blocked);
 }
@@ -560,7 +612,7 @@ fn a_checks_output_has_a_file_with_the_team_and_its_result_is_on_record() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, _sent), panes, _) = at_work(root.path());
 	session.team_act(panes[1], Act::Check { task: 1 }).unwrap();
-	let reply = &session.team.as_ref().unwrap().members[1].reply;
+	let reply = &session.teams[0].members[1].reply;
 	assert_eq!(Path::new(reply), folder(root.path()).join("out/1-0.log"));
 
 	let (cmd, tail) = (String::from("just test"), String::from("1 failed"));

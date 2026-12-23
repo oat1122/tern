@@ -1651,7 +1651,7 @@ fn run(app: &mut Tern, shelf: Shelf, front: Key, act: Act) {
 		},
 		Act::Team => {
 			leave_for(app, shelf);
-			super::team::open(app);
+			super::team::open(app, front.pane());
 			return;
 		},
 		Act::SendReturn => {
@@ -2124,7 +2124,7 @@ mod tests {
 		let add = Do::Add { to: "Builder".into(), files: Vec::new(), text: "one more".into() };
 		team.act(panes[0], add).expect("the lead adds");
 		team.act(panes[0], Do::Ready).expect("a plan");
-		session.team = Some(team);
+		session.teams.push(team);
 		let mut app = Tern::new(session);
 		app.ui.set_viewport(1280.0, 800.0, 1.0);
 		app.render();
@@ -2139,7 +2139,7 @@ mod tests {
 		let approve = card::buttons(&app.ui, &app.needs.stage.cards[&key])[0];
 		assert!(app.ui.click(approve));
 		app.drain_deferred();
-		let team = app.session.team.as_ref().expect("a team");
+		let team = &app.session.teams[0];
 		assert_ne!(team.tasks[0].state, TaskState::Proposed);
 	}
 }

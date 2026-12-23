@@ -139,14 +139,15 @@ run **Restart session daemon** from the command palette.
 ## Agent teams from a shell
 
 The Agent team button starts a lead, one or two builders and a reviewer on one
-goal, each in a block of its own. The agents work through one task list with
-`tern team`, run from their own shells; you read it from any block with a bare
-`tern team`.
+goal. The lead's chat opens in a new tab with the team's room beside it, the
+others share a tab of their own right after it, out of your way. The agents work
+through one task list with `tern team`, run from their own shells; you read it
+from any block with a bare `tern team`.
 
 An agent can start a team too, and leads it: turn on **Team** in the **+** menu
-of an ACP chat's composer and it knows it may. Tern opens the builders and the
-reviewer beside it; without `--with` and `--reviewer` it picks them from the
-installed agents.
+of an ACP chat's composer and it knows it may. The team's room opens beside its
+chat and the builders and the reviewer in a tab after it; without `--with` and
+`--reviewer` it picks them from the installed agents.
 
 The lead decides who does what. `tern team agents` tells it what each installed
 agent is good at (Codex and Antigravity make images, Claude doesn't) and which
@@ -173,14 +174,29 @@ tern team send Builder "TEXT"                          a message to a member
 tern team send User "TEXT"                             a message to you
 ```
 
-The button's panel is the team's room. The members sit at their desks along the
-top, each with what it does now; the one at work types, letters fly from one to
-the other, and a click opens its block. Below are what they told each other, as
-a chat, and the tasks. What you write there goes to the lead, which answers in
-the same chat. While the room is closed, a toast and a dot on the button tell
-you that someone wrote to you. When the team waits for you, a card stays at the
-top right until you see to it: a plan is approved right there, and a task that
-is stuck goes on with the answer you type.
+In the team's room the members sit at their desks along the top, each with what
+it does now and the model it runs; the one at work types, letters fly from one
+to the other, and a click goes to its block. Below are what they told each
+other, as a chat, and the tasks. What you write there goes to the lead, which
+answers in the same chat. Once the plan is ready, the room lists it by who does
+what, over the **Approve plan** button; click a task to read all of it and where
+its files are. Only that button starts the work, not a word to the lead. A task
+that is stuck says what it needs: type your answer in its row, and it goes on.
+
+The room is a block like any other: move it, zoom it or close it, the team goes
+on. While it is out of sight and the team waits for you, a card stays at the top
+right until you see to it: a plan is approved right there, and a task that is
+stuck goes on with the answer you type. A toast and a dot on the button tell you
+that someone wrote to you. All of them lead back to the room, opened again if
+you closed it. It keeps the result of a team that ended until you close it or
+the same lead starts another team.
+
+Several teams can work at once, each with its own room and tab; an agent works in
+one team at a time. A ring after the name of a lead's tab shows how much of its
+team's work is done. The button then says how many teams there are and lists
+them, those that wait for you first, with **Approve plan** beside a plan that is
+ready. A bare `tern team` in a block outside every team shows all that are at
+work.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
 the plan, tasks the lead adds later included. Tasks that name the same file
@@ -189,14 +205,15 @@ sender's name and a note that it is not from you. A task sent back three
 times, one whose builder ends its turn twice without reporting, and one whose
 agent quit wait for you; so does the whole team after 120 messages.
 
-Tern keeps the team's work as it goes, so a team goes on by itself after Tern
-was closed or the computer restarted: each agent takes its chat up again and
-hears what it has open and which files changed. One whose chat is lost reads
-all there is about its task instead: what was decided, what did not work, what
-came next and the last five checks. An agent that crashes is started again
-once; if it crashes again before its task gets on, the task waits for you. So
-does the team when Tern cannot tell whether an agent got its last message. A
-team you stopped, or whose window you closed for good, never starts again.
+Tern keeps the work of every team as it goes, so each goes on by itself, its
+room beside the lead, after Tern was closed or the computer restarted: each
+agent takes its chat up again and hears what it has open and which files
+changed. One whose chat is lost reads all there is about its task instead: what
+was decided, what did not work, what came next and the last five checks. An
+agent that crashes is started again once; if it crashes again before its task
+gets on, the task waits for you. So does the team when Tern cannot tell whether
+an agent got its last message. A team you stopped, or whose window you closed
+for good, never starts again.
 
 `tern team check` runs its command as it is, without a shell, prints what it
 prints and exits as it does. The names of Google Colab machines the agents

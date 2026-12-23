@@ -241,6 +241,13 @@ pub fn model(pane: &Pane) -> Option<String> {
 	doc.chat_model().map(|node| content(doc, node))
 }
 
+/// How hard that model thinks (`high`), where the chip says so.
+pub fn effort(pane: &Pane) -> Option<String> {
+	let doc = chat(pane)?.doc();
+	let glyph = ops::find(doc, doc.chat_model()?, &|node| node.kind() == Kind::Effort)?;
+	Some(glyph.props().get("level")?.as_str()?.to_owned())
+}
+
 /// How many messages a transcript holds unless asked otherwise.
 const TRANSCRIPT_LAST: usize = 50;
 /// The most messages a transcript holds.
@@ -803,6 +810,22 @@ mod tests {
 			None
 		);
 		assert_eq!(update(json!([["set", "k", {"composerPart": null}]])).as_deref(), Some("dock"));
+	}
+
+	#[test]
+	fn effort_is_the_level_of_the_models_glyph() {
+		let mut session = Session::new(Settings::default(), PathBuf::from("/tmp"), true);
+		let id = session.new_agent(PathBuf::from("/tmp"), String::from("neutral-agent"), None);
+		neutral_composer(&mut session, id, json!({"composerPart": "model", "text": "Opus"}));
+		assert_eq!(effort(session.pane(id).unwrap()), None);
+		let glyph = json!({"id": "k/effort", "k": "effort", "p": {"level": "high"}});
+		let frame = json!({"sf": "s:1", "s": 2, "ops": [["add", "k/effort", "k", null, glyph]]});
+		let pane = session.pane_mut(id).unwrap();
+		pane.term.as_mut().unwrap().respond(|screen| {
+			screen.feed(format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
+		});
+		assert_eq!(effort(pane).as_deref(), Some("high"));
+		assert_eq!(model(pane).as_deref(), Some("Opus"));
 	}
 
 	#[test]
