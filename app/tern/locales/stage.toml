@@ -57394,6 +57394,66 @@ th = "แผนพร้อมแล้ว อนุมัติเพื่อ�
 en = "Paused"
 th = "หยุดชั่วคราว"
 
+[stage.progress.under_way]
+en = "Work under way"
+th = "งานที่กำลังทำ"
+
+[stage.progress.put_away]
+en = "Hide until there is news"
+th = "ซ่อนจนกว่าจะมีเรื่องใหม่"
+
+[stage.progress.check_failed]
+en = "A check failed: {cmd}"
+th = "ตรวจไม่ผ่าน: {cmd}"
+
+[stage.progress.asks]
+en = "Waits for your answer"
+th = "รอคำตอบจากคุณ"
+
+[stage.progress.failed]
+en = "Stopped by an error"
+th = "หยุดเพราะเกิดข้อผิดพลาด"
+
+[stage.progress.done]
+en = "All steps are done"
+th = "เสร็จครบทุกขั้น"
+
+[stage.team.led_result]
+en = "Result"
+th = "ผลลัพธ์"
+
+[stage.team.led_decided]
+en = "Decided"
+th = "ตัดสินใจแล้ว"
+
+[stage.team.led_failed]
+en = "Did not work"
+th = "ลองแล้วไม่ได้ผล"
+
+[stage.team.led_checks]
+en = "Checks"
+th = "การตรวจ"
+
+[stage.team.led_exit]
+en = "{cmd} (exit code {code})"
+th = "{cmd} (ไม่ผ่าน รหัส {code})"
+
+[stage.team.led_next]
+en = "Next"
+th = "ขั้นต่อไป"
+
+[stage.team.led_files]
+en = "Files"
+th = "ไฟล์"
+
+[stage.team.led_commit]
+en = "Commit"
+th = "commit"
+
+[stage.team.led_machine]
+en = "Machine"
+th = "เครื่องที่รัน"
+
 [stage.team.finished]
 en = "All tasks are done"
 th = "เสร็จครบทุกงาน"

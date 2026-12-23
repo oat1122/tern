@@ -9,10 +9,11 @@
 //! other as a chat ([`Team::log`]) beside the tasks, and a field that writes to
 //! the lead ([`Team::say`]). A plan that waits shows there by who does what,
 //! over the button that approves it; no agent can press that. A click on a task
-//! of it unfolds all the task says. A stuck task has a field for the user's
-//! answer, which goes to its builder. A robot opens its agent's block. The room
-//! fills a block of any size, keeps the result of a team that ended, and closes
-//! with nothing lost.
+//! unfolds all it says and what was written down about it since: what was
+//! decided, what failed, the checks and where its work went. A stuck task has a
+//! field for the user's answer, which goes to its builder. A robot opens its
+//! agent's block. The room fills a block of any size, keeps the result of a
+//! team that ended, and closes with nothing lost.
 //!
 //! The button opens a form while no team is at work: the goal, and which agent
 //! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
@@ -32,7 +33,8 @@ use stencil_kit::{
 };
 use stencil_math::Vec2;
 use stencil_ui::{
-	Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, top_layer::KeyScope, ui,
+	Document, EventKind, Key, NodeId, Sheet, Tag, gfx::Rect, placement::Side, sheet,
+	top_layer::KeyScope, ui,
 };
 use tern_icons::{Icon, Sign};
 
@@ -267,7 +269,7 @@ fn popup(app: &mut Tern, fill: fn(&mut Tern, NodeId)) {
 }
 
 /// Goes to the room of team number `team`, opened again if it was closed.
-fn go(app: &mut Tern, team: u64) {
+pub(super) fn go(app: &mut Tern, team: u64) {
 	super::menus::close(app);
 	super::palette::close(app);
 	app.session.show_room(team);
@@ -852,6 +854,65 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 	}
 }
 
+/// What member `at` does. What its program says it does right now tells more
+/// than its part.
+fn does(session: &Session, team: &Team, at: usize) -> String {
+	let (turn, words) = turn(team, at);
+	let now = session
+		.pane(team.members[at].pane)
+		.filter(|_| turn == Turn::On)
+		.and_then(Pane::activity)
+		.and_then(|text| text.lines().next())
+		.filter(|text| !text.trim().is_empty());
+	now.map_or_else(|| words.into_owned(), str::to_owned)
+}
+
+/// What `team` is at, and what is done there now, what is wrong or how it
+/// ended, for the pill that says how far it is ([`super::progress`]).
+pub(super) fn at_now(session: &Session, team: &Team) -> (String, String) {
+	let title = |text: &str| text.lines().next().unwrap_or_default().to_owned();
+	let at = |state| team.tasks.iter().find(|task| task.state == state);
+	if team.phase == TeamPhase::Finished {
+		let mut said = team.log.iter().rev();
+		let last = said.find(|line| line.from == Some(0) && line.to.is_none());
+		let last = last
+			.map(|line| title(&line.text))
+			.filter(|text| !text.is_empty());
+		let last = last.unwrap_or_else(|| tr!("stage.team.finished").into_owned());
+		return (title(&team.goal), last);
+	}
+	if let Some(task) = team.blocked() {
+		return (title(&task.text), title(&why(team, task.stuck, &task.note)));
+	}
+	if let Some(need) = team.calls_user() {
+		return (title(&team.goal), need.words().into_owned());
+	}
+	let mut tasks = team.tasks.iter();
+	let failed = tasks.find_map(|task| {
+		let cmd = super::progress::failed(task).filter(|_| task.state == TaskState::Working)?;
+		Some((title(&task.text), tr!("stage.progress.check_failed", cmd = cmd)))
+	});
+	if let Some(failed) = failed {
+		return failed;
+	}
+	let says = |member: usize| format!("{} · {}", part(team, member), does(session, team, member));
+	if let Some(task) = at(TaskState::Working) {
+		return (title(&task.text), says(task.owner));
+	}
+	if let Some(task) = at(TaskState::Review) {
+		let reviewer = team.members.iter().position(|m| m.role == Role::Reviewer);
+		return (title(&task.text), says(reviewer.unwrap_or_default()));
+	}
+	(title(&team.goal), says(0))
+}
+
+/// Where the field of the room of block `pane` is.
+pub(super) fn foot(app: &Tern, pane: u64) -> Option<Rect> {
+	let mut rooms = app.stage.registered_entries::<Room>();
+	let (_, room) = rooms.find(|(id, _)| *id == pane)?;
+	Some(app.ui.rect_now(room.foot).raw())
+}
+
 /// What a member last wrote to the user from line `seen` of the chat on: who,
 /// and the first words. The goal, the first line, is no letter.
 fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
@@ -925,6 +986,51 @@ fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
 	Some((runs.unwrap_or_else(|| agent.to_owned()), effort))
 }
 
+/// What was written down about `task` while it was worked on, in parts: what
+/// each is, and its lines with their class. Parts with nothing in them are
+/// left out.
+fn written(task: &Task) -> Vec<(Cow<'static, str>, Vec<(&'static str, String)>)> {
+	let plain = |text: &str| ("tn-team-ln", text.trim().to_owned());
+	let all = |lines: &[String]| lines.iter().map(|line| plain(line)).collect::<Vec<_>>();
+	let one = |text: &str| Vec::from_iter((!text.trim().is_empty()).then(|| plain(text)));
+	let mut checks = Vec::new();
+	for check in task.checks.iter().rev().take(CHECKS).rev() {
+		checks.push(if check.code == 0 {
+			("tn-team-ln good", check.cmd.clone())
+		} else {
+			let cmd = check.cmd.as_str();
+			("tn-team-ln odd", tr!("stage.team.led_exit", cmd = cmd, code = check.code))
+		});
+	}
+	// What the last one printed says why it failed.
+	if let Some(last) = task.checks.last().filter(|check| check.code != 0) {
+		let tail = last.tail.trim_end();
+		if !tail.is_empty() {
+			checks.push(("tn-team-out", tail.to_owned()));
+		}
+	}
+	// A blocked task's row says its note already.
+	let note = if task.state == TaskState::Done {
+		&*task.note
+	} else {
+		""
+	};
+	let commit = task.commit.as_deref().unwrap_or_default();
+	let commit = commit.get(..commit.len().min(9)).unwrap_or(commit);
+	let parts = [
+		(tr!("stage.team.led_result"), one(note)),
+		(tr!("stage.team.led_decided"), all(&task.decided)),
+		(tr!("stage.team.led_failed"), all(&task.failed)),
+		(tr!("stage.team.led_checks"), checks),
+		(tr!("stage.team.led_next"), one(&task.next)),
+		(tr!("stage.team.led_files"), one(&task.files.join("\n"))),
+		(tr!("stage.team.led_commit"), one(commit)),
+		(tr!("stage.team.led_machine"), one(task.machine.as_deref().unwrap_or_default())),
+	];
+	let parts = parts.into_iter().filter(|(_, lines)| !lines.is_empty());
+	parts.collect()
+}
+
 /// The files a task may change: by name in one line, the folders they are in
 /// being the agents' to know, or as `whole` paths, a line each.
 fn files(task: &Task, whole: bool) -> String {
@@ -941,6 +1047,9 @@ fn files(task: &Task, whole: bool) -> String {
 		.collect();
 	names.join(", ")
 }
+
+/// The most checks of a task its row shows, the last ones.
+const CHECKS: usize = 5;
 
 /// The most characters of a line the chat shows before it is asked for the
 /// rest: more than its eight rows hold.
@@ -1207,18 +1316,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		let member = &team.members[at];
 		runs_as(app.session.pane(member.pane)?, member)
 	};
-	// What its program says it does right now tells more than its part.
-	let does = |at: usize| {
-		let (turn, words) = turn(team, at);
-		let now = app
-			.session
-			.pane(team.members[at].pane)
-			.filter(|_| turn == Turn::On)
-			.and_then(Pane::activity)
-			.and_then(|text| text.lines().next())
-			.filter(|text| !text.trim().is_empty());
-		now.map_or_else(|| words.into_owned(), str::to_owned)
-	};
+	let does = |at: usize| does(&app.session, team, at);
 	// What each said last, over its head, if nobody spoke since.
 	let last = team.log.len().checked_sub(1);
 	let says = |at: usize| {
@@ -1353,30 +1451,45 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 										</span>
 									</button>
 								} else {
-									<span class="tn-team-k" aria-hidden="true">
-										if task.state == TaskState::Done { <i:check/> } else { {task.id.to_string()} }
-									</span>
-									<span class="tn-team-x">
-										<span class="tn-team-d">{task.text.lines().next().unwrap_or_default()}</span>
-										<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
-										if task.state == TaskState::Blocked {
-											<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
-										}
-										if task.state == TaskState::Proposed && !task.files.is_empty() {
-											<span class="tn-team-why">{files(task, false)}</span>
-										}
-										if team.can_go_on(task) {
-											<span class="tn-team-answer">
-												<input class="tn-team-in" data-task={task.id.to_string()} autocomplete="off"
-													placeholder={tr!("stage.team.answer")} aria-label={tr!("stage.team.answer")}/>
-												<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
-											</span>
-										}
-									</span>
+									<button class="tn-team-see" class:open={read.contains(&task.id)} aria-expanded={if read.contains(&task.id) { "true" } else { "false" }}
+										on:click={Action::Read(task.id)}>
+										<span class="tn-team-k" aria-hidden="true">
+											if task.state == TaskState::Done { <i:check/> } else { {task.id.to_string()} }
+										</span>
+										<span class="tn-team-x">
+											<span class="tn-team-d">{if read.contains(&task.id) { task.text.trim() } else { task.text.lines().next().unwrap_or_default() }}</span>
+											<span class="tn-team-why">{format!("{} · {}", part(team, task.owner), state(task).1)}</span>
+											if task.state == TaskState::Blocked {
+												<span class="tn-team-why">{why(team, task.stuck, &task.note)}</span>
+											}
+											if task.state == TaskState::Proposed && !task.files.is_empty() {
+												<span class="tn-team-why">{files(task, false)}</span>
+											}
+										</span>
+									</button>
 								}
 								if team.can_drop(task) {
 									<button class="icon-btn" title={tr!("stage.team.drop")} aria-label={tr!("stage.team.drop")}
 										on:click={Action::Drop(task.id)}><i:x/></button>
+								}
+								if read.contains(&task.id) && !proposed(task) {
+									<div class="tn-team-led">
+										for (i, (label, lines)) in written(task).into_iter().enumerate(), key = i {
+											<div class="tn-team-lp">
+												<span class="tn-team-lh">{label}</span>
+												for (j, line) in lines.into_iter().enumerate(), key = j {
+													<span class={line.0}>{line.1}</span>
+												}
+											</div>
+										}
+									</div>
+								}
+								if team.can_go_on(task) {
+									<span class="tn-team-answer">
+										<input class="tn-team-in" data-task={task.id.to_string()} autocomplete="off"
+											placeholder={tr!("stage.team.answer")} aria-label={tr!("stage.team.answer")}/>
+										<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
+									</span>
 								}
 							</div>
 						}
