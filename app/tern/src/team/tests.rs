@@ -732,7 +732,7 @@ mod alone {
 		done(&mut team, ANN, 1).expect("its task");
 		pass(&mut team, REVIEWER, 1).expect("in review");
 		talk(&mut team);
-		assert_eq!(aside(&team), [], "it got on in between");
+		assert!(aside(&team).is_empty(), "it got on in between");
 		talk(&mut team);
 		assert_eq!(aside(&team), [2]);
 		hears(&mut team, LEAD, "Left for the user");

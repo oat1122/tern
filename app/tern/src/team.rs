@@ -485,6 +485,13 @@ pub enum Said {
 	Talked,
 }
 
+impl Said {
+	/// It says why the team paused by itself.
+	pub const fn pauses(self) -> bool {
+		matches!(self, Self::Unsaved | Self::Unsure | Self::Away | Self::Talked)
+	}
+}
+
 /// The folder a team works in, as git has it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tree {

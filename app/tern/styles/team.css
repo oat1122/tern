@@ -691,6 +691,23 @@
 		align-self: center;
 		color: var(--t2);
 		font-size: 12px;
+		text-align: center;
+		/* why it paused by itself */
+		&.odd {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			max-width: 90%;
+			color: var(--t1);
+			font-size: 13px;
+			text-align: start;
+			svg {
+				flex: none;
+				width: 14px;
+				height: 14px;
+				color: var(--warn-ink);
+			}
+		}
 	}
 	.tn-team-dots {
 		display: flex;

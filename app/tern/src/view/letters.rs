@@ -172,12 +172,12 @@ mod tests {
 			(panes[1], "Builder".into(), Role::Builder),
 			(panes[2], "Reviewer".into(), Role::Reviewer),
 		]);
-		session.team = team.ok();
+		session.teams.extend(team.ok());
 		let mut app = Tern::new(session);
 		app.ui.set_viewport(1280.0, 800.0, 1.0);
 		app.render();
 		app.ui.update(16.0);
-		let team = app.session.team.as_mut().expect("a team");
+		let team = &mut app.session.teams[0];
 		team.letters = vec![(panes[0], panes[1]), (panes[0], panes[2])];
 		app.render();
 		let flying = app.ui.query_all_in(app.ui.root(), ".tn-letter-e");
