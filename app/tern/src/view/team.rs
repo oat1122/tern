@@ -8,12 +8,13 @@
 //! its letters flown to it ([`super::letters`]); under them what they told each
 //! other as a chat ([`Team::log`]) beside the tasks, and a field that writes to
 //! the lead ([`Team::say`]). A plan that waits shows there by who does what,
-//! over the button that approves it; no agent can press that. A click on a task
-//! unfolds all it says and what was written down about it since: what was
-//! decided, what failed, the checks and where its work went. A stuck task has a
-//! field for the user's answer, which goes to its builder. A robot opens its
-//! agent's block. The room fills a block of any size, keeps the result of a
-//! team that ended, and closes with nothing lost.
+//! each new member with what it is there for, what it runs and why, over the
+//! button that approves both and opens their blocks; no agent can press that. A
+//! click on a task unfolds all it says and what was written down about it
+//! since: what was decided, what failed, the checks and where its work went. A
+//! stuck task has a field for the user's answer, which goes to its builder. A
+//! robot opens its agent's block. The room fills a block of any size, keeps the
+//! result of a team that ended, and closes with nothing lost.
 //!
 //! The button opens a form while no team is at work: the goal, and which agent
 //! leads, builds and reviews ([`Session::start_team`]). Else it goes to the
@@ -51,7 +52,7 @@ use crate::{
 	program::Program,
 	session::{Pane, Session},
 	team::{
-		Line, Member, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team,
+		Line, Member, Need, Phase as TeamPhase, Proposal, Role, Said, Stuck, Task, TaskState, Team,
 		alone::Aside, crew,
 	},
 };
@@ -571,19 +572,30 @@ fn agents(app: &Tern) -> Vec<crew::Agent> {
 ///
 /// # Errors
 /// What keeps the team from starting, worded for the agent.
-pub(super) fn start_led(
-	app: &mut Tern,
-	lead: u64,
-	goal: String,
-	with: &[String],
-	reviewer: Option<&str>,
-) -> Result<(), String> {
+pub(super) fn start_led(app: &mut Tern, lead: u64, goal: String) -> Result<(), String> {
 	if !crate::session::hosts::on_this_machine(app.session.current_host()) {
 		return Err(String::from("a team works on this computer only, not on a remote host"));
 	}
-	let others = crew::crew(&agents(app), with, reviewer)?;
-	app.session.lead_team(lead, goal, seated(others))?;
+	app.session.lead_team(lead, goal)?;
 	Ok(())
+}
+
+/// The agent in block `pane` would have a member called `name` in its team that
+/// runs `pick` ([`crate::team::Act::Member`]).
+///
+/// # Errors
+/// What is wrong with it, worded for the agent.
+pub(super) fn propose(
+	app: &mut Tern,
+	pane: u64,
+	name: String,
+	part: String,
+	pick: String,
+	why: String,
+) -> Result<(), String> {
+	let (command, runs) = crew::choice(&agents(app), &pick)?;
+	let new = Proposal { name, part, pick, command, runs, why };
+	app.session.propose(pane, new)
 }
 
 /// Fills the popover's `root` with the start form.
@@ -766,7 +778,7 @@ fn act(app: &mut Tern, room: Option<u64>, action: Action) {
 			}
 		},
 		Action::Show(pane) => session.focus(pane),
-		Action::Approve(team) => with_team(session, Some(team), Team::approve_plan),
+		Action::Approve(team) => session.approve_plan(team),
 		Action::Pause(paused) => with_team(session, team, |team| team.set_paused(paused)),
 		Action::Drop(task) => with_team(session, team, |team| team.drop_task(task)),
 		Action::Go(task) => {
@@ -851,7 +863,8 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 }
 
 /// What the team of block `pane` waits on the user with: the tasks of the plan
-/// a line each, or the first stuck task and all it says it needs.
+/// and who else does them, a line each, or the first stuck task and all it says
+/// it needs.
 pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 	let Some(team) = session.team_of(pane) else {
 		return Vec::new();
@@ -864,6 +877,13 @@ pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 			.iter()
 			.filter(|task| task.state == TaskState::Proposed)
 			.map(|task| line(task, task.text.lines().next().unwrap_or_default()))
+			.chain(
+				needed(team)
+					.map(|at| {
+						[part(team, at), there_for(&team.members[at]), team.members[at].runs.clone()]
+					})
+					.map(|words| words.join(" · ")),
+			)
 			.collect(),
 		Need::Blocked => team.blocked().map_or_default(|task| {
 			let why = why(team, task.stuck, &task.note);
@@ -878,6 +898,40 @@ pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 			why.and_then(event).into_iter().collect()
 		},
 		Need::Stalled => Vec::new(),
+	}
+}
+
+/// The members the plan that waits would bring in: those with a task in it, and
+/// who reviews ([`Team::admit`]).
+fn needed(team: &Team) -> impl Iterator<Item = usize> {
+	let needed = |&(at, member): &(usize, &Member)| {
+		member.role == Role::Reviewer || team.tasks.iter().any(|task| task.owner == at)
+	};
+	team.proposed().filter(needed).map(|(at, _)| at)
+}
+
+/// What `member` is there for: the words agents use for it in the user's
+/// language, else the lead's own.
+fn there_for(member: &Member) -> String {
+	let known = match member.part.to_lowercase().as_str() {
+		"researcher" => tr!("stage.team.part_researcher"),
+		"builder" => tr!("stage.team.part_builder"),
+		"designer" => tr!("stage.team.part_designer"),
+		"tester" => tr!("stage.team.part_tester"),
+		"writer" => tr!("stage.team.part_writer"),
+		"reviewer" => tr!("stage.team.part_reviewer"),
+		_ => return member.part.clone(),
+	};
+	known.into_owned()
+}
+
+/// The same beside the name of member `at`, unless that says it.
+fn beside(team: &Team, at: usize) -> String {
+	let what = there_for(&team.members[at]);
+	if what == part(team, at) {
+		String::new()
+	} else {
+		what
 	}
 }
 
@@ -934,10 +988,10 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 			(on, tr!("stage.team.plans"))
 		},
 		_ if team.answers(at) => (on, tr!("stage.team.answers")),
-		Role::Lead if !team.tasks.is_empty() => (Turn::Past, tr!("stage.team.planned")),
-		Role::Builder if let Some(task) = with(TaskState::Working) => {
+		Role::Lead | Role::Builder if let Some(task) = with(TaskState::Working) => {
 			(on, tr!("stage.team.works_on", task = task.id).into())
 		},
+		Role::Lead if !team.tasks.is_empty() => (Turn::Past, tr!("stage.team.planned")),
 		Role::Reviewer if let Some(task) = with(TaskState::Review) => {
 			(on, tr!("stage.team.checks", task = task.id).into())
 		},
@@ -992,8 +1046,7 @@ pub(super) fn at_now(session: &Session, team: &Team) -> (String, String) {
 		return (title(&task.text), says(task.owner));
 	}
 	if let Some(task) = at(TaskState::Review) {
-		let reviewer = team.members.iter().position(|m| m.role == Role::Reviewer);
-		return (title(&task.text), says(reviewer.unwrap_or_default()));
+		return (title(&task.text), says(team.reviewer().unwrap_or_default()));
 	}
 	(title(&team.goal), says(0))
 }
@@ -1038,6 +1091,9 @@ fn part(team: &Team, at: usize) -> String {
 		Role::Lead => tr!("stage.team.lead_name"),
 		Role::Builder if !crew::unnamed(&member.name) => return member.name.clone(),
 		Role::Builder => tr!("stage.team.builder"),
+		Role::Reviewer if !member.name.eq_ignore_ascii_case("Reviewer") => {
+			return member.name.clone();
+		},
 		Role::Reviewer => tr!("stage.team.reviewer_name"),
 	};
 	let nth = member
@@ -1052,8 +1108,8 @@ fn part(team: &Team, at: usize) -> String {
 
 /// What the agent of `member`, in `pane`, runs as: the model its chat shows and
 /// how hard that thinks (`Opus 5.6 · High`), its name until it says so. A
-/// builder the lead picked no model for shows that it makes images, which other
-/// agents can't. Both words of it, the second where known; `None` while its
+/// builder nobody said more of shows that it makes images, which other agents
+/// can't. Both words of it, the second where known; `None` while its
 /// block runs no agent.
 fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
 	let command = pane.agent.command.as_deref()?;
@@ -1066,7 +1122,8 @@ fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
 	let picked = [command, &member.command]
 		.iter()
 		.any(|command| command.contains(" --model") || command.contains(" --effort"));
-	if member.role == Role::Builder && !picked && crew::makes_images(id) {
+	let unsaid = member.part.is_empty() && !picked;
+	if member.role == Role::Builder && unsaid && crew::makes_images(id) {
 		return Some((agent.to_owned(), Some(tr!("stage.team.makes_images").into())));
 	}
 	let runs = model(pane).filter(|model| !model.trim().is_empty());
@@ -1159,7 +1216,9 @@ fn head(team: &Team, line: &Line) -> String {
 	};
 	let who = match (line.said, line.to) {
 		// To nobody in particular.
-		(Said::Problem, _) => name(line.from),
+		(Said::Problem | Said::Widened(_), _) => name(line.from),
+		// The lead plans a task of its own.
+		(_, to) if to == line.from => name(line.from),
 		_ => tr!("stage.team.to", from = name(line.from), to = name(line.to)),
 	};
 	let what = match line.said {
@@ -1181,6 +1240,7 @@ fn head(team: &Team, line: &Line) -> String {
 		Said::Back(task) => tr!("stage.team.sends_back", task = task),
 		Said::Blocked(task) => tr!("stage.team.is_stuck", task = task),
 		Said::Dropped(task) => tr!("stage.team.takes_back", task = task),
+		Said::Widened(task) => tr!("stage.team.widens", task = task),
 		Said::Problem => tr!("stage.team.found_problem").into_owned(),
 	};
 	format!("{who} · {what}")
@@ -1237,7 +1297,10 @@ pub(super) fn seat(app: &mut Tern, pane: u64) -> Option<Vec2> {
 	let mut rooms = app.stage.registered_entries::<Room>();
 	let (view, at) = rooms.find_map(|(id, room)| {
 		let its = app.session.pane(id).filter(|_| shown.contains(&id))?.team();
-		Some((room.view, app.session.team(its?)?.member_of(pane)?))
+		let team = app.session.team(its?)?;
+		let at = team.member_of(pane)?;
+		// Those without a block have no desk either.
+		Some((room.view, team.there().position(|(i, _)| i == at)?))
 	})?;
 	let bots = app
 		.ui
@@ -1355,7 +1418,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 	};
 	let (view, foot) = (room.view, room.foot);
 	let ui = &mut app.ui;
-	let heard = team.live() && team.members.iter().any(|m| !m.gone);
+	let heard = team.live() && team.there().any(|(_, m)| !m.gone);
 	ui.toggle_class(foot, "off", !heard);
 	if team.log.len() < room.lines {
 		// Another team took the place of the one that ended.
@@ -1395,7 +1458,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		tasks.sort_by_key(|t| t.state != TaskState::Blocked);
 	}
 	let proposed = |task: &Task| plan && task.state == TaskState::Proposed;
-	// The first of each builder's proposed tasks names it.
+	// The first of each member's proposed tasks names it.
 	let firsts: Vec<u32> = team
 		.members
 		.iter()
@@ -1403,13 +1466,26 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		.filter_map(|(at, _)| tasks.iter().find(|t| proposed(t) && t.owner == at))
 		.map(|task| task.id)
 		.collect();
+	// Who comes with the plan, over its first task; who has none after them all.
+	let new = |at: usize| {
+		let member = &team.members[at];
+		plan && member.is_proposed() && needed(team).any(|other| other == at)
+	};
+	let others: Vec<usize> = needed(team)
+		.filter(|&at| plan && !tasks.iter().any(|task| proposed(task) && task.owner == at))
+		.collect();
+	let (newcomers, asked) = (needed(team).count(), tasks.iter().filter(|t| proposed(t)).count());
 	let count = tasks.len();
 	let done = tasks.iter().filter(|t| t.state == TaskState::Done).count();
 	let paused = team.phase == TeamPhase::Paused;
 	// Then the button that lets it go on is over the field.
 	let resumes = team.needs_user() == Some(Need::Paused);
 	let goal = team.goal.lines().next().unwrap_or_default();
-	let seats = 0..team.members.len();
+	let seats: Vec<usize> = team.there().map(|(at, _)| at).collect();
+	let many = seats.len() > 5;
+	// A lead alone at its desk leaves the height to the plan.
+	let alone = plan && seats.len() == 1;
+	let desks = desks || alone;
 	let icon = |at: usize| {
 		let pane = app.session.pane(team.members[at].pane);
 		let command = pane.and_then(|p| p.agent.command.as_deref());
@@ -1428,7 +1504,8 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 			.filter(|(_, line)| line.from == Some(at) && !line.text.trim().is_empty())
 	};
 	let working: Vec<usize> = seats
-		.clone()
+		.iter()
+		.copied()
 		.filter(|&at| turn(team, at).0 == Turn::On)
 		.collect();
 	ui!(patch ui, view =>
@@ -1448,7 +1525,7 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 					<button class="btn sm accent" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
 				}
 			</div>
-			<div class="tn-team-desks" class:folded={desks}>
+			<div class="tn-team-desks" class:folded={desks} class:many={many}>
 				for at in seats, key = at {
 					<button class="tn-team-seat" on:click={Action::Show(team.members[at].pane)}>
 						for (i, line) in says(at).into_iter(), key = i {
@@ -1476,8 +1553,10 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 						}
 					</button>
 				}
-				<button class="icon-btn tn-team-lid" title={lid(desks)} aria-label={tr!("stage.team.members")} aria-expanded={if desks { "false" } else { "true" }}
-					on:click={Action::Fold(0)}><i:chev-r/></button>
+				if !alone {
+					<button class="icon-btn tn-team-lid" title={lid(desks)} aria-label={tr!("stage.team.members")} aria-expanded={if desks { "false" } else { "true" }}
+						on:click={Action::Fold(0)}><i:chev-r/></button>
+				}
 			</div>
 			<div class="tn-team-both" class:folded={side} class:plan={plan}>
 				<div class="tn-team-log" role="log" aria-live="polite" tabindex="0" aria-label={tr!("stage.team.chat")}>
@@ -1526,6 +1605,9 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 				<div class="tn-team-side">
 					<div class="tn-team-sh">
 						<h3 class="tn-team-st">{if plan { tr!("stage.team.plan") } else { tr!("stage.team.tasks") }}</h3>
+						if plan && newcomers > 0 {
+							<span class="tn-team-c">{tr!("stage.team.plan_count", members = newcomers, tasks = asked)}</span>
+						}
 						if !plan {
 							<button class="icon-btn tn-team-lid" title={lid(side)} aria-label={tr!("stage.team.tasks")} aria-expanded={if side { "false" } else { "true" }}
 								on:click={Action::Fold(1)}><i:chev-r/></button>
@@ -1538,9 +1620,21 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 					}
 					<div class="tn-team-list" role="list">
 						for task in tasks, key = task.id {
-							<div class={format!("tn-team-r {}", state(task).0)} role="listitem" aria-label={called(task)}>
+							<div class={format!("tn-team-r {}", state(task).0)} class:next={proposed(task) && !firsts.contains(&task.id)}
+								role="listitem" aria-label={called(task)}>
 								if firsts.contains(&task.id) {
-									<span class="tn-team-by">{part(team, task.owner)}</span>
+									if new(task.owner) {
+										<div class="tn-team-mem">
+											<i:{agent_tiles::icon_of(&team.members[task.owner].command)}/>
+											<span class="tn-team-x">
+												<span class="tn-team-mn"><span class="tn-team-by">{part(team, task.owner)}</span><span>{beside(team, task.owner)}</span></span>
+												<span class="tn-team-runs">{team.members[task.owner].runs.clone()}</span>
+												<span class="tn-team-why">{team.members[task.owner].why.clone()}</span>
+											</span>
+										</div>
+									} else {
+										<span class="tn-team-by">{part(team, task.owner)}</span>
+									}
 								}
 								if proposed(task) {
 									<button class="tn-team-see" class:open={read.contains(&task.id)} aria-expanded={if read.contains(&task.id) { "true" } else { "false" }}
@@ -1594,6 +1688,18 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 										<button class="btn sm" on:click={Action::Go(task.id)}>{tr!("stage.team.go_on")}</button>
 									</span>
 								}
+							</div>
+						}
+						for at in others, key = at {
+							<div class="tn-team-r" role="listitem">
+								<div class="tn-team-mem">
+									<i:{agent_tiles::icon_of(&team.members[at].command)}/>
+									<span class="tn-team-x">
+										<span class="tn-team-mn"><span class="tn-team-by">{part(team, at)}</span><span>{beside(team, at)}</span></span>
+										<span class="tn-team-runs">{team.members[at].runs.clone()}</span>
+										<span class="tn-team-why">{team.members[at].why.clone()}</span>
+									</span>
+								</div>
 							</div>
 						}
 					</div>

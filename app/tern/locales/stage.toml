@@ -57403,8 +57403,8 @@ en = "Needs you"
 th = "รอคุณ"
 
 [stage.team.plan_ready]
-en = "The plan is ready. Approve it to start."
-th = "แผนพร้อมแล้ว อนุมัติเพื่อเริ่มงาน"
+en = "The plan and who does it are ready. Approve to start."
+th = "แผนและคนทำพร้อมแล้ว อนุมัติเพื่อเริ่มงาน"
 
 [stage.team.paused]
 en = "Paused"
@@ -57569,6 +57569,38 @@ th = "ตีกลับงานที่ {task}"
 [stage.team.is_stuck]
 en = "Stuck on task {task}"
 th = "ติดที่งานที่ {task}"
+
+[stage.team.plan_count]
+en = "Members: {members} · Tasks: {tasks}"
+th = "สมาชิก {members} · งาน {tasks}"
+
+[stage.team.widens]
+en = "Has to change more for task {task}"
+th = "ต้องแก้ไฟล์เพิ่มในงานที่ {task}"
+
+[stage.team.part_researcher]
+en = "Researcher"
+th = "นักค้นข้อมูล"
+
+[stage.team.part_builder]
+en = "Builder"
+th = "คนทำ"
+
+[stage.team.part_designer]
+en = "Designer"
+th = "นักออกแบบ"
+
+[stage.team.part_tester]
+en = "Tester"
+th = "คนทดสอบ"
+
+[stage.team.part_writer]
+en = "Writer"
+th = "คนเขียน"
+
+[stage.team.part_reviewer]
+en = "Reviewer"
+th = "ผู้ตรวจ"
 
 [stage.team.takes_back]
 en = "Takes back task {task}"

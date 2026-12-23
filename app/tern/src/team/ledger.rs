@@ -338,6 +338,53 @@ mod tests {
 	}
 
 	#[test]
+	fn a_team_from_before_members_were_proposed_reads_back() {
+		let root = tempfile::tempdir().expect("a directory");
+		let mut team = team();
+		let mut ledger = Ledger::create(root.path(), "", &mut team).expect("a ledger");
+		ledger.save(&team).expect("written");
+		let path = state(&ledger);
+		drop(ledger);
+		let mut state: serde_json::Value =
+			serde_json::from_slice(&fs::read(&path).expect("the state")).expect("json");
+		let members = state.pointer_mut("/team/members").expect("its members");
+		for member in members.as_array_mut().expect("a list") {
+			let member = member.as_object_mut().expect("a member");
+			for new in ["part", "why", "runs", "standing"] {
+				member.remove(new).expect("written now");
+			}
+		}
+		fs::write(&path, serde_json::to_vec(&state).expect("json")).expect("written");
+		let (_, back) = Ledger::load(root.path(), "", |_| false)
+			.pop()
+			.expect("the team");
+		assert_eq!(back.there().count(), 3, "they all belong to it");
+	}
+
+	#[test]
+	fn a_lead_alone_with_who_it_proposed_reads_back() {
+		let root = tempfile::tempdir().expect("a directory");
+		let mut team = Team::led(1, "ship it".into()).expect("a lead");
+		let mut ledger = Ledger::create(root.path(), "", &mut team).expect("a ledger");
+		let scout = crate::team::Proposal {
+			name:    "Scout".into(),
+			part:    "researcher".into(),
+			pick:    "agy".into(),
+			command: "tern acp agy".into(),
+			runs:    "Antigravity".into(),
+			why:     "fast".into(),
+		};
+		team.propose(1, scout).expect("a member");
+		ledger.save(&team).expect("written");
+		drop(ledger);
+		let (_, back) = Ledger::load(root.path(), "", |_| false)
+			.pop()
+			.expect("the team");
+		let proposed: Vec<&str> = back.proposed().map(|(_, m)| m.why.as_str()).collect();
+		assert_eq!(proposed, ["fast"]);
+	}
+
+	#[test]
 	fn a_broken_ledger_is_set_aside_and_a_later_versions_left_alone() {
 		let root = tempfile::tempdir().expect("a directory");
 		let mut team = team();

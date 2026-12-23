@@ -633,6 +633,39 @@ impl Node {
 		*self = Self::balanced(&leaves, &mut ids.into_iter(), Axis::Row);
 	}
 
+	/// Puts the panes in two rows of equal shares in reading order, the upper
+	/// one with the odd one out, under the splits there are.
+	pub fn two_rows(&mut self) {
+		let leaves = self.leaves();
+		let mut ids = Vec::with_capacity(leaves.len());
+		self.split_ids(&mut ids);
+		let mut ids = ids.into_iter();
+		let Some(id) = ids.next().filter(|_| leaves.len() > 2) else {
+			return;
+		};
+		let (upper, lower) = leaves.split_at(leaves.len().div_ceil(2));
+		let mut row = |panes: &[u64]| {
+			let mut row = Self::Leaf(panes[panes.len() - 1]);
+			for (left, &pane) in panes[..panes.len() - 1].iter().enumerate().rev() {
+				row = Self::Split(Split {
+					id:    ids.next().expect("a split for every pane but one"),
+					axis:  Axis::Row,
+					ratio: 1.0 / (panes.len() - left) as f32,
+					a:     Box::new(Self::Leaf(pane)),
+					b:     Box::new(row),
+				});
+			}
+			row
+		};
+		*self = Self::Split(Split {
+			id,
+			axis: Axis::Column,
+			ratio: 0.5,
+			a: Box::new(row(upper)),
+			b: Box::new(row(lower)),
+		});
+	}
+
 	/// A balanced tree over `panes` (at least one), splitting along `axis`
 	/// first and alternating, its splits taking ids from `ids`.
 	fn balanced(panes: &[u64], ids: &mut impl Iterator<Item = u64>, axis: Axis) -> Self {
@@ -1161,6 +1194,36 @@ mod tests {
 		]);
 		// Past three by two: a third row across rather than 640px columns.
 		assert_eq!(grow(wide, 7)[6], (7, [0, 4, 6, 2]));
+	}
+
+	#[test]
+	fn six_panes_stand_in_two_rows_of_three_and_five_in_three_and_two() {
+		for panes in [5_u64, 6] {
+			let mut root = Node::Leaf(1);
+			for pane in 2..=panes {
+				root.split(1, pane, 100 + pane, Axis::Row);
+			}
+			let before = root.leaves();
+			root.two_rows();
+			assert_eq!(root.leaves(), before, "in the order they had");
+			let (rects, _) = root.layout(Rect::new(0.0, 0.0, 1.0, 1.0));
+			let row = |top: f32| {
+				let its = rects.iter().filter(|(_, r)| (r.y - top).abs() < 0.01);
+				its.map(|(_, r)| r.w).collect::<Vec<_>>()
+			};
+			let lower = panes as usize - 3;
+			assert_eq!((row(0.0).len(), row(0.5).len()), (3, lower));
+			assert!(
+				row(0.5)
+					.iter()
+					.all(|w| (w - 1.0 / lower as f32).abs() < 0.01),
+				"equal shares"
+			);
+			let mut ids = Vec::new();
+			root.split_ids(&mut ids);
+			ids.sort_unstable();
+			assert_eq!(ids, (102..=100 + panes).collect::<Vec<_>>(), "under their own numbers");
+		}
 	}
 
 	#[test]

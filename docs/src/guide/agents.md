@@ -182,8 +182,13 @@ plans it, builders do the tasks and a reviewer checks each one. You can also tur
 on **Team** in the **+** menu of an agent's chat, and it starts a team when the
 job asks for one.
 
+The lead of such a team starts alone: it looks into the work, then proposes who
+does what, up to six members, each with an agent, model and effort that fit how
+hard its part is. You approve the members together with the tasks. In a git
+repository the lead commits each task once it passed its review.
+
 The team's room opens beside the lead's chat and shows who does what, the tasks
-and what they say to each other. Nobody changes a file before you press
+and what they say to each other. Nobody but the lead starts before you press
 **Approve plan** there. The other agents work in a tab of their own; click one in
 the room to go to its chat. You can close the room at any time: the team goes on,
 and the button opens it again. Several teams can work at once; the button then

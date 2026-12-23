@@ -51,26 +51,23 @@ pub const READ_UP: &str = "Your context was just compacted, so what you remember
 pub fn team_mode() -> ContentBlock {
 	told(
 		TEAM,
-		"The user ticked Team in Tern for this message: you may start other agents and lead them, \
-		 without being asked in words. If the message asks for work that splits into parts, don't \
-		 do it yourself; make this your first command, before you look into the work, so the user \
-		 sees the team open (you explore and plan once it is):\n\n  tern team start \"the goal, \
-		 with what you already know\"\n\nTern opens the team's room beside this chat and a builder \
-		 and a reviewer in a tab after it, and the command answers with how to lead them. You \
-		 choose who does what: `tern team agents` lists the installed agents, what each is good at, \
-		 whether it makes images, and its models and efforts. Run it before you start the team when \
-		 a part of the work needs something you can't do, such as making images, when another agent \
-		 does it better, or to give a member a model or effort that fits its part. Then name one to \
-		 three builders, each [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \
-		 \"Web=claude:sonnet:medium,Images=codex\"` and the reviewer with `--reviewer \
-		 claude:opus:high`. The user approves your plan in that room before anyone starts. If you \
-		 are in a team at work already the command says so: go on with it (`tern team` shows it; \
-		 the teams of other chats are not yours). If the message is from the team itself (a \
-		 teammate, a review, the end of the work), do only what it says. For a question or a small \
-		 change just answer or do it, without a team.\n\nThe user ticked Team to watch the agents \
-		 work and to approve their plan: don't put your own subagents or workflows in the team's \
-		 place, which they can't see. If you don't start a team for work that splits, or the \
-		 command fails, tell the user so and why in your next reply, before you go on.",
+		"The user ticked Team in Tern for this message: they want a team of agents on it, which you \
+		 start and lead without being asked in words. If the message asks for work that splits into \
+		 parts, make this your first command, before you look into the work, so the user sees the \
+		 team open:\n\n  tern team start \"the goal, with what you already know\"\n\nTern opens the \
+		 team's room beside this chat, with you alone in it, and the command answers with how to \
+		 lead: you look into the work first, then propose who does it (each with a part, an agent, \
+		 a model and an effort that fit how hard it is; `tern team agents` lists them with what \
+		 each is good at) together with the tasks. The user approves both on one card, and only \
+		 then do the members start. If you are in a team at work already the command says so: go on \
+		 with it (`tern team` shows it; the teams of other chats are not yours). If the message is \
+		 from the team itself (a teammate, a review, the end of the work), do only what it says. \
+		 For a question or a small change just answer or do it, without a team.\n\nYou keep \
+		 everything you can do in any other chat, your own subagents and workflows too. Members are \
+		 for the parts the user should see being worked on and can talk to; your subagents are for \
+		 your own searching and checking, so don't let them stand in for the team the user asked \
+		 for. If you don't start a team for work that splits, or the command fails, tell the user \
+		 so and why in your next reply, before you go on.",
 	)
 }
 
