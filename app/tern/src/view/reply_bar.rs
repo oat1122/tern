@@ -150,6 +150,8 @@ fn show(app: &mut Tern) {
 	});
 	ui!(retain ui, handle.root =>
 		<button class="btn quiet" on:click={Action::Reply}><i:text-quote/>{tr!("core.reply_bar.reply")}</button>
+	);
+	ui!(retain ui, handle.root =>
 		<button class="btn quiet" on:click={Action::Copy}><i:copy/>{tr!("core.menus.copy")}</button>
 	);
 	if let Some(bar) = ui.state_mut::<Bar>(body) {
