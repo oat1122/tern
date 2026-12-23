@@ -1,11 +1,14 @@
 //! Agent teams: a lead that splits a goal into tasks, builders that do them
 //! and a reviewer that checks them, all working through one task list.
 //!
-//! The window owns the team and is its only writer. Agents act on it with
+//! The window owns the team, is its only writer and keeps it on disk
+//! ([`ledger`]). Agents act on it with
 //! `tern team` from their shells ([`Team::act`]); what one is to hear is
 //! queued for it ([`Member::queue`]) and handed over between its turns
 //! ([`Team::next_prompt`]), one message at a time, so no agent's running turn
-//! is cut into and none has to poll.
+//! is cut into and none has to poll. A message handed over stays on record
+//! ([`Member::handed`]) until its agent took it up ([`Team::taken`]), so that
+//! none is lost or said twice when the window goes away in between.
 //!
 //! A task goes `proposed → todo → working → review → done`, or `blocked`:
 //!
@@ -23,7 +26,11 @@
 //! it pauses. Every message says which agent sent it and that it is not the
 //! user's word.
 
-use std::{collections::VecDeque, fmt::Write as _};
+use std::{
+	collections::VecDeque,
+	fmt::Write as _,
+	path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -39,11 +46,13 @@ const MAX_CHATTER: u8 = 6;
 const MAX_MESSAGES: u32 = 120;
 /// What agents call the user in `tern team send`; no member has the name.
 const USER: &str = "User";
+/// Changed files named to an agent that goes on with a task.
+const MAX_CHANGED: usize = 40;
 /// Longest text an agent may pass on (bytes); more belongs in a file.
 const MAX_TEXT: usize = 8000;
 
 /// What an agent does in its team.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
 	/// Splits the goal into tasks and reports at the end.
 	Lead,
@@ -54,7 +63,7 @@ pub enum Role {
 }
 
 /// Where a task is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaskState {
 	/// Planned; waits for the user's approval.
 	Proposed,
@@ -85,7 +94,7 @@ impl TaskState {
 }
 
 /// What the team as a whole does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
 	/// The lead works out the first plan.
 	Planning,
@@ -100,66 +109,97 @@ pub enum Phase {
 }
 
 /// One piece of work.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
 	/// Its number, from 1.
-	pub id:    u32,
+	pub id:      u32,
 	/// What to do; its first line names it.
-	pub text:  String,
+	pub text:    String,
 	/// The member that does it (index into [`Team::members`]).
-	pub owner: usize,
+	pub owner:   usize,
 	/// Files and folders only this task may change while it runs.
-	pub files: Vec<String>,
+	pub files:   Vec<String>,
 	/// Where it is.
-	pub state: TaskState,
+	pub state:   TaskState,
 	/// What was last said about it: the result, or why it is blocked.
-	pub note:  String,
+	pub note:    String,
 	/// What its builder hears when it takes the task up again, instead of the
 	/// first brief.
-	resume:    Option<String>,
+	resume:      Option<String>,
 	/// Reviews that sent it back.
-	rounds:    u8,
+	rounds:      u8,
 	/// Its builder was reminded to report on it.
-	reminded:  bool,
+	reminded:    bool,
+	/// When it was planned, in Unix seconds, as all times here.
+	pub planned: i64,
+	/// When its builder first got it.
+	pub started: Option<i64>,
+	/// When its state last changed.
+	pub moved:   i64,
+	/// The commit the folder was at when its builder first got it.
+	pub base:    Option<String>,
+	/// The commit its work went into; none while the agents don't commit.
+	pub commit:  Option<String>,
 }
 
 /// One agent of the team.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Member {
 	/// Its block.
-	pub pane:  u64,
+	pub pane:    u64,
 	/// What the others call it.
-	pub name:  String,
+	pub name:    String,
 	/// Its part.
-	pub role:  Role,
+	pub role:    Role,
+	/// What its block was started with.
+	pub command: String,
+	/// Its chat, `<agent>:<session>`, once `tern acp` names it.
+	pub session: Option<String>,
 	/// What it is to hear next, oldest first.
-	pub queue: VecDeque<Word>,
+	pub queue:   VecDeque<Word>,
+	/// What was handed to its block, but not yet taken up by its agent.
+	pub handed:  Option<Word>,
 	/// It works on a turn, as last seen ([`Team::observe`]).
-	busy:      bool,
+	#[serde(skip)]
+	busy:        bool,
 	/// What it heard last is a letter.
-	reading:   bool,
+	reading:     bool,
 	/// Its program ended.
-	pub gone:  bool,
+	pub gone:    bool,
+	/// It ended unasked and was started again, and its work did not get on
+	/// since.
+	#[serde(default)]
+	dropped:     bool,
 	/// It asked another agent something and has heard nothing since.
-	asked:     bool,
+	asked:       bool,
 	/// Messages it sent each member since a task last moved on.
-	chatter:   Vec<u8>,
+	chatter:     Vec<u8>,
+	/// Its block, its chat and what it heard last are known. Not so after Tern
+	/// or the way to its program was gone, until [`Team::settled`].
+	#[serde(skip)]
+	pub settled: bool,
 	/// What its last [`Act`] answered.
-	pub reply: String,
+	#[serde(skip)]
+	pub reply:   String,
 }
 
 /// Something a member is to hear.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Word {
+	/// Its number in the team, which its prompt ends with ([`tag`]); 0 until it
+	/// is first handed over.
+	pub id:   u32,
 	/// The prompt.
 	pub text: String,
 	/// The user or a member wrote it: not a task or a word of the team's own.
 	letter:   bool,
+	/// The task it says all there is to know of; 0: the lead's part.
+	task:     Option<u32>,
 }
 
 impl From<String> for Word {
 	fn from(text: String) -> Self {
-		Self { text, letter: false }
+		Self { id: 0, text, letter: false, task: None }
 	}
 }
 
@@ -225,12 +265,14 @@ pub enum Act {
 }
 
 /// Something said in the team, as the panel's chat shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
 	/// Who says it (index into [`Team::members`]); `None`: the user.
 	pub from: Option<usize>,
 	/// Whom to; `None`: the user, or everyone.
 	pub to:   Option<usize>,
+	/// When, in Unix seconds.
+	pub at:   i64,
 	/// What it is about.
 	pub said: Said,
 	/// The words; may be empty.
@@ -238,7 +280,7 @@ pub struct Line {
 }
 
 /// What a [`Line`] is about; tasks by their number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Said {
 	/// Just words.
 	Words,
@@ -260,6 +302,25 @@ pub enum Said {
 	GoOn(u32),
 	/// A problem was put on record.
 	Problem,
+	/// The team cannot be written down ([`ledger`]).
+	Unsaved,
+	/// Tern was closed and is open again.
+	Reopened,
+	/// Nobody knows whether the member the line names got its last message.
+	Unsure,
+	/// The member the line names has not come back.
+	Away,
+	/// The member the line names ended unasked and is started again.
+	Restarted,
+}
+
+/// The folder a team works in, as git has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tree {
+	/// The commit it is at; `None` outside a repository.
+	pub head:    Option<String>,
+	/// Paths with changes that are not committed.
+	pub changed: Vec<String>,
 }
 
 /// Why a team waits on the user.
@@ -276,8 +337,12 @@ pub enum Need {
 }
 
 /// A team of agents working toward one goal.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Team {
+	/// Its number: when it started, in Unix milliseconds.
+	pub id:      u64,
+	/// The folder it works in.
+	pub dir:     PathBuf,
 	/// What the user asked for.
 	pub goal:    String,
 	/// Its agents.
@@ -293,13 +358,20 @@ pub struct Team {
 	stalled:     bool,
 	/// The number of the newest task, removed ones included.
 	last_id:     u32,
+	/// The number of the last message handed over ([`Word::id`]).
+	last_word:   u32,
 	/// Messages the agents sent each other.
 	messages:    u32,
 	/// What went from one member's block to another's since the window last
 	/// showed it ([`crate::session::Session::take_letters`]).
+	#[serde(skip)]
 	pub letters: Vec<(u64, u64)>,
-	/// What was said, oldest first.
+	/// What was said, oldest first; it has a file of its own ([`ledger`]).
+	#[serde(skip)]
 	pub log:     Vec<Line>,
+	/// How many of those lines are from before the window took the team up.
+	#[serde(skip)]
+	pub old:     usize,
 	/// The lead was told that everyone went quiet, since a task last moved on.
 	roused:      bool,
 	/// The lead is to sum the work up; the team ends once it hears so.
@@ -330,16 +402,23 @@ impl Team {
 				pane,
 				name,
 				role,
+				command: String::new(),
+				session: None,
 				queue: VecDeque::new(),
+				handed: None,
 				busy: false,
 				reading: false,
 				gone: false,
+				dropped: false,
+				settled: true,
 				asked: false,
 				chatter: vec![0; len],
 				reply: String::new(),
 			})
 			.collect();
 		let mut team = Self {
+			id: u64::try_from(stencil_time::clock::now().as_millisecond()).unwrap_or_default(),
+			dir: PathBuf::new(),
 			goal,
 			members,
 			tasks: Vec::new(),
@@ -347,17 +426,19 @@ impl Team {
 			ready: false,
 			stalled: false,
 			last_id: 0,
+			last_word: 0,
 			messages: 0,
 			letters: Vec::new(),
 			log: Vec::new(),
+			old: 0,
 			roused: false,
 			closing: false,
 		};
 		let lead = team.with_role(Role::Lead);
 		let goal = team.goal.clone();
 		team.tell(None, Some(lead), Said::Words, goal);
-		let brief = team.lead_brief();
-		team.members[lead].queue.push_back(brief.into());
+		let brief = Word { task: Some(0), ..team.lead_brief().into() };
+		team.members[lead].queue.push_back(brief);
 		Ok(team)
 	}
 
@@ -372,6 +453,17 @@ impl Team {
 		if let Some(goal) = self.log.first_mut() {
 			(goal.from, goal.to) = (Some(lead), None);
 		}
+	}
+
+	/// Whether its numbers hold together, which every other method counts on;
+	/// what a file says may not ([`ledger`]).
+	fn sound(&self) -> bool {
+		let count = |role| self.members.iter().filter(|m| m.role == role).count();
+		let len = self.members.len();
+		count(Role::Lead) == 1
+			&& count(Role::Reviewer) == 1
+			&& self.members.iter().all(|m| m.chatter.len() == len)
+			&& self.tasks.iter().all(|t| t.owner < len)
 	}
 
 	/// The member running in block `pane`.
@@ -492,7 +584,8 @@ impl Team {
 				}
 				self.moved(at, TaskState::Review, note);
 				let brief = self.review_brief(at);
-				self.members[reviewer].queue.push_back(brief.into());
+				let brief = Word { task: Some(task), ..brief.into() };
+				self.members[reviewer].queue.push_back(brief);
 				self.letter(me, reviewer);
 				self.assign();
 				Ok(format!("task {task} goes to review; end your turn"))
@@ -543,6 +636,11 @@ impl Team {
 			resume: None,
 			rounds: 0,
 			reminded: false,
+			planned: now(),
+			started: None,
+			moved: now(),
+			base: None,
+			commit: None,
 		});
 		self.ready = false;
 		Ok(format!("task {id} proposed; run `tern team ready` when the plan is complete"))
@@ -628,7 +726,7 @@ impl Team {
 		);
 		self.members[to]
 			.queue
-			.push_back(Word { text, letter: true });
+			.push_back(Word { letter: true, ..text.into() });
 		self.letter(me, to);
 		self.stalled = false;
 		if self.messages >= MAX_MESSAGES {
@@ -655,7 +753,7 @@ impl Team {
 		);
 		self.members[to]
 			.queue
-			.push_back(Word { text, letter: true });
+			.push_back(Word { letter: true, ..text.into() });
 		self.stalled = false;
 		self.roused = false;
 		true
@@ -679,7 +777,7 @@ impl Team {
 	}
 
 	fn tell(&mut self, from: Option<usize>, to: Option<usize>, said: Said, text: String) {
-		self.log.push(Line { from, to, said, text });
+		self.log.push(Line { from, to, at: now(), said, text });
 	}
 
 	/// The user approves the proposed tasks: the builders start.
@@ -749,7 +847,8 @@ impl Team {
 		let _ = write!(
 			text,
 			"\n\nWhen it is finished run `tern team done {id} \"what you changed and how you checked \
-			 it\"`."
+			 it\"`.\n\nThe task: {}",
+			self.tasks[at].text
 		);
 		self.tell(None, Some(self.tasks[at].owner), Said::GoOn(id), note.trim().to_owned());
 		self.tasks[at].rounds = 0;
@@ -768,13 +867,20 @@ impl Team {
 		} else if self.phase == Phase::Paused {
 			self.messages = 0;
 			self.progress();
-			let planning = self.tasks.iter().all(|t| t.state == TaskState::Proposed);
-			self.phase = if planning {
+			self.phase = if self.planning() {
 				Phase::Planning
 			} else {
 				Phase::Running
 			};
 			self.assign();
+		}
+	}
+
+	/// The team cannot be written down: nothing more is handed over until the
+	/// user has seen to it.
+	pub fn unsaved(&mut self) {
+		if self.phase != Phase::Paused {
+			self.halt(Said::Unsaved, String::new());
 		}
 	}
 
@@ -785,6 +891,7 @@ impl Team {
 		}
 		for member in &mut self.members {
 			member.queue.clear();
+			member.handed = None;
 		}
 	}
 
@@ -833,6 +940,7 @@ impl Team {
 			self.closing = false;
 		}
 		self.members[at].queue.clear();
+		self.members[at].handed = None;
 		self.members[at].busy = false;
 		let reviewer = self.members[at].role == Role::Reviewer;
 		let note = format!("{} is no longer running", self.members[at].name);
@@ -852,23 +960,263 @@ impl Team {
 		self.close();
 	}
 
+	/// Whether member `at` can be started again: it has a chat to go on with,
+	/// and was not started again before without its work getting on since.
+	pub fn can_return(&self, at: usize) -> bool {
+		let member = &self.members[at];
+		member.session.is_some() && !member.dropped
+	}
+
+	/// Member `at`'s program ended though nobody ended it. What takes its chat
+	/// up again, if it [`Self::can_return`].
+	pub fn dropped(&mut self, at: usize) -> Option<String> {
+		if !self.can_return(at) {
+			return None;
+		}
+		let member = &mut self.members[at];
+		let chat = member.session.as_ref()?;
+		let command = format!("tern acp --resume {chat}");
+		member.dropped = true;
+		member.settled = false;
+		member.busy = false;
+		let name = member.name.clone();
+		self.tell(None, None, Said::Restarted, name);
+		Some(command)
+	}
+
+	/// Member `at` was not started again after all ([`Self::dropped`]).
+	pub fn undropped(&mut self, at: usize) {
+		self.members[at].dropped = false;
+	}
+
 	/// Member `at` runs again. What waits for the user since it left goes on
 	/// once they say so.
 	pub fn back(&mut self, at: usize) {
 		self.members[at].gone = false;
 	}
 
+	/// Puts on record which commit the tasks begun since start from, which
+	/// `head` finds for the team's folder.
+	pub fn begun(&mut self, head: impl FnOnce(&Path) -> Option<String>) {
+		let new = |task: &&mut Task| task.state == TaskState::Working && task.base.is_none();
+		let mut tasks = self.tasks.iter_mut().filter(new).peekable();
+		if tasks.peek().is_some() {
+			let head = head(&self.dir);
+			tasks.for_each(|task| task.base.clone_from(&head));
+		}
+	}
+
+	/// The team is back from its ledger.
+	pub fn reopened(&mut self) {
+		if self.live() {
+			self.tell(None, None, Said::Reopened, String::new());
+		}
+	}
+
+	/// Whether what was handed to member `at` is in the whole text of its
+	/// `chat`; `None` where nothing in there says it would be.
+	pub fn heard(&self, at: usize, chat: &str) -> Option<bool> {
+		let word = self.members[at].handed.as_ref()?;
+		if chat.contains(&tag(self.id, word.id)) {
+			return Some(true);
+		}
+		// Others of this team are there, so this one would be too.
+		let any = tag(self.id, 0);
+		chat.contains(any.trim_end_matches("0]")).then_some(false)
+	}
+
+	/// Nobody knows whether member `at` got what was handed to it. It hears it
+	/// again only if the user has the team go on, and what it may be.
+	pub fn unsure(&mut self, at: usize) {
+		const AGAIN: &str = "You may have got this message already. If so, don't do it twice: go on \
+		                     from where you are.\n\n";
+		let member = &mut self.members[at];
+		let Some(word) = &mut member.handed else {
+			return;
+		};
+		if !word.text.starts_with(AGAIN) {
+			word.text.insert_str(0, AGAIN);
+		}
+		let name = member.name.clone();
+		self.untaken(at);
+		self.halt(Said::Unsure, name);
+	}
+
+	/// The members not [`Member::settled`] are taking too long: the user has to
+	/// look.
+	pub fn away(&mut self) {
+		let names: Vec<_> = self
+			.members
+			.iter()
+			.filter(|m| !m.settled)
+			.map(|m| m.name.as_str())
+			.collect();
+		let names = names.join(", ");
+		self.halt(Said::Away, names);
+	}
+
+	/// Pauses the team, saying why in its chat.
+	fn halt(&mut self, said: Said, text: String) {
+		if self.live() {
+			self.phase = Phase::Paused;
+			self.tell(None, None, said, text);
+		}
+	}
+
+	/// Member `at` is there again after Tern, its program or the way to it was
+	/// gone. Unless it is `working`, it is told to go on with what it has open;
+	/// in a `fresh` chat, which knows of nothing, it is told everything. `tree`
+	/// is the folder now.
+	pub fn settled(&mut self, at: usize, fresh: bool, working: bool, tree: &Tree) {
+		let member = &mut self.members[at];
+		member.settled = true;
+		member.busy = working;
+		let member = &self.members[at];
+		if working || (member.asked && !fresh) {
+			return;
+		}
+		// Any word of the team's own leads an agent back to its task, but only a
+		// whole brief one that has forgotten it.
+		let told = |task: u32| {
+			let mut words = member.handed.iter().chain(&member.queue);
+			words.any(|word| {
+				if fresh {
+					word.task == Some(task)
+				} else {
+					!word.letter
+				}
+			})
+		};
+		let role = member.role;
+		let open = self
+			.tasks
+			.iter()
+			.enumerate()
+			.filter(|(_, task)| match task.state {
+				TaskState::Working => task.owner == at,
+				TaskState::Review => role == Role::Reviewer,
+				_ => false,
+			});
+		let mut words: Vec<Word> = open
+			.filter(|(_, task)| !told(task.id))
+			.map(|(i, task)| Word { task: Some(task.id), ..self.carry_on(i, fresh, tree).into() })
+			.collect();
+		if role == Role::Lead && self.live() && !told(0) {
+			let on = self.lead_on(fresh);
+			words.extend(on.map(|text| Word { task: Some(0), ..text.into() }));
+		}
+		for word in words.into_iter().rev() {
+			self.members[at].queue.push_front(word);
+		}
+	}
+
+	/// What the lead hears when it is back, if anything.
+	fn lead_on(&self, fresh: bool) -> Option<String> {
+		let planning = self.planning() && !self.ready;
+		if fresh {
+			let next = if planning {
+				"The lead before you is gone; you go on with its plan. Add what is missing, then run \
+				 `tern team ready`."
+			} else {
+				"The lead before you is gone and its plan handed in. End your turn now: you hear from \
+				 the team when you are needed."
+			};
+			return Some(format!(
+				"{}\n\n{next} The tasks so far:\n\n{}",
+				self.lead_brief(),
+				self.list()
+			));
+		}
+		planning.then(|| {
+			format!(
+				"You were interrupted, and what you ran then with `tern team` may be lost. These are \
+				 the tasks it has from you:\n\n{}\nGo on planning from there and run `tern team \
+				 ready` when the plan is complete. If you wait for the user's answer, just end your \
+				 turn.",
+				self.list()
+			)
+		})
+	}
+
+	/// What the agent on open task `at` hears when it is back.
+	fn carry_on(&self, at: usize, fresh: bool, tree: &Tree) -> String {
+		let task = &self.tasks[at];
+		let mut out = if fresh {
+			String::from(
+				"The agent that worked on this before you is gone; you take its place. What it \
+				 changed is still in this folder: read that first, and go on from there instead of \
+				 starting over.",
+			)
+		} else {
+			format!(
+				"You were interrupted. Go on with task {} from where you are; don't start over. If \
+				 you have reported on it already, do so again: the report may be lost.",
+				task.id
+			)
+		};
+		if let (Some(base), Some(head)) = (&task.base, &tree.head)
+			&& base != head
+		{
+			let _ = write!(
+				out,
+				"\n\nThe folder is at commit {head} now; it was at {base} when the task began. Don't \
+				 reset it or check anything out."
+			);
+		}
+		if !tree.changed.is_empty() {
+			let _ = write!(
+				out,
+				"\n\nFiles with changes that are not committed, whoever made them: {}",
+				tree.changed[..tree.changed.len().min(MAX_CHANGED)].join(", ")
+			);
+			if tree.changed.len() > MAX_CHANGED {
+				let _ = write!(out, " and {} more", tree.changed.len() - MAX_CHANGED);
+			}
+			out.push('.');
+		}
+		if task.state == TaskState::Review {
+			let _ = write!(out, "\n\n{}", self.review_brief(at));
+			return out;
+		}
+		if !task.note.is_empty() {
+			let _ = write!(out, "\n\nWhat was last said about it: {}", task.note);
+		}
+		let _ = write!(out, "\n\n{}", self.task_brief(at));
+		out
+	}
+
+	/// The user has yet to approve a first plan.
+	fn planning(&self) -> bool {
+		self.tasks.iter().all(|t| t.state == TaskState::Proposed)
+	}
+
 	/// What member `at`, between turns, is to hear now; it counts as working
-	/// from here.
+	/// from here. That it is between turns says it took up the last one.
 	pub fn next_prompt(&mut self, at: usize) -> Option<String> {
+		self.taken(at);
 		if !matches!(self.phase, Phase::Planning | Phase::Running) || self.members[at].gone {
 			return None;
 		}
 		let member = &mut self.members[at];
-		let word = member.queue.pop_front()?;
+		let mut word = member.queue.pop_front()?;
+		if word.id == 0 {
+			self.last_word += 1;
+			word.id = self.last_word;
+		}
 		member.asked = false;
 		member.busy = true;
 		member.reading = word.letter;
+		let prompt = format!("{}\n\n{}", word.text, tag(self.id, word.id));
+		member.handed = Some(word);
+		Some(prompt)
+	}
+
+	/// Member `at`'s agent took up what was handed to it. Whether anything was.
+	pub fn taken(&mut self, at: usize) -> bool {
+		let member = &mut self.members[at];
+		if member.handed.take().is_none() {
+			return false;
+		}
 		// The closing brief is the last thing the lead hears.
 		if self.closing && member.role == Role::Lead && member.queue.is_empty() {
 			self.closing = false;
@@ -876,7 +1224,16 @@ impl Team {
 				self.phase = Phase::Finished;
 			}
 		}
-		Some(word.text)
+		true
+	}
+
+	/// What was handed to member `at` never left: it hears it again, first.
+	pub fn untaken(&mut self, at: usize) {
+		let member = &mut self.members[at];
+		if let Some(word) = member.handed.take() {
+			member.queue.push_front(word);
+			member.busy = false;
+		}
 	}
 
 	fn all_done(&self) -> bool {
@@ -1000,13 +1357,16 @@ impl Team {
 			// One taken up again comes from the reviewer, who already sent it,
 			// or from the user.
 			let brief = if let Some(again) = self.tasks[at].resume.take() {
-				again
+				again.into()
 			} else {
 				self.letter(self.with_role(Role::Lead), owner);
-				self.task_brief(at)
+				Word { task: Some(self.tasks[at].id), ..self.task_brief(at).into() }
 			};
-			self.tasks[at].state = TaskState::Working;
-			self.members[owner].queue.push_back(brief.into());
+			let task = &mut self.tasks[at];
+			task.state = TaskState::Working;
+			task.moved = now();
+			task.started = task.started.or(Some(task.moved));
+			self.members[owner].queue.push_back(brief);
 		}
 	}
 
@@ -1030,6 +1390,11 @@ impl Team {
 		task.state = state;
 		task.note = note;
 		task.reminded = false;
+		task.moved = now();
+		let owner = task.owner;
+		for (at, member) in self.members.iter_mut().enumerate() {
+			member.dropped &= at != owner && member.role == Role::Builder;
+		}
 		self.progress();
 	}
 
@@ -1170,6 +1535,17 @@ impl Team {
 	}
 }
 
+/// What the prompt of message `word` ends with, to tell in a chat whether it
+/// got there. Two teams may have written to the same chat.
+fn tag(team: u64, word: u32) -> String {
+	format!("[team {:05x} m{word}]", team & 0xf_ffff)
+}
+
+/// Now in Unix seconds.
+fn now() -> i64 {
+	stencil_time::clock::now().as_second()
+}
+
 /// Whether paths `a` and `b` name the same file, or one holds the other.
 fn overlaps(a: &str, b: &str) -> bool {
 	let parts = |p: &str| -> Vec<String> {
@@ -1183,5 +1559,7 @@ fn overlaps(a: &str, b: &str) -> bool {
 	a.iter().zip(&b).all(|(x, y)| x == y)
 }
 
+#[cfg(native)]
+pub mod ledger;
 #[cfg(test)]
 mod tests;

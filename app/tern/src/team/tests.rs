@@ -90,6 +90,8 @@ fn a_task_is_passed_by_the_reviewer_and_the_lead_closes_the_team() {
 	while team.next_prompt(1).is_some() || team.next_prompt(3).is_some() {}
 	assert_eq!(team.phase, Phase::Running);
 	assert!(team.next_prompt(0).is_some());
+	assert!(team.live(), "the lead has yet to take it up");
+	team.taken(0);
 	assert_eq!(team.phase, Phase::Finished);
 	assert!(
 		team
@@ -258,6 +260,8 @@ fn a_message_still_on_its_way_does_not_keep_a_team_from_ending() {
 		.expect("a message");
 	pass(&mut team, REVIEWER, 1).expect("in review");
 	assert!(team.next_prompt(0).is_some());
+	assert!(team.live(), "the lead has yet to take it up");
+	team.taken(0);
 	assert_eq!(team.phase, Phase::Finished);
 }
 
@@ -428,7 +432,7 @@ fn the_user_writes_to_the_lead_or_to_who_is_left() {
 	let mut team = running(&[("Ann", "a")]);
 	assert!(team.say(" use tabs \n"));
 	let heard = team.next_prompt(0).expect("the lead hears it");
-	assert!(heard.ends_with("use tabs") && heard.contains("tern team send User"), "{heard}");
+	assert!(heard.contains("use tabs") && heard.contains("tern team send User"), "{heard}");
 	assert!(team.answers(0) && !team.answers(3));
 	team.left(0);
 	assert!(team.say("and you?"));
@@ -441,4 +445,27 @@ fn the_user_writes_to_the_lead_or_to_who_is_left() {
 	assert!(!team.say("  "));
 	team.stop();
 	assert!(!team.say("too late"));
+}
+
+#[test]
+fn an_agent_that_is_back_hears_what_changed_in_the_folder() {
+	let mut team = running(&[("Ann", "a")]);
+	team.begun(|_| Some("old".into()));
+	team.next_prompt(1).expect("the task");
+	team.taken(1);
+	let changed = (0..MAX_CHANGED + 2).map(|n| format!("f{n}")).collect();
+	team.settled(1, false, false, &Tree { head: Some("new".into()), changed });
+	let told = team.next_prompt(1).expect("a word");
+	assert!(told.contains("at commit new now; it was at old"), "{told}");
+	assert!(told.contains("f0, f1") && told.contains("and 2 more"), "{told}");
+	assert!(told.contains("do it"));
+
+	// One that waits for an answer, or has a word of the team's before it,
+	// knows how to go on.
+	team.taken(1);
+	team
+		.act(ANN, Act::Send { to: "Bob".into(), text: "which?".into() })
+		.expect("a question");
+	team.settled(1, false, false, &Tree::default());
+	assert!(team.next_prompt(1).is_none());
 }

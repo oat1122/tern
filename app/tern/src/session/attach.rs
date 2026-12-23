@@ -1919,6 +1919,8 @@ impl Session {
 	/// it there once it reaches one ([`Redial::closed`]). The window
 	/// publishes nothing more.
 	pub fn close_window(&mut self) {
+		// Its agents end with it.
+		self.stop_team();
 		#[cfg(native)]
 		{
 			self.attached.connecting = None;
@@ -3378,7 +3380,7 @@ impl Session {
 	/// Ends the terminals host `host`'s daemon fed, which is gone: `error`
 	/// shows in their panes until a daemon sends their screens again
 	/// ([`Session::adopt`] takes them for panes without one).
-	fn drop_terminals(&mut self, host: HostId, error: &str) {
+	pub(super) fn drop_terminals(&mut self, host: HostId, error: &str) {
 		// Their scrollback and fresh screens went with them.
 		self
 			.attached

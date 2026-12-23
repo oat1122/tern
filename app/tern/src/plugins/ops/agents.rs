@@ -265,6 +265,11 @@ fn ready(pane: &Pane, prompt: &str) -> Result<Option<Delivery>, String> {
 	Ok((!omp && pane.plugin.is_none() && pane.at_prompt()).then_some(Delivery::Pty))
 }
 
+/// Whether the program in `pane` would take a prompt now.
+pub fn listens(pane: &Pane) -> bool {
+	matches!(ready(pane, ""), Ok(Some(_)))
+}
+
 /// Delivers window-owned prompts once, independently of their launching VM.
 pub fn poll(session: &mut Session) -> bool {
 	let mut changed = false;

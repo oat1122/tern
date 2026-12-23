@@ -271,6 +271,8 @@ pub struct Session {
 	pub agents:            crate::agents::Agents,
 	/// The window's agent team, the last one once it ended ([`team`]).
 	pub team:              Option<crate::team::Team>,
+	/// Where it is kept.
+	kept:                  team::Kept,
 	/// Bumped when Tern itself may have made or removed a checkout (a
 	/// local command finished, a clone or init completed), so answers
 	/// cached per directory ([`crate::view::git::focused_root`]) are dropped.
@@ -807,6 +809,10 @@ impl Session {
 			#[cfg(desktop)]
 			agents: crate::agents::Agents::default(),
 			team: None,
+			#[cfg(native)]
+			kept: team::Kept::new(ephemeral),
+			#[cfg(wasm)]
+			kept: team::Kept::default(),
 			checkout_epoch: 0,
 			plugin: PluginState {
 				ui_models:             Default::default(),

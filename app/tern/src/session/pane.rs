@@ -605,13 +605,14 @@ impl Pane {
 	}
 
 	/// Whether its chat stands without its agent, which exited or could not
-	/// start: the program goes on, but takes no prompt.
+	/// start: the program goes on, but takes no prompt. What an earlier program
+	/// said there no longer holds.
 	pub(super) fn agent_ended(&self) -> bool {
 		self.term.as_ref().is_some_and(|term| {
-			let vars = term.screen().user_vars();
-			vars
-				.iter()
-				.any(|(name, value)| name == shell_events::AGENT_VAR && value == "ended")
+			let screen = term.screen();
+			let mut vars = screen.user_vars().iter();
+			screen.surfaces().live().is_some()
+				&& vars.any(|(name, value)| name == shell_events::AGENT_VAR && value == "ended")
 		})
 	}
 

@@ -457,6 +457,7 @@ fn start(app: &mut Tern) {
 fn with_team(session: &mut Session, change: impl FnOnce(&mut Team)) {
 	if let Some(team) = &mut session.team {
 		change(team);
+		session.keep_team();
 	}
 }
 
@@ -494,6 +495,7 @@ fn act(app: &mut Tern, action: Action) {
 			if !heard {
 				return;
 			}
+			app.session.keep_team();
 			field.set_value(&mut app.ui, "");
 		},
 		Action::Fold(part) => {
@@ -606,7 +608,7 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 /// What a member last wrote to the user from line `seen` of the chat on: who,
 /// and the first words. The goal, the first line, is no letter.
 fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
-	let new = team.log.iter().skip(seen.max(1));
+	let new = team.log.iter().skip(seen.max(team.old).max(1));
 	new.rev()
 		.filter(|line| line.to.is_none() && line.said == Said::Words)
 		.find_map(|line| {
@@ -674,7 +676,15 @@ fn head(team: &Team, line: &Line) -> String {
 		_ => tr!("stage.team.to", from = name(line.from), to = name(line.to)),
 	};
 	let what = match line.said {
-		Said::Words | Said::Plan | Said::Approved | Said::GoOn(_) => return who,
+		Said::Words
+		| Said::Plan
+		| Said::Approved
+		| Said::GoOn(_)
+		| Said::Unsaved
+		| Said::Reopened
+		| Said::Unsure
+		| Said::Away
+		| Said::Restarted => return who,
 		Said::Task(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
@@ -691,6 +701,11 @@ fn event(line: &Line) -> Option<String> {
 		Said::Plan => Some(tr!("stage.team.plan_in").into_owned()),
 		Said::Approved => Some(tr!("stage.team.approved").into_owned()),
 		Said::GoOn(task) => Some(tr!("stage.team.goes_on", task = task)),
+		Said::Unsaved => Some(tr!("stage.team.unsaved").into_owned()),
+		Said::Reopened => Some(tr!("stage.team.reopened").into_owned()),
+		Said::Unsure => Some(tr!("stage.team.unsure", who = line.text.as_str())),
+		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
+		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
 		_ => None,
 	}
 }
