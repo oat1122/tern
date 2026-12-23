@@ -241,6 +241,22 @@ pub fn prev_grapheme<T: Text + ?Sized>(t: &T, at: usize) -> usize {
 	}
 }
 
+/// Where ⌫ from `at` deletes to: the start of the grapheme cluster before it,
+/// but in Thai and Lao one vowel or tone mark at a time, as macOS and Windows
+/// do, since each is typed with a key of its own.
+pub fn backspace<T: Text + ?Sized>(t: &T, at: usize) -> usize {
+	let from = prev_grapheme(t, at);
+	if from == floor_char(t, at) {
+		return from;
+	}
+	let last = floor_char(t, at.min(t.text_len()) - 1);
+	let (text, lo) = window(t, last);
+	match text[last - lo..].chars().next() {
+		Some('\u{0E00}'..='\u{0EFF}') => last,
+		_ => from,
+	}
+}
+
 /// The largest grapheme boundary `<= at`.
 pub fn snap<T: Text + ?Sized>(t: &T, at: usize) -> usize {
 	let at = floor_char(t, at);

@@ -781,7 +781,11 @@ pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 				.chain(lines.map(str::to_owned))
 				.collect()
 		}),
-		Need::Paused | Need::Stalled => Vec::new(),
+		Need::Paused => {
+			let why = team.log.iter().rev().find(|line| line.said.pauses());
+			why.and_then(event).into_iter().collect()
+		},
+		Need::Stalled => Vec::new(),
 	}
 }
 
@@ -817,7 +821,8 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 		return (Turn::Idle, tr!("stage.team.closed"));
 	}
 	let moving = matches!(team.phase, TeamPhase::Planning | TeamPhase::Running);
-	let on = if moving && team.at_work(at) {
+	// The user is answered in a paused team too.
+	let on = if (moving && team.at_work(at)) || team.answers(at) {
 		Turn::On
 	} else {
 		Turn::Idle
@@ -837,7 +842,7 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 			(on, tr!("stage.team.plans"))
 		},
 		_ if team.answers(at) => (on, tr!("stage.team.answers")),
-		Role::Lead => (Turn::Past, tr!("stage.team.planned")),
+		Role::Lead if !team.tasks.is_empty() => (Turn::Past, tr!("stage.team.planned")),
 		Role::Builder if let Some(task) = with(TaskState::Working) => {
 			(on, tr!("stage.team.works_on", task = task.id).into())
 		},
@@ -1073,7 +1078,8 @@ fn head(team: &Team, line: &Line) -> String {
 		| Said::Reopened
 		| Said::Unsure
 		| Said::Away
-		| Said::Restarted => return who,
+		| Said::Restarted
+		| Said::Talked => return who,
 		Said::Task(task) | Said::GoOn(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
@@ -1097,6 +1103,7 @@ fn event(line: &Line) -> Option<String> {
 		Said::Unsure => Some(tr!("stage.team.unsure", who = line.text.as_str())),
 		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
 		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
+		Said::Talked => Some(tr!("stage.team.talked", count = line.text.as_str())),
 		_ => None,
 	}
 }
@@ -1296,6 +1303,8 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 	let count = tasks.len();
 	let done = tasks.iter().filter(|t| t.state == TaskState::Done).count();
 	let paused = team.phase == TeamPhase::Paused;
+	// Then the button that lets it go on is over the field.
+	let resumes = team.needs_user() == Some(Need::Paused);
 	let goal = team.goal.lines().next().unwrap_or_default();
 	let seats = 0..team.members.len();
 	let icon = |at: usize| {
@@ -1327,8 +1336,10 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 					<span class="tn-team-c">{tr!("stage.team.done_of", done = done, count = count)}</span>
 				}
 				if team.live() {
-					<button class="btn sm" on:click={Action::Pause(!paused)}>
-						{if paused { tr!("stage.team.resume") } else { tr!("stage.team.pause") }}</button>
+					if !resumes {
+						<button class="btn sm" on:click={Action::Pause(!paused)}>
+							{if paused { tr!("stage.team.resume") } else { tr!("stage.team.pause") }}</button>
+					}
 					<button class="btn sm quiet" on:click={Action::Stop}>{tr!("stage.team.stop")}</button>
 				} else {
 					<button class="btn sm accent" on:click={Action::New}>{tr!("stage.team.new_team")}</button>
@@ -1369,8 +1380,9 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 				<div class="tn-team-log" role="log" aria-live="polite" tabindex="0" aria-label={tr!("stage.team.chat")}>
 					for (i, line) in team.log.iter().enumerate(), key = i {
 						<div class={if event(line).is_some() { "tn-team-event" } else { "tn-team-line" }}
-							class:mine={line.from.is_none() && event(line).is_none()}>
+							class:mine={line.from.is_none() && event(line).is_none()} class:odd={line.said.pauses()}>
 							if let Some(event) = event(line) {
+								if line.said.pauses() { <i:warn/> }
 								{event}
 							} else {
 								if let Some(at) = line.from {
@@ -1489,6 +1501,8 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 					<p class="tn-team-s" role="status">{status}</p>
 					if team.awaits_approval() {
 						<button class="btn accent" on:click={Action::Approve(team.id)}>{tr!("stage.team.approve")}</button>
+					} else if resumes {
+						<button class="btn accent" on:click={Action::Pause(false)}>{tr!("stage.team.resume")}</button>
 					} else if side && team.needs_user() == Some(Need::Blocked) {
 						<button class="btn sm" on:click={Action::Fold(1)}>{tr!("stage.team.show_task")}</button>
 					}
@@ -1588,6 +1602,32 @@ mod tests {
 	}
 
 	#[test]
+	fn a_team_that_paused_itself_says_why_and_resumes_from_the_button_over_the_field() {
+		let mut app = with_plan(&[], "draw the cover");
+		let team = &mut app.session.teams[0];
+		team.approve_plan();
+		let (lead, mut said) = (team.members[0].pane, 0);
+		while team.phase != TeamPhase::Paused {
+			let line = Act::Send { to: "User".into(), text: "still here".into() };
+			team.act(lead, line).expect("the user hears it");
+			said += 1;
+		}
+		drawn(&mut app);
+		let why = app.ui.text_content(only(&app, ".tn-team-event.odd"));
+		assert_eq!(why, tr!("stage.team.talked", count = said));
+
+		// It is the only button of that name.
+		let resume = tr!("stage.team.resume");
+		let buttons = app.ui.query_all_in(app.ui.root(), ".tn-team-room .btn");
+		let mut buttons = buttons.expect("a selector");
+		buttons.retain(|&button| app.ui.text_content(button) == resume);
+		assert_eq!(buttons, [only(&app, ".tn-team-ask .btn")]);
+		assert!(app.ui.click(buttons[0]));
+		drawn(&mut app);
+		assert_eq!(app.session.teams[0].phase, TeamPhase::Running);
+	}
+
+	#[test]
 	fn a_task_of_the_plan_unfolds_to_its_whole_paths_and_folds_again() {
 		let path = "src/report/pdf.rs";
 		let mut app = with_plan(&[path], "write the PDF\nwith Thai fonts");
@@ -1631,6 +1671,21 @@ mod tests {
 			.act(2, Act::Done { task: 1, note: "did it".into() })
 			.expect("built");
 		assert_eq!(turns(&team), [Turn::Past, Turn::Idle, Turn::On]);
+	}
+
+	#[test]
+	fn the_lead_of_a_paused_team_shows_that_it_answers_the_user() {
+		let mut team = Team::new("ship it".into(), vec![
+			(1, "Lead".into(), Role::Lead),
+			(2, "Builder".into(), Role::Builder),
+			(3, "Reviewer".into(), Role::Reviewer),
+		])
+		.expect("a whole team");
+		team.set_paused(true);
+		assert_eq!(turn(&team, 0), (Turn::Idle, tr!("stage.team.waits")), "no plan yet");
+		assert!(team.say("why so quiet?"));
+		team.next_prompt(0).expect("what the user wrote");
+		assert_eq!(turn(&team, 0), (Turn::On, tr!("stage.team.answers")));
 	}
 
 	#[test]

@@ -201,7 +201,9 @@ the plan, tasks the lead adds later included. Tasks that name the same file
 never run at once. An agent hears a message between its turns, with its
 sender's name and a note that it is not from you. A task sent back three
 times, one whose builder ends its turn twice without reporting, and one whose
-agent quit wait for you; so does the whole team after 120 messages.
+agent quit wait for you; so does the whole team after 120 messages without a
+task getting done. A team that paused says why in the room; the lead still
+answers what you write there, and **Resume** lets the others go on.
 
 Tern keeps the work of every team as it goes, so each goes on by itself, its
 room beside the lead, after Tern was closed or the computer restarted: each
