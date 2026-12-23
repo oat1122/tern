@@ -1935,6 +1935,9 @@ impl Team {
 			"{passed} Tell the user briefly what the team changed, how it was checked and what is \
 			 left. Don't start anything new.\n"
 		);
+		if let Some(alone) = &self.alone {
+			out.push_str(&Self::brief_merge(alone));
+		}
 		for (task, why) in self.left_for_user() {
 			let title = task.text.lines().next().unwrap_or_default();
 			let _ = write!(out, "\n{}. {title}\n   Left for the user: {}", task.id, why.text());

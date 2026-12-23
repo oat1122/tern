@@ -1,13 +1,14 @@
 //! Who takes over when an agent's plan is used up.
 //!
-//! Agents hand their work on a little before their limit ([`RESERVE`]), while
-//! they can still write down where they are. The next one goes on from the
+//! Agents hand their work on well before their limit ([`RESERVE`]): the user
+//! has some of each plan left in the morning, and they can still write down
+//! where they are. The next one goes on from the
 //! ledger and git, not from the chat.
 
 use jiff::{SignedDuration, Timestamp};
 
-/// How much of its plan an agent keeps to hand its work over with (percent).
-pub const RESERVE: f32 = 8.0;
+/// How much of each plan is left for the user (percent).
+pub const RESERVE: f32 = 30.0;
 /// How long an agent rests that hit its limit without saying until when.
 const UNKNOWN: SignedDuration = SignedDuration::from_hours(1);
 
@@ -97,9 +98,9 @@ mod tests {
 	#[test]
 	fn work_goes_to_the_next_agent_and_back_once_the_plan_starts_over() {
 		let mut plans = Plans::default();
-		assert!(!plans.used("claude", 91.0, Some(at(60)), at(0)));
+		assert!(!plans.used("claude", 69.0, Some(at(60)), at(0)));
 		assert_eq!(plans.next(&agents(), None, at(0)), Next::Agent("claude".into()));
-		assert!(plans.used("claude", 92.0, Some(at(60)), at(0)), "it keeps enough to hand over");
+		assert!(plans.used("claude", 70.0, Some(at(60)), at(0)), "the rest is the user's");
 		assert_eq!(plans.next(&agents(), None, at(0)), Next::Agent("codex".into()));
 		assert_eq!(plans.next(&agents(), None, at(60)), Next::Agent("claude".into()));
 	}

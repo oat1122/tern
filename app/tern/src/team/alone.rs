@@ -11,7 +11,7 @@
 //!   and the others go on.
 //! - A team that talks without end or falls silent sums up what it has.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
@@ -22,15 +22,26 @@ use crate::auto::guard::Stop;
 /// How often a team may go on past the most messages it may send.
 const EXTRA: u8 = 1;
 
+/// What the lead does with the work before it sums it up.
+const MERGE: &str = "\nThe user wants the finished work in the project's main branch when they \
+                     are back. In a git repository, first commit what the passed tasks changed, \
+                     and only that, on a branch of its own, then merge that into the main branch \
+                     with `--no-ff`. Never push. Leave out every file of a task that is left for \
+                     the user, and files that were changed before the team began. If that cannot \
+                     be told apart, or the merge conflicts, stop there: leave the work where it \
+                     is and say so.\n";
+
 /// What a team may do while nobody is there.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Alone {
 	/// The number of the job it is a round of ([`crate::auto::job::Job::id`]).
-	pub job:   u32,
+	pub job:    u32,
 	/// What it may change, as paths in its folder; empty: all of it.
-	pub files: Vec<String>,
+	pub files:  Vec<String>,
+	/// Paths that had changes nobody committed before it began.
+	pub before: Vec<String>,
 	/// How often it went on past the most messages.
-	extra:     u8,
+	extra:      u8,
 }
 
 /// How far a task that cannot go on was talked over.
@@ -87,7 +98,7 @@ impl Aside {
 impl Alone {
 	/// A round of job `job`, which may change `files` ([`Self::files`]).
 	pub const fn new(job: u32, files: Vec<String>) -> Self {
-		Self { job, files, extra: 0 }
+		Self { job, files, before: Vec::new(), extra: 0 }
 	}
 
 	/// Whether a task may change `path`.
@@ -360,6 +371,15 @@ impl Team {
 		self.tasks.iter().filter_map(aside)
 	}
 
+	/// What the lead of a team by itself does with the finished work.
+	pub(super) fn brief_merge(alone: &Alone) -> String {
+		let mut out = String::from(MERGE);
+		if !alone.before.is_empty() {
+			let _ = writeln!(out, "These were changed before: {}.", alone.before.join(", "));
+		}
+		out
+	}
+
 	/// What the lead of a team by itself hears on top of its brief.
 	pub(super) fn brief_alone(&self, alone: &Alone) -> String {
 		let files = if alone.files.is_empty() {
@@ -373,8 +393,8 @@ impl Team {
 			 soon as you run `tern team ready`, and any other is left for them. Don't ask them \
 			 anything. Decide what is open yourself, take what is easier to take back, and say in \
 			 the task what you decided and why. Change no libraries, database schema or project \
-			 settings, delete no files in bulk, weaken no tests, and don't merge, push or publish \
-			 anything."
+			 settings, delete no files in bulk, weaken no tests, and push or publish nothing. Once \
+			 every task is through you are told to merge the work."
 		)
 	}
 }
