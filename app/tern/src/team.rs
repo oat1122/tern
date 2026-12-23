@@ -853,6 +853,12 @@ impl Team {
 					self.tell(Some(me), None, Said::Plan, String::new());
 				}
 				self.calls += 1;
+				if self.alone.is_some() {
+					return Ok(String::from(
+						"the tasks inside what the user approved beforehand start now, any other is \
+						 left for them. End your turn, you hear from the team when needed",
+					));
+				}
 				Ok(String::from(
 					"the user sees the plan now, with a button to approve it. Only that button starts \
 					 the tasks: if they tell you in words to go on, ask them to press it. End your \
@@ -1004,10 +1010,12 @@ impl Team {
 			heard: 0,
 		});
 		self.ready = false;
-		Ok(format!(
-			"task {id} proposed; it waits for the user's approval, so run `tern team ready` when the \
-			 plan is complete"
-		))
+		let waits = if self.alone.is_some() {
+			""
+		} else {
+			"it waits for the user's approval, so "
+		};
+		Ok(format!("task {id} proposed; {waits}run `tern team ready` when the plan is complete"))
 	}
 
 	/// Reviewer `me` sends `task` back to its builder, or to the user once it

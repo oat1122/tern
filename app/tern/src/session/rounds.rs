@@ -873,7 +873,9 @@ impl Session {
 	pub(super) fn rest_until(&mut self, team: &mut Team, until: Timestamp, held: &[usize]) {
 		let alone = team.alone.as_ref();
 		let long = alone.is_some_and(|a| a.began_before(LONGEST.as_secs(), until.as_second()));
-		if long && !(0..team.members.len()).any(|at| !held.contains(&at) && team.at_work(at)) {
+		// One that just took over is about to work.
+		let works = |at: usize| team.at_work(at) || !team.members[at].settled;
+		if long && !(0..team.members.len()).any(|at| !held.contains(&at) && works(at)) {
 			team.give_up();
 			return;
 		}

@@ -194,6 +194,7 @@ fn two_jobs_never_work_in_one_repository_at_once() {
 	assert_eq!(session.teams.len(), 1);
 	assert_eq!(session.jobs()[1].rounds[0].came, Came::Started, "it is not skipped");
 
+	says(&mut session, panes[0], WORKS);
 	session.stop_team(session.teams[0].id);
 	says(&mut session, panes[0], RESTS);
 	let second = |session: &Session| {
@@ -235,6 +236,7 @@ fn a_round_whose_job_was_deleted_leaves_its_chats_to_the_user_too() {
 fn a_job_with_an_agent_that_does_not_ask_first_does_not_start() {
 	let root = tempfile::tempdir().unwrap();
 	let ((mut session, sent), panes) = round(root.path());
+	says(&mut session, panes[0], WORKS);
 	session.stop_team(session.teams[0].id);
 	says(&mut session, panes[0], RESTS);
 	until(&mut session, &sent, &[], over);
@@ -337,12 +339,17 @@ fn a_round_no_window_has_a_team_for_is_over() {
 #[test]
 fn a_chat_that_will_not_work_unwatched_is_not_started_again() {
 	let root = tempfile::tempdir().unwrap();
-	let ((mut session, _sent), panes) = round(root.path());
+	let ((mut session, sent), panes) = round(root.path());
 	planned(&mut session, &panes);
 	ends(&mut session, panes[0], 1);
 	let command = command_of(&session, panes[0]);
 	assert_eq!(command, "tern acp codex --alone=src --mode=read-only --member");
 	ends(&mut session, panes[0], 1);
-	assert!(session.teams[0].members[0].gone, "nor is the first one tried again");
-	assert!(!session.pane(panes[0]).unwrap().restarting);
+	// Its builder runs the same agent: it stopped, and rests in its chat.
+	let pane = session.pane_mut(panes[1]).unwrap();
+	(pane.exited, pane.restarting) = (None, false);
+	chatting(&mut session, panes[1], "claude:b", &[]);
+	until(&mut session, &sent, &[], over);
+	let round = &session.jobs()[0].rounds[0];
+	assert_eq!((round.came, round.left), (Came::Partly, 1), "nor is the first one tried again");
 }

@@ -210,9 +210,9 @@ impl Alone {
 		Some((branch, self.head.as_deref()?))
 	}
 
-	/// Whether it began more than `most` seconds before `now`.
+	/// Whether it began `most` seconds before `now`, or earlier.
 	pub fn began_before(&self, most: i64, now: i64) -> bool {
-		self.began.is_some_and(|began| now - began > most)
+		self.began.is_some_and(|began| now - began >= most)
 	}
 }
 
