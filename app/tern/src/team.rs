@@ -2111,6 +2111,12 @@ impl Team {
 				 morning.{units}"
 			)
 		});
+		// Without the user an agent may use the machines of its own task alone.
+		let share = if self.alone.is_none() {
+			"; one of the team's that is there and has room (`colab sessions`) does as well"
+		} else {
+			""
+		};
 		format!(
 			"You are {} in a team of agents in Tern; others work in this folder at the same time. \
 			 This is task {id} of the plan the user approved. {files} Don't undo changes you didn't \
@@ -2121,7 +2127,8 @@ impl Team {
 			 Check your work with `tern team check {id} -- COMMAND`: it runs the command and keeps \
 			 how it came out. `tern team note {id} decided|failed|next \"…\"` keeps what you \
 			 decided, what you tried that does not work, or what you do next. If you start a Google \
-			 Colab machine for it, begin its name with `{}`.\n\nThe goal: {}\n\nYour task: {}{}",
+			 Colab machine for it, begin its name with `{}`{share}.\n\nThe goal: {}\n\nYour task: \
+			 {}{}",
 			self.members[task.owner].name,
 			machine(self.id, id),
 			self.goal,

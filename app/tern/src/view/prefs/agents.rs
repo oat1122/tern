@@ -35,7 +35,7 @@ use tern_surface::Chat;
 
 use super::{At, TernPrefsModel};
 #[cfg(desktop)]
-use crate::settings::agents::{COMPACT_TOKENS, CustomAgent, McpServer};
+use crate::settings::agents::{COLAB_IDLE_MOST, COMPACT_TOKENS, CustomAgent, McpServer};
 use crate::{
 	settings::{
 		AgentPlacement, DEFAULT_AGENT, MAX_HIBERNATE_IDLE_MINUTES, MAX_HIBERNATE_RSS_MB,
@@ -619,6 +619,19 @@ fn acp_chats(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 		|s, v| s.agents.team_compact_tokens = u32::try_from(v * 1000).unwrap_or(COMPACT_TOKENS.0),
 		Steps::new(i64::from(least / 1000), i64::from(most / 1000), 50)
 			.unit(stencil_i18n::tr!("prefs.units.k_tokens")),
+	);
+	stepper(
+		doc,
+		prefs,
+		model,
+		sec,
+		&stencil_i18n::tr!("prefs.agents.colab_idle"),
+		&stencil_i18n::tr!("prefs.agents.colab_idle_detail"),
+		|s| i64::from(s.agents.colab_idle_minutes),
+		|s, v| s.agents.colab_idle_minutes = u32::try_from(v).unwrap_or(COLAB_IDLE_MOST),
+		Steps::new(0, i64::from(COLAB_IDLE_MOST), 5)
+			.unit(stencil_i18n::tr!("prefs.units.minutes"))
+			.zero(stencil_i18n::tr!("prefs.agents.colab_idle_never")),
 	);
 	let builtins: Vec<Agent> = model
 		.agents_list

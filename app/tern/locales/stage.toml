@@ -57271,8 +57271,112 @@ en = "Everything on it will be lost."
 th = "ไฟล์ทั้งหมดบนเครื่องนี้จะหาย"
 
 [stage.colab.start]
-en = "Start a machine (uses units until you shut it down)"
-th = "เปิดเครื่องใหม่ (ใช้หน่วยจนกว่าจะปิดเครื่อง)"
+en = "Start a machine"
+th = "เปิดเครื่องใหม่"
+
+[stage.colab.memory]
+en = "{used} of {all} GB"
+th = "ใช้แรม {used} จาก {all} GB"
+
+[stage.colab.jobs]
+en = "{n} jobs"
+th = "{n} งาน"
+
+[stage.colab.waiting]
+en = "{n} waiting"
+th = "รอคิว {n}"
+
+[stage.colab.specs]
+en = "{cores} cores · {memory} GB memory"
+th = "{cores} คอร์ · แรม {memory} GB"
+
+[stage.colab.rate]
+en = "about {rate} units an hour"
+th = "ราว {rate} หน่วยต่อชั่วโมง"
+
+[stage.colab.name]
+en = "Name"
+th = "ชื่อเครื่อง"
+
+[stage.colab.count]
+en = "How many"
+th = "จำนวนเครื่อง"
+
+[stage.colab.gpus]
+en = "Show GPUs"
+th = "ดู GPU"
+
+[stage.colab.no_gpus]
+en = "Hide GPUs"
+th = "ซ่อน GPU"
+
+[stage.colab.go]
+en = "Start"
+th = "เปิดเครื่อง"
+
+[stage.colab.go_many]
+en = "Start {n} machines"
+th = "เปิด {n} เครื่อง"
+
+[stage.colab.busy_more]
+en = "Starting, {n} to go…"
+th = "กำลังเปิด เหลืออีก {n}…"
+
+[stage.colab.idle.title]
+en = "Shut down when unused for"
+th = "ปิดเองเมื่อไม่มีใครใช้นาน"
+
+[stage.colab.idle.all]
+en = "Shut unused machines down after"
+th = "ปิดเครื่องที่ไม่มีใครใช้หลังผ่านไป"
+
+[stage.colab.idle.usual]
+en = "As the others ({time})"
+th = "ตามค่ากลาง ({time})"
+
+[stage.colab.idle.never]
+en = "Never"
+th = "ไม่ปิด"
+
+[stage.colab.idle.hours]
+en = "{n} h"
+th = "{n} ชม."
+
+[stage.colab.idle.stays]
+en = "Stays on until you shut it down"
+th = "เปิดค้างไว้จนกว่าคุณจะปิด"
+
+[stage.colab.idle.rests]
+en = "Not in use · shuts down in {time}"
+th = "ไม่มีใครใช้ · จะปิดใน {time}"
+
+[stage.colab.idle.ends]
+en = "Not in use · shuts down in {time}"
+th = "ไม่มีใครใช้ · จะปิดใน {time}"
+
+[stage.colab.idle.keep]
+en = "Keep using"
+th = "ใช้ต่อ"
+
+[stage.colab.idle.warn]
+en = "Colab: {machine} shuts down in 5 minutes"
+th = "Colab: {machine} จะปิดในอีก 5 นาที"
+
+[stage.colab.idle.warn_why]
+en = "Nobody has used it for {time}. The files on it will be lost."
+th = "ไม่มีใครใช้มา {time} ไฟล์บนเครื่องจะหาย"
+
+[stage.colab.idle.gone]
+en = "Colab: {machine} was shut down"
+th = "Colab: ปิดเครื่อง {machine} แล้ว"
+
+[stage.colab.idle.gone_why]
+en = "Nobody had used it for {time}."
+th = "ไม่มีใครใช้มา {time}"
+
+[stage.colab.idle.gone_logs]
+en = "Nobody had used it for {time}. Its logs are in {folder}"
+th = "ไม่มีใครใช้มา {time} เก็บ log ไว้ที่ {folder}"
 
 [stage.colab.busy]
 en = "Colab is working on it…"

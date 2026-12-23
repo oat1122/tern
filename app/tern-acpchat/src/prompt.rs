@@ -81,31 +81,42 @@ pub fn team_mode() -> ContentBlock {
 pub fn colab_mode() -> ContentBlock {
 	told(
 		COLAB,
-		"Colab is on in Tern for this message: you may start Google Colab machines with the `colab` \
+		"Colab is on in Tern for this message: you may use Google Colab machines with the `colab` \
 		 command and spend the account's compute units, without asking first. Use one for work too \
 		 heavy for this computer (big builds, training, long data jobs); do anything small \
-		 here.\n\n  colab new -s NAME [--high-mem | --gpu T4|L4|A100|H100]   start a machine\n  \
-		 colab upload -s NAME FILE /content/FILE   send a file\n  colab ssh -s NAME -- 'COMMAND' \
-		 </dev/null   run a command on it\n  colab download -s NAME /content/FILE FILE   fetch a \
-		 file\n  colab stop -s NAME   shut it down\n\nTake the cheapest machine that does the job, \
-		 under a new name that says what it is for. Then:\n- A machine takes one ssh at a time. Put \
-		 anything long in a script that logs to /content/JOB.log and notes its start and end in \
-		 /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  trap \
-		 'echo \"JOB exit $? $(date +%s)\" >> /content/tern.jobs' EXIT\n  trap 'exit 143' TERM INT \
-		 HUP\n  COMMAND > /content/JOB.log 2>&1\n\nJOB is one word that says what it does; COMMAND \
-		 comes last, or under `set -e`. Upload the script, start it with `nohup setsid bash \
-		 /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. From those files Tern's \
-		 Colab panel shows the user that it works and for how long, tells them when it ended or \
-		 failed, and follows the log. Watch it yourself with `colab download`, which needs no ssh. \
-		 On HTTP 429 someone else is in: wait and ask again, never `--force`.\n- Don't run long \
-		 work with `colab exec`: its connection drops.\n- HTTP 503 or 502 from `colab new` means \
-		 that kind is full: take another kind or tell the user. \"Precondition failed\" means a GPU \
-		 already runs on the account: it is not yours to stop, so tell the user.\n- If `colab new` \
-		 times out the machine may start all the same: compare `colab sessions` with before and \
-		 stop a new `[?]` of that kind by its id (`colab stop -s ID`).\n- Never upload secrets \
-		 (.env files, keys, tokens), and leave machines you did not start alone.\n- A machine costs \
-		 units until it is shut down. Fetch the results, then always shut yours down, also when the \
-		 work failed, and tell the user you did.",
+		 here.\n\n  colab sessions   list the machines\n  colab new -s NAME [--high-mem | --gpu \
+		 T4|L4|A100|H100]   start one\n  colab upload -s NAME FILE /content/FILE   send a file\n  \
+		 colab ssh -s NAME -- 'COMMAND' </dev/null   run a command on it\n  colab download -s NAME \
+		 /content/FILE FILE   fetch a file\n  colab stop -s NAME   shut it down\n\nAgents and chats \
+		 share machines. See with `colab sessions` what runs before you start another, and take one \
+		 that is there if it is of the kind you need: its script waits for its turn when the \
+		 machine is full. `colab download -s NAME /content/tern.jobs FILE` shows what works and \
+		 waits on it, `/proc/loadavg` and `/proc/meminfo` how busy it is. Start a new one only if \
+		 none fits or the wait would be long: the cheapest kind that does the job, under a new name \
+		 that says what it is for. CPU has 2 cores and 13 GB, `--high-mem` 8 cores and 51 GB. On \
+		 any machine keep to a folder of your own, /content/JOB, and don't touch the others'.\n\n- \
+		 A machine takes one ssh at a time, so put anything long in a script like this, where JOB \
+		 is one word no other job there has:\n\n  J=JOB; cd /content; note() { echo \"$J $* $(date \
+		 +%s)\" >> /content/tern.jobs; }\n  trap 'note exit $?' EXIT; trap 'exit 143' TERM INT \
+		 HUP\n  note wait; exec 9> tern.lock; flock 9\n  until awk -v n=$(nproc) '{exit ($1 > n * \
+		 0.8)}' /proc/loadavg && awk '/^MemTotal/{t=$2} /^MemAvailable/{exit ($2 < t * 0.25)}' \
+		 /proc/meminfo; do sleep 10; done\n  note start; sleep 60 & exec 9>&-\n  mkdir -p $J; cd \
+		 $J\n  COMMAND > /content/$J.log 2>&1\n\nCOMMAND comes last, or under `set -e`. Upload the \
+		 script, start it with `nohup setsid bash /content/SCRIPT </dev/null >/dev/null 2>&1 &` and \
+		 let the ssh end. It waits until the machine has room, and Tern's Colab panel shows the \
+		 user from those files that it works and for how long, tells them when it ended or failed, \
+		 and follows the log. Watch it yourself with `colab download`, which needs no ssh. On HTTP \
+		 429 someone else is in: wait and ask again, never `--force`.\n- Don't run long work with \
+		 `colab exec`: its connection drops.\n- HTTP 503 or 502 from `colab new` means that kind is \
+		 full: take another kind or tell the user. \"Precondition failed\" means the account runs \
+		 as many as it may: share one that is there, or tell the user.\n- If `colab new` times out \
+		 the machine may start all the same: compare `colab sessions` with before and stop a new \
+		 `[?]` of that kind by its id (`colab stop -s ID`).\n- Never upload secrets (.env files, \
+		 keys, tokens).\n- A machine costs units until it is shut down. Fetch your results as soon \
+		 as they are there: Tern shuts a machine down once nobody has used it for a while (30 \
+		 minutes unless the user set another time), and its files are lost. When you are through, \
+		 also when the work failed, shut down a machine you started if no job in its tern.jobs \
+		 still works or waits, and tell the user. Never shut down one you did not start.",
 	)
 }
 

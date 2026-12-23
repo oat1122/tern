@@ -958,7 +958,7 @@ pub fn mount(app: &mut Tern) {
 						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><span ref={&mut team_count} class="tb-team-n"/><i class="tb-team-dot"/></button>
 					<button ref={&mut colab} class="icon-btn tb-colab" title={Command::Colab.title()}
 						aria-label="Colab" aria-haspopup="dialog" aria-expanded="false"
-						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/></button>
+						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/><i class="tb-team-dot"/></button>
 					<button ref={&mut problems} class="icon-btn tb-problems" title={Command::AgentProblems.title()}
 						aria-label={stencil_i18n::tr!("stage.problems.title")} aria-haspopup="dialog" aria-expanded="false"
 						on:click={|doc, _| super::defer(doc, |app| Command::AgentProblems.run(app))}><i:octagon-alert/><span ref={&mut problem_count} class="tb-problems-n none" aria-hidden="true"/></button>
