@@ -369,6 +369,8 @@ fn of_chat(pane: &Pane, chats: &mut HashMap<u64, Read>) -> Option<Job> {
 		(How::Trouble, Some(State::Error)) => tr!("stage.progress.failed").into_owned(),
 		(How::Trouble, _) => tr!("stage.progress.asks").into_owned(),
 		(How::Done, _) => tr!("stage.progress.done").into_owned(),
+		// The working row often says the step itself: name the chat then.
+		(How::Works, _) if read.says.is_empty() || read.says == plan.label => pane.label(),
 		(How::Works, _) => read.says.clone(),
 	};
 	let name = if how == How::Done {
