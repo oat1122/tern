@@ -157,6 +157,8 @@ versions (`src/changelog.rs`).
 - After a Rewind, an agent's `/` command sent first could reach it as plain text
 - `@file` followed by a comma or by Thai text without a space was not attached
 - Message times ignored a 24-hour system clock
+- Find in a chat counted hidden buttons such as Copy message
+- A failed command folded under "+2" looked like the others; its icon is now red
 - In lists that mix checkboxes with plain or numbered items, text fell below its checkbox and bullets went missing
 
 #### Tabs
