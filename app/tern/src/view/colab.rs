@@ -402,7 +402,7 @@ impl Machine {
 		if let Some(load) = self.load {
 			add(&format!("CPU {}%", load.percent));
 			if let Some((used, all)) = load.memory {
-				add(&tr!("stage.colab.memory", used, all));
+				add(&tr!("stage.colab.memory", used = used, all = all));
 			}
 		}
 		let open = || self.jobs.iter().filter(|job| job.end.is_none());
@@ -779,9 +779,9 @@ fn retire(app: &mut Tern, name: String, endpoint: String, rested: i64) {
 					let sub = match logs {
 						Some(dir) => {
 							let dir = dir.display().to_string();
-							tr!("stage.colab.idle.gone_logs", time, folder = dir.as_str())
+							tr!("stage.colab.idle.gone_logs", time = time, folder = dir.as_str())
 						},
-						None => tr!("stage.colab.idle.gone_why", time),
+						None => tr!("stage.colab.idle.gone_why", time = time),
 					};
 					tell(app, &id, ToastLevel::Info, text, sub);
 				},
@@ -1745,8 +1745,8 @@ fn sync(app: &mut Tern) {
 							<button class="tn-colab-kind" aria-pressed={pressed(i == pick)} on:click={Action::Pick(i)}>
 								<span class="tn-colab-n">{kind.name}</span>
 								if let Some((cores, memory, rate)) = kind.specs {
-									<span class="tn-colab-w">{tr!("stage.colab.specs", cores, memory)}</span>
-									<span class="tn-colab-w">{tr!("stage.colab.rate", rate)}</span>
+									<span class="tn-colab-w">{tr!("stage.colab.specs", cores = cores, memory = memory)}</span>
+									<span class="tn-colab-w">{tr!("stage.colab.rate", rate = rate)}</span>
 								}
 							</button>
 						}
@@ -1901,7 +1901,7 @@ fn span(minutes: u32) -> String {
 	match minutes {
 		0 => tr!("stage.colab.idle.never").into_owned(),
 		n if n % 60 == 0 => tr!("stage.colab.idle.hours", n = n / 60),
-		n => tr!("stage.colab.took.minutes", n),
+		n => tr!("stage.colab.took.minutes", n = n),
 	}
 }
 

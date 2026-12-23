@@ -340,6 +340,19 @@
 	}
 }
 
+/* Too narrow for a machine's name beside its buttons: they go below it. */
+@media (max-width: 560px) {
+	:host {
+		.tn-colab-r {
+			flex-wrap: wrap;
+			justify-content: flex-end;
+		}
+		.tn-colab-x {
+			flex-basis: calc(100% - 52px);
+		}
+	}
+}
+
 @keyframes tnColabLed {
 	0%,
 	100% {
