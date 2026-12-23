@@ -5,7 +5,7 @@
 //! [`transcript::entry`]):
 //!
 //! ```text
-//! let cx = Context { cwd: &cwd, now: now_ms(), terminal: &lookup, name, version, logo };
+//! let cx = Context { cwd: &cwd, now: now_ms(), terminal: &lookup, name, version, logo, hour12 };
 //! let view = View::new().main(main.nodes(&transcript, &cx)).dock(…);
 //! ```
 //!
@@ -30,6 +30,7 @@ pub mod welcome;
 
 use std::path::Path;
 
+use jiff::Zoned;
 use stencil_hash::HashMap;
 use tern_sdk::ui::{self, Node, Span};
 
@@ -77,6 +78,15 @@ pub struct Context<'a> {
 	pub version:  &'a str,
 	/// The welcome logo's blob id.
 	pub logo:     Option<&'a str>,
+	/// The user's clock counts 12 hours.
+	pub hour12:   bool,
+}
+
+/// The time of day of `at` as the user's clock shows it: `21:45`, with
+/// `hour12` `09:45 PM`.
+pub fn clock(at: &Zoned, hour12: bool) -> String {
+	let format = if hour12 { "%I:%M %p" } else { "%H:%M" };
+	at.strftime(format).to_string()
 }
 
 /// The `main` region's nodes, cached per entry revision.
@@ -422,6 +432,7 @@ mod tests {
 			name:     "Agent",
 			version:  "",
 			logo:     None,
+			hour12:   false,
 		};
 		let mut main = Main::new();
 		let entries = main.nodes(&t, &cx).child_nodes().len();

@@ -1028,6 +1028,10 @@ pub struct FontSystem {
 	registered_fallbacks:     HashMap<(char, FaceId, Presentation), Option<FaceId>>,
 	/// Cascade fallback: (codepoint, primary face, presentation) → face.
 	fallbacks:                HashMap<(u32, FaceId, Presentation), Option<FaceId>>,
+	/// Fallback face at a CSS weight and slant → its family's face there
+	/// ([`FontSystem::styled_fallback`]).
+	#[cfg(coretext)]
+	styled_fallbacks:         HashMap<(FaceId, u16, bool), Option<FaceId>>,
 	/// Registrations that changed what the cascade answers, and device
 	/// scale changes ([`FontSystem::cascade_generation`]).
 	cascade:                  u64,
@@ -1104,6 +1108,8 @@ impl FontSystem {
 			registered_faces: Vec::new(),
 			registered_fallbacks: HashMap::default(),
 			fallbacks: HashMap::default(),
+			#[cfg(coretext)]
+			styled_fallbacks: HashMap::default(),
 			cascade: 0,
 			device_scale: 1.0,
 			symbols: Symbols::Unregistered,
@@ -2031,8 +2037,14 @@ impl FontSystem {
 			return Resolved { face, synthetic, weight: primary.weight };
 		}
 		if let Some(face) = self.fallback(primary.face, ch, presentation)
-			&& self.suitability(face, cluster, presentation, strict) > best.map(|(_, score)| score)
+			&& let score = self.suitability(face, cluster, presentation, strict)
+			&& score > best.map(|(_, score)| score)
 		{
+			#[cfg(coretext)]
+			let face = self
+				.styled_fallback(face, primary.weight, italic)
+				.filter(|&styled| self.suitability(styled, cluster, presentation, strict) >= score)
+				.unwrap_or(face);
 			let synthetic = italic && !self.faces[face as usize].italic;
 			return Resolved { face, synthetic, weight: primary.weight };
 		}
@@ -2124,6 +2136,28 @@ impl FontSystem {
 		}
 		self.fallbacks.insert(key, found);
 		found
+	}
+
+	/// The face of fallback face `face`'s family for text of `weight` and
+	/// slant, cached. The cascade answers from the primary face's data, whose
+	/// variable weight it never sees, so it names the regular face for bold
+	/// text too. `None` where that face serves: a color face, one with a
+	/// weight axis, or a family without the style.
+	#[cfg(coretext)]
+	fn styled_fallback(&mut self, face: FaceId, weight: f32, italic: bool) -> Option<FaceId> {
+		let found = &self.faces[face as usize];
+		if found.color || found.wght.is_some() {
+			return None;
+		}
+		let key = (face, weight.round() as u16, italic);
+		if let Some(styled) = self.styled_fallbacks.get(&key) {
+			return *styled;
+		}
+		let width = found.width;
+		let styled =
+			backend::styled_sibling(self, face, weight, italic, width).filter(|&id| id != face);
+		self.styled_fallbacks.insert(key, styled);
+		styled
 	}
 
 	/// Tells the [`Self::on_missing`] hook of `ch`, which no face draws in
