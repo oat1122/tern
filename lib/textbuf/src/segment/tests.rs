@@ -213,3 +213,24 @@ fn rope_boundaries_equal_str_boundaries_across_leaves() {
 		assert_eq!(fwd, back);
 	}
 }
+
+#[test]
+fn backspace_takes_thai_marks_one_by_one_and_other_clusters_whole() {
+	let left = |s: &str| {
+		let rope = Rope::from(s);
+		let (mut at, mut left) = (s.len(), Vec::new());
+		while at > 0 {
+			let from = backspace(s, at);
+			assert_eq!(backspace(&rope, at), from, "in a rope");
+			at = from;
+			left.push(s[..at].to_owned());
+		}
+		left
+	};
+	assert_eq!(left("นี้"), ["นี", "น", ""]);
+	assert_eq!(left("น้ำ"), ["น้", "น", ""]);
+	assert_eq!(left("ຫຼື"), ["ຫຼ", "ຫ", ""], "Lao");
+	assert_eq!(left("ae\u{301}👍🏽"), ["ae\u{301}", "a", ""]);
+	assert_eq!(left("ก👩\u{200D}💻"), ["ก", ""]);
+	assert_eq!(left("ก\r\n"), ["ก", ""]);
+}

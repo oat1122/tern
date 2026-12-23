@@ -1053,7 +1053,8 @@ fn head(team: &Team, line: &Line) -> String {
 		| Said::Away
 		| Said::Restarted
 		| Said::Relieved
-		| Said::Spent => return who,
+		| Said::Spent
+		| Said::Talked => return who,
 		Said::Task(task) | Said::GoOn(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
@@ -1079,6 +1080,7 @@ fn event(line: &Line) -> Option<String> {
 		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
 		Said::Relieved => Some(tr!("stage.team.relieved", who = line.text.as_str())),
 		Said::Spent => Some(tr!("stage.team.units_spent").into_owned()),
+		Said::Talked => Some(tr!("stage.team.talked", count = line.text.as_str())),
 		_ => None,
 	}
 }

@@ -1297,7 +1297,7 @@ fn yank(ui: &mut stencil_ui::Document, root: NodeId) {
 fn step(text: &stencil_textbuf::Rope, at: usize, forward: bool, reach: Reach) -> usize {
 	use stencil_textbuf::segment;
 	match (reach, forward) {
-		(Reach::Grapheme, false) => segment::prev_grapheme(text, at),
+		(Reach::Grapheme, false) => segment::backspace(text, at),
 		(Reach::Grapheme, true) => segment::next_grapheme(text, at),
 		(Reach::Word, false) => segment::word_left(text, at),
 		(Reach::Word, true) => segment::word_right(text, at),

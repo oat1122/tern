@@ -205,6 +205,48 @@ fn a_paused_or_stopped_team_hands_nothing_over() {
 }
 
 #[test]
+fn the_user_is_heard_in_a_paused_team_and_before_the_others() {
+	let mut team = running(&[("Ann", "a")]);
+	let send = Act::Send { to: "Lead".into(), text: "which one?".into() };
+	team.act(ANN, send).expect("a question");
+	team.set_paused(true);
+	assert!(team.next_prompt(0).is_none(), "Ann waits for the user to resume");
+	assert!(team.say("all done?") && team.say("and the tests?"));
+	for said in ["all done?", "and the tests?"] {
+		let heard = team.next_prompt(0).expect("the user's words");
+		assert!(heard.contains(said) && heard.contains("is paused"), "{heard}");
+		team.observe(0, false);
+	}
+	assert!(team.next_prompt(0).is_none() && team.next_prompt(1).is_none());
+	assert!(team.say("go on then"));
+	team.set_paused(false);
+	let heard = team.next_prompt(0).expect("the user's words");
+	assert!(heard.contains("go on then") && !heard.contains("is paused"), "{heard}");
+	assert!(team.next_prompt(0).expect("Ann's").contains("which one?"));
+}
+
+#[test]
+fn a_team_that_only_talks_pauses_and_says_why_one_that_gets_tasks_done_does_not() {
+	let mut team = running(&[("Ann", "a"), ("Bob", "b")]);
+	let talk = |team: &mut Team, times: u32| {
+		for _ in 0..times {
+			let send = Act::Send { to: USER.into(), text: "still at it".into() };
+			team.act(ANN, send).expect("the user may always be told");
+		}
+	};
+	talk(&mut team, MAX_MESSAGES - 1);
+	done(&mut team, ANN, 1).expect("Ann's");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	talk(&mut team, MAX_MESSAGES - 1);
+	assert_eq!(team.phase, Phase::Running, "a task was done in between");
+	talk(&mut team, 3);
+	assert_eq!(team.phase, Phase::Paused);
+	assert_eq!(team.calls_user(), Some(Need::Paused));
+	let told = team.log.iter().filter(|line| line.said == Said::Talked);
+	assert_eq!(told.count(), 1);
+}
+
+#[test]
 fn the_tasks_of_an_agent_that_ended_wait_for_the_user() {
 	let mut team = running(&[("Ann", "a"), ("Bob", "a")]);
 	team.left(1);
@@ -677,9 +719,7 @@ mod alone {
 	#[test]
 	fn a_team_that_talks_without_end_sums_up_what_it_has() {
 		let mut team = alone(&[("Ann", "src/a"), ("Bob", "src/b")]);
-		done(&mut team, ANN, 1).expect("its task");
-		pass(&mut team, REVIEWER, 1).expect("in review");
-		let mut talk = || {
+		let talk = |team: &mut Team| {
 			while team.phase == Phase::Running {
 				let to = String::from("User");
 				team
@@ -688,8 +728,12 @@ mod alone {
 			}
 			assert!(team.see_to_itself());
 		};
-		talk();
-		talk();
+		talk(&mut team);
+		done(&mut team, ANN, 1).expect("its task");
+		pass(&mut team, REVIEWER, 1).expect("in review");
+		talk(&mut team);
+		assert_eq!(aside(&team), [], "it got on in between");
+		talk(&mut team);
 		assert_eq!(aside(&team), [2]);
 		hears(&mut team, LEAD, "Left for the user");
 		assert_eq!(team.phase, Phase::Finished);

@@ -22,9 +22,10 @@
 //! What keeps a team from running away: at most [`MAX_MEMBERS`] agents, none
 //! of which can add another; [`MAX_ROUNDS`] sent-back reviews and one reminder
 //! per task before it waits for the user; [`MAX_CHATTER`] messages between two
-//! agents without a task moving on; [`MAX_MESSAGES`] for the whole team before
-//! it pauses. Every message says which agent sent it and that it is not the
-//! user's word.
+//! agents without a task moving on; [`MAX_MESSAGES`] for the whole team without
+//! a task getting done before it pauses. The user's own words still reach a
+//! paused team ([`Team::say`]). Every message says which agent sent it and that
+//! it is not the user's word.
 //!
 //! A team the user let work by itself waits for nobody: [`alone`].
 
@@ -48,7 +49,8 @@ const MAX_TASKS: usize = 24;
 const MAX_ROUNDS: u8 = 2;
 /// Messages one agent may send another before a task has to move on.
 const MAX_CHATTER: u8 = 6;
-/// Messages between agents before the team pauses for the user.
+/// Messages between agents without a task getting done before the team pauses
+/// for the user.
 const MAX_MESSAGES: u32 = 120;
 /// What agents call the user in `tern team send`; no member has the name.
 const USER: &str = "User";
@@ -111,7 +113,8 @@ pub enum Phase {
 	Planning,
 	/// Tasks are handed out.
 	Running,
-	/// Nothing is handed over until the user resumes.
+	/// Nothing but the user's own messages is handed over until the user
+	/// resumes.
 	Paused,
 	/// Every task is done.
 	Finished,
@@ -289,13 +292,17 @@ pub struct Word {
 	pub text: String,
 	/// The user or a member wrote it: not a task or a word of the team's own.
 	letter:   bool,
+	/// The user wrote it: it is heard before what the others wrote, and in a
+	/// paused team too.
+	#[serde(default)]
+	user:     bool,
 	/// The task it says all there is to know of; 0: the lead's part.
 	task:     Option<u32>,
 }
 
 impl From<String> for Word {
 	fn from(text: String) -> Self {
-		Self { id: 0, text, letter: false, task: None }
+		Self { id: 0, text, letter: false, user: false, task: None }
 	}
 }
 
@@ -474,6 +481,8 @@ pub enum Said {
 	Relieved,
 	/// The Google Colab units of a team by itself are used up.
 	Spent,
+	/// The agents wrote each other this many messages and no task got done.
+	Talked,
 }
 
 /// The folder a team works in, as git has it.
@@ -544,7 +553,7 @@ pub struct Team {
 	last_id:     u32,
 	/// The number of the last message handed over ([`Word::id`]).
 	last_word:   u32,
-	/// Messages the agents sent each other.
+	/// Messages the agents sent each other since a task was done.
 	messages:    u32,
 	/// What went from one member's block to another's since the window last
 	/// showed it ([`crate::session::Session::take_letters`]).
@@ -865,6 +874,8 @@ impl Team {
 				let owner = self.tasks[at].owner;
 				self.tell(Some(me), Some(owner), Said::Passed(task), note.clone());
 				self.moved(at, TaskState::Done, note);
+				self.messages = 0;
+				self.got_on();
 				self.assign();
 				self.close();
 				Ok(format!("task {task} is done; end your turn"))
@@ -1015,9 +1026,7 @@ impl Team {
 		if to.trim().eq_ignore_ascii_case(USER) {
 			self.messages += 1;
 			self.tell(Some(me), None, Said::Words, text.to_owned());
-			if self.live() && self.messages >= MAX_MESSAGES {
-				self.halt();
-			}
+			self.talked();
 			return Ok(String::from("the user reads it in the team's room; don't wait for an answer"));
 		}
 		let to = self.named(to)?;
@@ -1048,9 +1057,7 @@ impl Team {
 			.push_back(Word { letter: true, ..text.into() });
 		self.letter(me, to);
 		self.stalled = false;
-		if self.messages >= MAX_MESSAGES {
-			self.halt();
-		}
+		self.talked();
 		Ok(format!("{} hears it after its current turn", self.members[to].name))
 	}
 
@@ -1070,9 +1077,10 @@ impl Team {
 			"The user writes in the team's room. Answer there with `tern team send {USER} \"…\"`, \
 			 and pass on to the others what concerns them.\n\n{text}"
 		);
-		self.members[to]
-			.queue
-			.push_back(Word { letter: true, ..text.into() });
+		let queue = &mut self.members[to].queue;
+		let at = queue.iter().position(|word| word.letter && !word.user);
+		let at = at.unwrap_or(queue.len());
+		queue.insert(at, Word { letter: true, user: true, ..text.into() });
 		self.stalled = false;
 		self.roused = false;
 		true
@@ -1163,6 +1171,18 @@ impl Team {
 			self.calls += 1;
 		}
 		self.phase = Phase::Paused;
+	}
+
+	/// Pauses a team whose agents only talk.
+	fn talked(&mut self) {
+		if self.live() && self.phase != Phase::Paused && self.messages >= MAX_MESSAGES {
+			if self.alone.is_some() {
+				// It sees to that itself, and no user has to resume it.
+				self.halt();
+				return;
+			}
+			self.pause_over(Said::Talked, MAX_MESSAGES.to_string());
+		}
 	}
 
 	/// The user lets blocked task `id` go on, with `note` for its builder.
@@ -1548,11 +1568,17 @@ impl Team {
 	/// from here. That it is between turns says it took up the last one.
 	pub fn next_prompt(&mut self, at: usize) -> Option<String> {
 		self.taken(at);
-		if !matches!(self.phase, Phase::Planning | Phase::Running) || self.members[at].gone {
+		if !self.live() || self.members[at].gone {
 			return None;
 		}
+		let paused = self.phase == Phase::Paused;
 		let member = &mut self.members[at];
-		let mut word = member.queue.pop_front()?;
+		let next = if paused {
+			member.queue.iter().position(|word| word.user)?
+		} else {
+			0
+		};
+		let mut word = member.queue.remove(next)?;
 		if word.id == 0 {
 			self.last_word += 1;
 			word.id = self.last_word;
@@ -1560,7 +1586,12 @@ impl Team {
 		member.asked = false;
 		member.busy = true;
 		member.reading = word.letter;
-		let prompt = format!("{}\n\n{}", word.text, tag(self.id, word.id));
+		let hint = if paused {
+			"\n\nThe team is paused: what you write to the others waits until the user resumes it."
+		} else {
+			""
+		};
+		let prompt = format!("{}{hint}\n\n{}", word.text, tag(self.id, word.id));
 		member.handed = Some(word);
 		Some(prompt)
 	}

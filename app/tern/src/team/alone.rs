@@ -9,7 +9,8 @@
 //! - One that still cannot, that is outside, or that changed what a user would
 //!   want to be asked about ([`crate::auto::guard`]), is put aside ([`Aside`])
 //!   and the others go on.
-//! - A team that talks without end or falls silent sums up what it has.
+//! - A team that only talks goes on once; if still no task gets done, or it
+//!   falls silent, it leaves what is open to the user and sums up the rest.
 
 use std::{borrow::Cow, fmt::Write as _};
 
@@ -57,7 +58,7 @@ pub struct Alone {
 	/// Its Google Colab units.
 	#[serde(default)]
 	pub units:    Units,
-	/// How often it went on past the most messages.
+	/// How often it went on past the most messages since a task was done.
 	extra:        u8,
 }
 
@@ -191,6 +192,13 @@ impl Team {
 		}
 		let approved = self.start_plan();
 		self.talk_over() || approved
+	}
+
+	/// A task is done: a team by itself may talk past the most messages again.
+	pub(super) fn got_on(&mut self) {
+		if let Some(alone) = &mut self.alone {
+			alone.extra = 0;
+		}
 	}
 
 	/// The part of a complete plan inside what was approved starts; the rest is
