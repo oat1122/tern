@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
 	composer::Attachment,
+	mentions,
 	model::{self, Entry, Tone, User},
 	osc, peers, prompt,
 	transcript::{End, drawable, now_ms},
@@ -424,8 +425,11 @@ impl App {
 				&& self.launch.agent.id == "claude"
 			{
 				let peers = peers::in_blocks(text, block_of);
-				if !peers.is_empty() {
-					built.blocks.push(prompt::blocks(&peers));
+				let gone: Vec<_> = mentions::find(text)
+					.filter(|chat| !peers.iter().any(|(block, _)| *block == chat.block))
+					.collect();
+				if !peers.is_empty() || !gone.is_empty() {
+					built.blocks.push(prompt::blocks(&peers, &gone));
 				}
 			}
 		}

@@ -202,10 +202,16 @@ fn order(records: &mut Vec<Record>) {
 	records.truncate(CAP);
 }
 
-/// `<state_dir>/sessions/<agent>.json`, the agent id kept to file-name-safe
-/// characters.
+/// `<state_dir>/sessions/<agent>.json`.
 fn file_path(state_dir: &Path, agent: &str) -> PathBuf {
-	let name: String = agent
+	state_dir
+		.join("sessions")
+		.join(format!("{}.json", file_name(agent)))
+}
+
+/// Agent id `agent` kept to characters safe in a file's name.
+pub fn file_name(agent: &str) -> String {
+	agent
 		.chars()
 		.map(|c| {
 			if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
@@ -214,8 +220,7 @@ fn file_path(state_dir: &Path, agent: &str) -> PathBuf {
 				'_'
 			}
 		})
-		.collect();
-	state_dir.join("sessions").join(format!("{name}.json"))
+		.collect()
 }
 
 #[cfg(test)]

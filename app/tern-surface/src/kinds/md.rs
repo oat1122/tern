@@ -52,7 +52,9 @@
 //! to them stay links (other unknown schemes draw as their text) and wear
 //! `a[data-claimed]`, and a click on one sends the `md` node `link=<href>`
 //! instead of opening it ([`claim_links`]). omp's extension links
-//! (`registerLinkScheme`) ride on this.
+//! (`registerLinkScheme`) ride on this. One to another chat
+//! (`chat://<block>/<sign>`) draws as that chat's chip (`.sf-chat`) and opens
+//! nothing.
 //!
 //! A mark with an `expansion` (the whole text a collapsed paste stands for,
 //! omp's `📄 #3`) is a button (`span.sf-pasted`): a click asks the host to
@@ -1161,12 +1163,25 @@ fn claim_links(ui: &mut Document, root: NodeId, links: &Schemes) {
 	let mut stack = vec![root];
 	while let Some(n) = stack.pop() {
 		if ui.node(n).tag() == Some(Tag::A)
-			&& ui
+			&& let Some(href) = ui
 				.attr(n, "href")
 				.and_then(|v| v.text())
-				.is_some_and(|href| links.claims(&href))
+				.map(Cow::into_owned)
+			&& links.claims(&href)
 		{
-			ui.set_attr(n, "data-claimed", "");
+			if let Some(icon) = chat_sign(&href).and_then(crate::icons::named) {
+				// The chat's chip, as in the composer it was written in: nothing
+				// to open.
+				ui.remove_attr(n, "href");
+				if !ui.has_class(n, "sf-chat") {
+					ui.add_class(n, "sf-chat");
+					let name = ui.children(n).first().copied();
+					let icon = super::chips::append_icon(ui, n, icon);
+					ui.insert_before(n, icon, name);
+				}
+			} else {
+				ui.set_attr(n, "data-claimed", "");
+			}
 			ui.remove_attr(n, "title");
 		}
 		stack.extend_from_slice(ui.children(n));
@@ -1460,6 +1475,13 @@ fn prose_spans(ui: &mut Document, el: NodeId, spans: Vec<Span>, linked: bool) {
 		}
 	}
 	flush(ui, run);
+}
+
+/// The sign of the chat `href` names (`chat://<block>/<sign>`): an icon's
+/// name.
+fn chat_sign(href: &str) -> Option<&str> {
+	let (_, sign) = href.strip_prefix("chat://")?.split_once('/')?;
+	(!sign.is_empty()).then_some(sign)
 }
 
 /// The fleet item a mention's `href` names: the id after `agent://` or

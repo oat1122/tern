@@ -116,6 +116,14 @@
 		}
 	}
 
+	/* a chat's sign (tern-icons `Sign`) is a tile in colors of its own, which no
+   state recolors: it stands a little larger than a symbol, and its state is
+   the badge on its corner alone, a working one's included */
+	.tn-face.sign {
+		width: 1.2em;
+		height: 1.2em;
+	}
+
 	/* ---------- state (deck.rs Mark): --st is the color of an icon's pane's
    state, the most pressing one: its program working --accent, pulsing
    (below), and any other running command --accent, still (deck.rs
@@ -146,7 +154,7 @@
    ahead of the face after it (--ahead, tabbar.rs), so the one beside the
    title keeps the beat. The gloss sweeps in 450 ms and holds still between
    sweeps. */
-	.tn-face[data-st='working']:not([data-still]) {
+	.tn-face[data-st='working']:not([data-still], .sign) {
 		animation: tnFaceLive 2.4s ease-in-out infinite;
 		animation-delay: calc(var(--ahead, 0) * -200ms);
 	}
@@ -308,8 +316,11 @@
 			background: var(--tn-bg-2, var(--bg-2));
 			box-shadow: inset 0 0 0 1.5px var(--st);
 		}
-		&[data-st='working']::after {
+		&[data-st='working']:not(.sign)::after {
 			display: none;
+		}
+		&.sign[data-st='working']:not([data-still])::after {
+			animation: tnStLive 2.4s ease-in-out infinite;
 		}
 	}
 	/* the card's faces hold still (no tnFaceLive): it shows while you read it */

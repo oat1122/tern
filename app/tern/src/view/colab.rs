@@ -150,6 +150,8 @@ struct Told {
 	round: u32,
 	/// What the panel shows; `None` from a look while it was closed.
 	seen:  Option<Seen>,
+	/// What the machines that run are called.
+	names: Vec<String>,
 	news:  Vec<News>,
 }
 
@@ -412,6 +414,7 @@ pub(super) fn watch(app: &mut Tern) {
 			if let Some(seen) = told.seen {
 				found(app, seen, told.round);
 			}
+			app.session.team_machines(&told.names);
 			for news in told.news {
 				announce(app, news);
 			}
@@ -711,8 +714,8 @@ fn has_machines() -> bool {
 /// Looks once, against the machines `known` from the look before, and tells
 /// what it found; false once nobody listens.
 fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -> bool {
-	let show = |seen, news| tell(Told { round: look.round, seen, news });
-	let failed = |seen| !look.open || show(Some(seen), Vec::new());
+	let show = |seen, names, news| tell(Told { round: look.round, seen, names, news });
+	let failed = |seen| !look.open || show(Some(seen), Vec::new(), Vec::new());
 	let path = crate::agents::login_path();
 	let Some(colab) = stencil_os::path::which("colab", &path, None) else {
 		return failed(Seen::Missing);
@@ -740,7 +743,7 @@ fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -
 		Seen::Account(Account { machines: machines.to_vec(), units: left.clone() })
 	};
 	// The jobs take a download each: the machines show before.
-	if look.open && !show(Some(account(&machines)), Vec::new()) {
+	if look.open && !show(Some(account(&machines)), Vec::new(), Vec::new()) {
 		return false;
 	}
 	for machine in &mut machines {
@@ -753,11 +756,15 @@ fn look_at(look: Look, known: &mut Vec<Machine>, tell: &impl Fn(Told) -> bool) -
 	}
 	let news = news(known, &machines);
 	let seen = look.open.then(|| account(&machines));
+	let names: Vec<_> = machines
+		.iter()
+		.filter_map(|machine| machine.name.clone())
+		.collect();
 	// One never read is not known yet, or what it noted long ago would be news
 	// once it is.
 	machines.retain(|machine| machine.read);
 	*known = machines;
-	(seen.is_none() && news.is_empty()) || show(seen, news)
+	(seen.is_none() && names.is_empty() && news.is_empty()) || show(seen, names, news)
 }
 
 /// What the jobs on machine `name` noted, nothing before the first one;

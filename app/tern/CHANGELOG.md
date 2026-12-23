@@ -25,11 +25,15 @@ versions (`src/changelog.rs`).
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
 - **Agent team**: agents plan, build and review one goal together; watch them at their desks, read their chat and write to them (the Agent team button in the tab bar)
+- An Agent team goes on by itself after Tern was closed or an agent crashed: chats resume, and what was decided, tried and checked is kept per task
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
-- Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan first
+- **The team's lead picks its members**: it knows what each installed agent is good at (Codex and Antigravity make images, Claude doesn't) and gives each a name, model and effort that fit its part
+- Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
 - An ACP chat's agent runs heavy work on Google Colab once `colab` is installed, unless you turn Colab off in the + menu
 - **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; its arrow or Ctrl+T folds them to the current step, and Tern gives a list to agents that have none
+- **Chats in `@`**: type `@` in a Claude chat to name another open one; it lists what each said last, lights its block or tab, and puts a chip in the prompt (macOS and Linux)
+- **A sign for every chat**: each agent chat wears its own object and color on its tab, in the `@` list and on its messages, and keeps it; change it under Sign in the block's menu
 - **Block numbers in prompts**: tell a Claude chat to write to another by the number Copy pane ID gives, and it finds the chat (macOS and Linux)
 - **Problems agents found**: agents keep the errors they come across on a list per project; read it from the tab bar and start an agent on one or all
 - `tern problem` lists the project's problems, adds one or marks one fixed from a shell

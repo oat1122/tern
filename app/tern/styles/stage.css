@@ -463,6 +463,17 @@
 		box-shadow: inset 0 0 0 1.5px rgb(from var(--ink-pen) r g b/55%);
 		animation: tnBell 0.5s var(--ease) forwards;
 	}
+	/* the chat another one's `@` list stands on (view/pointing.rs): its edge in the page's ink, for as long as it does */
+	.tn-pane[data-pointed] .tn-body::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 6;
+		pointer-events: none;
+		border-radius: inherit;
+		background: rgb(from var(--t1) r g b/5%);
+		box-shadow: inset 0 0 0 2px rgb(from var(--t1) r g b/60%);
+	}
 	@keyframes tnBell {
 		from {
 			opacity: 1;

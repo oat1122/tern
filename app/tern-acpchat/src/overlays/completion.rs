@@ -1,20 +1,23 @@
 //! Completions for the composer (← Hermes `completion.tsx`): `/` at the
 //! start of the draft lists local and agent commands, a `/name` further on the
-//! agent's (its skills); an `@token` lists the working directory's files. A
+//! agent's (its skills); an `@token` lists the other chats open in Tern
+//! ([`crate::chats`]), then the working directory's files. A
 //! caret-anchored list (`omp.autocomplete`): ↑/↓ move, Tab accepts, Enter
 //! accepts a row that changes the token (else the draft is sent), Esc closes.
 //! Once the draft reads `/command ` and the agent's command takes input, its
 //! `input.hint` shows as ghost text until an argument is typed.
 
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 use stencil_acp::acp;
 use stencil_textbuf::trigger::{self, Start};
 use tern_sdk::{Key, Node, ui};
 
 use crate::{
+	chats::{self, ChatState, OpenChat},
 	composer::Composer,
 	files::Files,
+	mentions,
 	msg::Msg,
 	overlay::{Action, item_key},
 };
@@ -33,8 +36,63 @@ struct Row {
 	label:  String,
 	/// A dim second column.
 	detail: Option<String>,
+	/// What it says at its end.
+	value:  Option<String>,
 	/// Its icon.
-	icon:   &'static str,
+	icon:   Cow<'static, str>,
+	/// The chat it stands for (`<agent>:<session>`).
+	chat:   Option<String>,
+}
+
+impl Row {
+	/// The row of `chat`: by its sign, then what it said last, its name
+	/// (`placed`: and its folder) and what it is at.
+	fn of(chat: &OpenChat, placed: bool) -> Self {
+		let name = mentions::short(&chat.name);
+		let detail = if placed && !chat.place.is_empty() {
+			format!("{name} · {}", chat.place)
+		} else {
+			name.clone()
+		};
+		let state = match chat.state {
+			ChatState::Idle => stencil_i18n::tr!("overlays_completion.chat_idle"),
+			ChatState::Working => stencil_i18n::tr!("overlays_completion.chat_working"),
+			ChatState::Waiting => stencil_i18n::tr!("overlays_completion.chat_waiting"),
+		};
+		let last = chats::last_line(&chat.last);
+		Self {
+			text:   format!("{} ", mentions::token(&chat.name, chat.block, &chat.sign)),
+			detail: (last.is_some() || placed).then_some(detail),
+			label:  last.unwrap_or(name),
+			value:  Some(state.into_owned()),
+			icon:   chat.sign.clone().into(),
+			chat:   Some(chat.chat.clone()),
+		}
+	}
+}
+
+/// Whether typing `query` looks for `chat`: by its name, what it said last or
+/// its sign.
+fn finds(chat: &OpenChat, query: &str) -> bool {
+	let query = query.to_lowercase();
+	[&chat.name, &chat.sign_name]
+		.into_iter()
+		.map(|text| text.to_lowercase())
+		.chain(chats::last_line(&chat.last).map(|text| text.to_lowercase()))
+		.any(|text| text.contains(&query))
+}
+
+/// The `@` before the caret at the end of `before`, and whether only a chat can
+/// follow it: a file's needs a space before it, while Thai and Chinese are
+/// written without.
+fn mention(before: &str) -> Option<(trigger::Match<'_>, bool)> {
+	let find = |start| trigger::find(before, before.len(), "@", start, None);
+	if let Some(found) = find(Start::Token) {
+		return Some((found, false));
+	}
+	let found = find(Start::Anywhere)?;
+	let prior = before[..found.range.start].chars().next_back()?;
+	(!prior.is_ascii()).then_some((found, true))
 }
 
 /// The composer's completion list.
@@ -44,6 +102,8 @@ pub struct Completion {
 	rows:     Vec<Row>,
 	/// The highlighted row.
 	selected: usize,
+	/// The user moved the highlight since the rows' text was typed.
+	moved:    bool,
 	/// The text before the caret the rows answer.
 	before:   String,
 	/// Where an accepted row replaces the text before the caret (bytes).
@@ -97,15 +157,17 @@ impl Completion {
 	}
 
 	/// Looks again when the text before `composer`'s caret changed:
-	/// `commands` (`(name, description)`) for a leading `/`, the files of
-	/// `cwd` for an `@token`. `agent` is the agent's command list: a `/name`
-	/// after other text lists it, as only the agent reads that one, and a
-	/// draft reading `/name ` for one with `input.hint` ghosts the hint.
+	/// `commands` (`(name, description)`) for a leading `/`, the open `chats`
+	/// and the files of `cwd` for an `@token`. `agent` is the agent's command
+	/// list: a `/name` after other text lists it, as only the agent reads that
+	/// one, and a draft reading `/name ` for one with `input.hint` ghosts the
+	/// hint.
 	pub fn update(
 		&mut self,
 		composer: &Composer,
 		commands: &[(String, String)],
 		agent: &[acp::AvailableCommand],
+		chats: &[OpenChat],
 		files: &mut Files,
 		cwd: &Path,
 	) {
@@ -114,6 +176,12 @@ impl Completion {
 			return;
 		}
 		self.asked = Some(before.to_owned());
+		// The chats came in while the list was open: what the user stands on
+		// stays under Enter.
+		let kept = (self.moved && self.before == before)
+			.then(|| self.rows.get(self.selected).map(|row| row.text.clone()))
+			.flatten();
+		self.moved = kept.is_some();
 		self.rows.clear();
 		self.selected = 0;
 		self.hint = input_hint(before, agent);
@@ -153,23 +221,33 @@ impl Completion {
 					text:   format!("/{} ", hit.item.0),
 					label:  hit.item.0.clone(),
 					detail: (!hit.item.1.is_empty()).then(|| hit.item.1.clone()),
-					icon:   "slash",
+					value:  None,
+					icon:   "slash".into(),
+					chat:   None,
 				})
 				.collect();
 			self.from = start;
 			query.clone_into(&mut self.query);
 		} else {
-			let Some(found) = trigger::find(before, before.len(), "@", Start::Token, None) else {
+			let Some((found, only_chats)) = mention(before) else {
 				return;
 			};
 			let start = found.range.start;
 			let query = found.query;
-			let ranked =
-				stencil_textbuf::fuzzy::rank(files.list(cwd).iter(), query, |path| path.as_str());
-			self.rows = ranked
-				.into_iter()
-				.take(LIMIT)
-				.map(|hit| Row {
+			let twice = |chat: &OpenChat| chats.iter().filter(|c| c.name == chat.name).count() > 1;
+			self.rows = chats
+				.iter()
+				.filter(|chat| finds(chat, query))
+				.map(|chat| Row::of(chat, twice(chat)))
+				.collect();
+			let ranked = if only_chats {
+				Vec::new()
+			} else {
+				stencil_textbuf::fuzzy::rank(files.list(cwd).iter(), query, |path| path.as_str())
+			};
+			self
+				.rows
+				.extend(ranked.into_iter().take(LIMIT).map(|hit| Row {
 					text:   if hit.item.contains(char::is_whitespace)
 						|| hit.item.contains(['\\', '\'', '"'])
 					{
@@ -179,13 +257,14 @@ impl Completion {
 					},
 					label:  hit.item.clone(),
 					detail: None,
+					value:  None,
 					icon:   if hit.item.ends_with('/') {
-						"folder"
+						"folder".into()
 					} else {
-						"file"
+						"file".into()
 					},
-				})
-				.collect();
+					chat:   None,
+				}));
 			self.from = start;
 			query
 				.rsplit('/')
@@ -194,6 +273,25 @@ impl Completion {
 				.clone_into(&mut self.query);
 		}
 		before.clone_into(&mut self.before);
+		let kept = kept.and_then(|text| self.rows.iter().position(|row| row.text == text));
+		self.selected = kept.unwrap_or(0);
+	}
+
+	/// Whether the caret stands in an `@token`, which lists the open chats.
+	pub fn wants_chats(composer: &Composer) -> bool {
+		mention(&composer.text[..byte_at(&composer.text, composer.cursor)]).is_some()
+	}
+
+	/// The open chats changed: an open `@` list looks again.
+	pub fn chats_changed(&mut self) {
+		if self.asked.as_deref().is_some_and(|s| s.contains('@')) {
+			self.asked = None;
+		}
+	}
+
+	/// The chat the highlight stands on.
+	pub fn pointed(&self) -> Option<&str> {
+		self.rows.get(self.selected)?.chat.as_deref()
 	}
 
 	/// Agents may advertise commands after the user has already typed `/`.
@@ -238,6 +336,7 @@ impl Completion {
 			return false;
 		}
 		let count = self.rows.len();
+		self.moved |= key.is("up") || key.is("down");
 		if key.is("up") {
 			self.selected = (self.selected + count - 1) % count;
 			true
@@ -271,6 +370,7 @@ impl Completion {
 			Action::Select(item) => {
 				if let Ok(i) = item_key(item).parse::<usize>() {
 					self.selected = i;
+					self.moved = true;
 				}
 			},
 			Action::Activate(item) => {
@@ -307,9 +407,12 @@ impl Completion {
 		let list_id = format!("layer.{KEY}.select.list");
 		let msg = |action: Action| Msg::Overlay(KEY.to_owned(), action);
 		let rows = self.rows.iter().enumerate().map(|(i, r)| {
-			let mut item = ui::item(r.label.as_str()).key(i).icon(r.icon);
+			let mut item = ui::item(r.label.as_str()).key(i).icon(r.icon.as_ref());
 			if let Some(detail) = &r.detail {
 				item = item.detail(ui::span(detail.as_str()).style("dim"));
+			}
+			if let Some(value) = &r.value {
+				item = item.value(value.as_str());
 			}
 			item
 		});
@@ -369,7 +472,7 @@ mod tests {
 		let mut completion = Completion::default();
 		let composer = composer(text);
 		let commands = [("review".to_owned(), "Review a file".to_owned())];
-		completion.update(&composer, &commands, &agent(), &mut Files::default(), Path::new("/"));
+		completion.update(&composer, &commands, &agent(), &[], &mut Files::default(), Path::new("/"));
 		completion.ghost(&composer)
 	}
 
@@ -385,12 +488,12 @@ mod tests {
 	fn a_dashed_skill_name_finds_its_namespaced_command_and_late_commands_reopen_the_list() {
 		let mut completion = Completion::default();
 		let composer = composer("/ck-co");
-		completion.update(&composer, &[], &[], &mut Files::default(), Path::new("/"));
+		completion.update(&composer, &[], &[], &[], &mut Files::default(), Path::new("/"));
 		assert!(!completion.is_open(), "the agent listed nothing yet");
 		let commands =
 			[("ck:cook".to_owned(), "Cook".to_owned()), ("cost".to_owned(), String::new())];
 		completion.commands_changed();
-		completion.update(&composer, &commands, &[], &mut Files::default(), Path::new("/"));
+		completion.update(&composer, &commands, &[], &[], &mut Files::default(), Path::new("/"));
 		assert_eq!(completion.rows.first().map(|r| r.label.as_str()), Some("ck:cook"));
 	}
 
@@ -400,7 +503,7 @@ mod tests {
 			let mut completion = Completion::default();
 			let mut composer = composer(text);
 			let own = [("model".to_owned(), String::new())];
-			completion.update(&composer, &own, &agent(), &mut Files::default(), Path::new("/"));
+			completion.update(&composer, &own, &agent(), &[], &mut Files::default(), Path::new("/"));
 			completion
 				.key_press(&Key::named("tab"), &mut composer)
 				.then_some(composer.text)
@@ -422,11 +525,85 @@ mod tests {
 		std::fs::write(root.join("a.mp3 notes.pdf"), b"%PDF").unwrap();
 		let mut composer = composer("see @notes");
 		let mut completion = Completion::default();
-		completion.update(&composer, &[], &[], &mut Files::default(), root);
+		completion.update(&composer, &[], &[], &[], &mut Files::default(), root);
 		assert!(completion.key_press(&Key::named("tab"), &mut composer));
 		let prompt =
 			crate::prompt::build(&composer.text, root, Vec::new(), &acp::PromptCapabilities::new());
 		assert!(matches!(prompt.media.as_slice(), [file] if file.name == "a.mp3 notes.pdf"));
+	}
+
+	/// Chats named after `names`, the first in block 5000000001.
+	fn open(names: &[&str]) -> Vec<OpenChat> {
+		let chat = |(i, name): (usize, &&str)| OpenChat {
+			block:     5_000_000_001 + i as u64,
+			chat:      format!("claude:{i}"),
+			name:      (*name).to_owned(),
+			sign:      "sign-teal-anchor".to_owned(),
+			sign_name: "Teal anchor".to_owned(),
+			state:     ChatState::Idle,
+			last:      format!("Done with {i}."),
+			place:     format!("folder{i}"),
+		};
+		names.iter().enumerate().map(chat).collect()
+	}
+
+	#[test]
+	fn at_lists_the_open_chats_before_the_files_and_names_the_one_accepted() {
+		let dir = tempfile::tempdir().unwrap();
+		std::fs::write(dir.path().join("docs.md"), b"x").unwrap();
+		let chats = open(&["Fix", "Docs"]);
+		let mut completion = Completion::default();
+		let mut look = |text: &str| {
+			let composer = composer(text);
+			completion.update(&composer, &[], &[], &chats, &mut Files::default(), dir.path());
+			let labels: Vec<_> = completion.rows.iter().map(|r| r.label.clone()).collect();
+			(labels, completion.pointed().map(str::to_owned))
+		};
+		let (labels, pointed) = look("tell @");
+		assert_eq!(labels, ["Done with 0.", "Done with 1.", "docs.md"]);
+		assert_eq!(pointed.as_deref(), Some("claude:0"));
+		assert_eq!(look("tell @docs").0, ["Done with 1.", "docs.md"]);
+		assert_eq!(look("tell @anchor").0, ["Done with 0.", "Done with 1."]);
+		assert_eq!(look("ส่งให้@").0, ["Done with 0.", "Done with 1."], "Thai has no spaces");
+		assert!(look("me@example").0.is_empty());
+
+		let mut composer = composer("tell @docs");
+		completion.update(&composer, &[], &[], &chats, &mut Files::default(), dir.path());
+		assert!(completion.key_press(&Key::named("enter"), &mut composer));
+		assert_eq!(composer.text, "tell [Docs](chat://5000000002/sign-teal-anchor) ");
+	}
+
+	#[test]
+	fn chats_that_come_in_late_leave_the_highlight_where_the_user_moved_it() {
+		let composer = composer("@");
+		let mut completion = Completion::default();
+		let mut chats = open(&["One", "Two"]);
+		let nowhere = Path::new("/nowhere");
+		completion.update(&composer, &[], &[], &[], &mut Files::default(), nowhere);
+		completion.chats_changed();
+		completion.update(&composer, &[], &[], &chats, &mut Files::default(), nowhere);
+		assert_eq!(completion.pointed(), Some("claude:0"));
+		completion.key_press(&Key::named("down"), &mut Composer::new(History::default()));
+		chats.remove(0);
+		completion.chats_changed();
+		completion.update(&composer, &[], &[], &chats, &mut Files::default(), nowhere);
+		assert_eq!(completion.pointed(), Some("claude:1"));
+	}
+
+	#[test]
+	fn two_chats_of_one_name_show_their_folders() {
+		let rows: Vec<_> = {
+			let mut completion = Completion::default();
+			let chats = open(&["Docs", "Docs", "Fix"]);
+			let nowhere = Path::new("/nowhere");
+			completion.update(&composer("@"), &[], &[], &chats, &mut Files::default(), nowhere);
+			completion
+				.rows
+				.into_iter()
+				.filter_map(|r| r.detail)
+				.collect()
+		};
+		assert_eq!(rows, ["Docs · folder0", "Docs · folder1", "Fix"]);
 	}
 
 	#[test]
@@ -435,10 +612,10 @@ mod tests {
 		let mut composer = composer("/rev");
 		let commands = [("review".to_owned(), "Review a file".to_owned())];
 		let agent = agent();
-		completion.update(&composer, &commands, &agent, &mut Files::default(), Path::new("/"));
+		completion.update(&composer, &commands, &agent, &[], &mut Files::default(), Path::new("/"));
 		assert!(completion.key_press(&Key::named("tab"), &mut composer));
 		assert_eq!(composer.text, "/review ");
-		completion.update(&composer, &commands, &agent, &mut Files::default(), Path::new("/"));
+		completion.update(&composer, &commands, &agent, &[], &mut Files::default(), Path::new("/"));
 		assert_eq!(completion.ghost(&composer), "file to review");
 	}
 }

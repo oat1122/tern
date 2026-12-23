@@ -9,6 +9,12 @@
 //! ends it. Completions, failed commands ([`inbox::command_failed`], a
 //! banner's) and bells never come here; panes of a muted tab neither.
 //!
+//! An agent team waits on you too ([`crate::team::Team::calls_user`]): for its
+//! plan's approval, given right on the card ([`Needs::approve`]), for the
+//! answer a stuck task needs, typed there too, one task at a time
+//! ([`Needs::reply`]), or for a look at what stopped it. The pane is its
+//! lead's.
+//!
 //! Each item has a [`Group`] (what kind of answer it wants), the document
 //! time the window first saw it (callers pass `now`: never the wall clock),
 //! and what the user did with it:
@@ -43,6 +49,7 @@ use crate::{
 	attention::{self, Answer, AskKind, Prompt},
 	inbox::{self, Kind},
 	session::{Alert, Session},
+	team::Need,
 };
 
 /// How long a card answered in place says so before it leaves (ms).
@@ -112,13 +119,15 @@ pub enum Key {
 	Waits(u64),
 	/// Pane N's inbox entry of this kind says it failed.
 	Failed(u64, Kind),
+	/// The agent team of pane N waits on you for this.
+	Team(u64, Need),
 }
 
 impl Key {
 	/// Its pane.
 	pub const fn pane(self) -> u64 {
 		match self {
-			Self::Waits(pane) | Self::Failed(pane, _) => pane,
+			Self::Waits(pane) | Self::Failed(pane, _) | Self::Team(pane, _) => pane,
 		}
 	}
 }
@@ -193,21 +202,23 @@ pub struct Item {
 	/// ([`Needs::send_return`]).
 	pub notice:   bool,
 	/// Text typed into its terminal can answer it ([`Needs::reply`]): it
-	/// waits on no structured prompt.
+	/// waits on no structured prompt. Or its team's task goes on with it.
 	pub reply:    bool,
 	/// When the window first saw it (document clock, ms).
 	pub since:    f64,
 	/// When its inbox entry last happened (a failure's "4m ago"); `None` for
 	/// a wait and in headless runs.
 	pub at:       Option<Instant>,
-	/// Its inbox entry (a failure's: dismissing the card dismisses it).
+	/// Its inbox entry (a failure's: dismissing the card dismisses it), or
+	/// which of its team's calls it is ([`crate::team::Team::calls`]).
 	pub seq:      Option<u64>,
 	/// Put off for later: off the stage until its pane asks again.
 	pub later:    bool,
 	/// Snoozed: off the stage until this document time (ms).
 	pub snoozed:  Option<f64>,
 	/// Its pane is focused in sight: a failure is off the stage while it
-	/// stays so; a wait once you answer it there ([`Needs::attend`]).
+	/// stays so; a wait once you answer it there ([`Needs::attend`]). A
+	/// team's: its room shows, which says it itself.
 	pub in_sight: bool,
 	/// Answered from its card.
 	pub answered: Option<Answered>,
@@ -229,7 +240,7 @@ impl Item {
 		let said = !matches!(self.answered, Some(Answered::Gone));
 		match shelf {
 			Shelf::Stage => {
-				let seen = self.in_sight && (self.attended || matches!(self.key, Key::Failed(..)));
+				let seen = self.in_sight && (self.attended || !matches!(self.key, Key::Waits(_)));
 				said && !self.later && self.snoozed.is_none() && !seen
 			},
 			Shelf::Center => said,
@@ -320,14 +331,16 @@ struct Fresh {
 #[derive(Debug, Default)]
 pub struct Needs {
 	/// Every item, live or saying it was answered.
-	items:   Vec<Item>,
+	items:    Vec<Item>,
 	/// The programs reporting no status that wait on a notification.
-	notices: Vec<Notice>,
+	notices:  Vec<Notice>,
 	/// Inbox entries numbered below it were read already.
-	next:    u64,
+	next:     u64,
+	/// The team's room shows, as of the coming sync.
+	pub room: bool,
 	/// The structured prompt each waiting pane's live surface held when last
 	/// read: a sync reads a surface again only once its document changed.
-	asked:   stencil_hash::HashMap<u64, Asked>,
+	asked:    stencil_hash::HashMap<u64, Asked>,
 }
 
 /// The prompt a pane's live surface `surface` asked at one revision of its
@@ -475,6 +488,36 @@ impl Needs {
 			seen.push(fresh.key);
 			changed |= self.put(fresh, false, now);
 		}
+		for team in &s.team {
+			let Some(need) = team.calls_user() else {
+				continue;
+			};
+			// Its lead's pane, or once that is gone another member's.
+			let mut panes = team.members.iter().map(|m| m.pane);
+			let Some(pane) = panes.find(|&id| s.pane(id).is_some() && !muted(s, id)) else {
+				continue;
+			};
+			let stuck = team.blocked().filter(|_| need == Need::Blocked);
+			let fresh = Fresh {
+				key:      Key::Team(pane, need),
+				group:    if need == Need::Approval {
+					Group::Plans
+				} else {
+					Group::Waiting
+				},
+				alert:    Alert::Waiting,
+				title:    need.words().into_owned(),
+				prompt:   None,
+				notice:   false,
+				reply:    stuck.is_some_and(|task| team.can_go_on(task)),
+				at:       None,
+				// The next stuck task asks anew once this one is answered.
+				seq:      Some(team.calls() << 32 | stuck.map_or(0, |task| u64::from(task.id))),
+				in_sight: self.room,
+			};
+			seen.push(fresh.key);
+			changed |= self.put(fresh, false, now);
+		}
 		let before = self.items.len();
 		self.items.retain_mut(|item| {
 			if item.live && !seen.contains(&item.key) {
@@ -574,8 +617,12 @@ impl Needs {
 					stacks.len() - 1
 				});
 			let cards = &mut stacks[at].cards;
-			let fold = fold(&item.title);
 			let pane = item.key.pane();
+			// Two teams ask the same words about different plans.
+			let fold = match item.key {
+				Key::Team(..) => format!("team {pane}"),
+				_ => fold(&item.title),
+			};
 			match cards
 				.iter_mut()
 				.find(|c| c.fold == fold && !c.keys.iter().any(|k| k.pane() == pane))
@@ -659,10 +706,10 @@ impl Needs {
 	}
 
 	/// × on item `key`'s card: a failure's inbox entry is dismissed (the item
-	/// goes), a wait is put off for later ([`Self::later`]). False when there
-	/// is none.
+	/// goes), a wait or a team's call is put off for later ([`Self::later`]).
+	/// False when there is none.
 	pub fn close(&mut self, s: &mut Session, key: Key) -> bool {
-		if matches!(key, Key::Waits(_)) {
+		if !matches!(key, Key::Failed(..)) {
 			return self.later(key);
 		}
 		let Some(at) = self.items.iter().position(|i| i.key == key) else {
@@ -712,12 +759,50 @@ impl Needs {
 		true
 	}
 
+	/// Approves the plan item `key` waits with, at document time `now`: its
+	/// team's builders start. False when none waits any more.
+	pub fn approve(&mut self, s: &mut Session, key: Key, now: f64) -> bool {
+		if !self.item(key).is_some_and(|i| i.live) {
+			return false;
+		}
+		let Some(team) = s
+			.team
+			.iter_mut()
+			.find(|team| team.member_of(key.pane()).is_some())
+			.filter(|team| team.awaits_approval())
+		else {
+			return false;
+		};
+		team.approve_plan();
+		s.keep_team();
+		self.say(key, Outcome::Approved, now)
+	}
+
 	/// Types `text` and a Return into the terminal of item `key`, which waits
-	/// on no structured prompt, at document time `now`; false when it can't
-	/// take a reply.
+	/// on no structured prompt, at document time `now`; a team's stuck task goes
+	/// on with it instead. False when it can't take a reply.
 	pub fn reply(&mut self, s: &mut Session, key: Key, text: &str, now: f64) -> bool {
 		if !self.item(key).is_some_and(|i| i.reply && i.live) {
 			return false;
+		}
+		if let Key::Team(pane, _) = key {
+			let Some(team) = s
+				.team
+				.iter_mut()
+				.find(|team| team.member_of(pane).is_some())
+			else {
+				return false;
+			};
+			let Some(task) = team
+				.blocked()
+				.filter(|task| team.can_go_on(task))
+				.map(|task| task.id)
+			else {
+				return false;
+			};
+			team.unblock(task, text);
+			s.keep_team();
+			return self.say(key, Outcome::Answered, now);
 		}
 		let Some(term) = s.pane_mut(key.pane()).and_then(|p| p.term.as_mut()) else {
 			return false;
@@ -824,7 +909,11 @@ mod tests {
 	use stencil_term::{Inbox, Screen, Terminal};
 
 	use super::*;
-	use crate::{session::tests::Played, settings::Settings};
+	use crate::{
+		session::tests::Played,
+		settings::Settings,
+		team::{Act, Role, TaskState, Team},
+	};
 
 	/// Agents blocked on a permission, a question, a sign-in and on nothing
 	/// said; at work again; a program that reports no status notifying.
@@ -1167,5 +1256,97 @@ mod tests {
 		play(&mut s, &fed[0], WORKING);
 		needs.sync(&s, 200.0);
 		assert!(needs.items().is_empty());
+	}
+
+	/// A session with a team at work, and the pane that leads it.
+	fn teamed() -> (Session, u64) {
+		let (mut s, fed) = session();
+		let pane = |at: usize| fed[at].0;
+		let members = vec![
+			(pane(0), String::from("Lead"), Role::Lead),
+			(pane(1), String::from("Builder"), Role::Builder),
+			(pane(2), String::from("Reviewer"), Role::Reviewer),
+		];
+		s.team = Team::new("ship it".into(), members).ok();
+		plan(&mut s, pane(0), "the first");
+		s.team.as_mut().expect("a team").approve_plan();
+		(s, pane(0))
+	}
+
+	/// The lead in pane `lead` adds a task and hands the plan in.
+	fn plan(s: &mut Session, lead: u64, text: &str) {
+		let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: text.into() };
+		let team = s.team.as_mut().expect("a team");
+		team.act(lead, add).expect("the lead adds");
+		team.act(lead, Act::Ready).expect("a plan");
+	}
+
+	#[test]
+	fn a_task_added_to_a_team_at_work_asks_for_approval_until_it_gets_it() {
+		let (mut s, lead) = teamed();
+		let mut needs = Needs::default();
+		needs.sync(&s, 0.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [], "a team at work asks nothing");
+
+		plan(&mut s, lead, "one more");
+		needs.sync(&s, 1.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![lead]])]);
+
+		// Put off, it comes back once the lead asks again.
+		let key = Key::Team(lead, Need::Approval);
+		assert!(needs.close(&mut s, key));
+		needs.sync(&s, 2.0);
+		assert_eq!(shows(&needs, Shelf::Stage), []);
+		assert_eq!(shows(&needs, Shelf::Center).len(), 1);
+		let team = s.team.as_mut().expect("a team");
+		team.act(lead, Act::Ready).expect("a plan");
+		needs.sync(&s, 3.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![lead]])]);
+
+		// The room offers the same button.
+		needs.room = true;
+		needs.sync(&s, 4.0);
+		assert_eq!(shows(&needs, Shelf::Stage), []);
+		needs.room = false;
+		needs.sync(&s, 5.0);
+
+		assert!(needs.approve(&mut s, key, 6.0));
+		let team = s.team.as_ref().expect("a team");
+		assert_eq!(team.tasks[1].state, TaskState::Todo, "its builder is at the first");
+		needs.sync(&s, 6.0);
+		let said = needs.item(key).and_then(|i| i.answered);
+		assert_eq!(said, Some(Answered::Says(Outcome::Approved, 6.0 + ANSWERED_MS)));
+		assert!(!needs.approve(&mut s, key, 7.0), "once");
+		needs.sync(&s, 6.0 + ANSWERED_MS);
+		needs.sync(&s, 7.0 + ANSWERED_MS);
+		assert!(needs.items().is_empty());
+	}
+
+	#[test]
+	fn a_stuck_task_calls_the_user_and_a_team_they_paused_does_not() {
+		let (mut s, lead) = teamed();
+		let mut needs = Needs::default();
+		let team = s.team.as_mut().expect("a team");
+		team.set_paused(true);
+		needs.sync(&s, 0.0);
+		assert_eq!(shows(&needs, Shelf::Center), []);
+
+		let team = s.team.as_mut().expect("a team");
+		team.set_paused(false);
+		let builder = team.members[1].pane;
+		let stuck = Act::Block { task: 1, note: "which one?".into() };
+		team.act(builder, stuck).expect("its own task");
+		needs.sync(&s, 1.0);
+		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Waiting, vec![vec![lead]])]);
+		let key = Key::Team(lead, Need::Blocked);
+		assert!(!needs.approve(&mut s, key, 2.0));
+
+		// What the user types on its card reaches the builder that asked.
+		assert!(needs.reply(&mut s, key, "the blue one", 2.0));
+		let team = s.team.as_mut().expect("a team");
+		assert_eq!(team.tasks[0].state, TaskState::Working);
+		let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(1)).collect();
+		let answered = |text: &String| text.contains("which one?") && text.contains("the blue one");
+		assert!(heard.iter().any(answered), "{heard:?}");
 	}
 }

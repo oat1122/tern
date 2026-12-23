@@ -26,13 +26,12 @@ use stencil_ui::{
 use tern_icons::Icon;
 
 use super::{
-	Tern,
-	agent_tiles::{self, Offer},
+	Tern, agent_tiles,
 	reactive::{self, Change, Phase, Reaction},
 };
 use crate::{
 	session::Session,
-	team::{Line, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team},
+	team::{Line, Need, Phase as TeamPhase, Role, Said, Stuck, Task, TaskState, Team, crew},
 };
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
@@ -240,6 +239,18 @@ fn closed(app: &mut Tern) {
 	}
 }
 
+/// Opens the panel, if closed.
+pub(super) fn open(app: &mut Tern) {
+	if !shown(app) {
+		toggle(app);
+	}
+}
+
+/// Whether the panel is open.
+pub(super) fn shown(app: &Tern) -> bool {
+	app.desktop.team.popover.is_some()
+}
+
 /// Closes the panel, if open.
 fn close(app: &mut Tern) {
 	if app.desktop.team.popover.is_some() {
@@ -253,78 +264,34 @@ fn clear(ui: &mut Document, root: NodeId) {
 	}
 }
 
-/// Who leads and reviews by default, the first one installed.
-const THINKERS: [&str; 3] = ["claude", "omp", "codex"];
-/// Who builds by default.
-const MAKERS: [&str; 3] = ["codex", "claude", "omp"];
-
-/// The command of the first of `ids` offered, else of the first offer.
-fn pick(offers: &[Offer], ids: &[&str]) -> String {
-	ids.iter()
-		.find_map(|id| offers.iter().find(|o| o.id == *id))
-		.unwrap_or(&offers[0])
-		.command
-		.clone()
+/// The members the user chose in the form, with a name each.
+fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
+	let unnamed = chosen
+		.into_iter()
+		.map(|(role, command)| (None, role, command))
+		.collect();
+	// Members without a name of their own can't have the same one.
+	seated(crew::seats(unnamed).unwrap_or_default())
 }
 
-/// The members with a name each, one word as the agents type them in
-/// `tern team send`.
-fn named(chosen: Vec<(Role, String)>) -> Vec<(String, Role, String)> {
-	let builders = chosen.iter().filter(|m| m.0 == Role::Builder).count();
-	let mut nth = 0;
-	chosen
+fn seated(seats: Vec<crew::Seat>) -> Vec<(String, Role, String)> {
+	seats
 		.into_iter()
-		.map(|(role, command)| {
-			let name = match role {
-				Role::Lead => String::from("Lead"),
-				Role::Reviewer => String::from("Reviewer"),
-				Role::Builder if builders == 1 => String::from("Builder"),
-				Role::Builder => {
-					nth += 1;
-					format!("Builder{nth}")
-				},
-			};
-			(name, role, command)
-		})
+		.map(|seat| (seat.name, seat.role, seat.command))
 		.collect()
 }
 
-/// The builders and the reviewer an agent asks for, of the agents `offers`
-/// holds; it names them by name or id, or leaves the choice to Tern.
-///
-/// # Errors
-/// An agent not offered; the error lists those that are, for the agent.
-fn crew(
-	offers: &[Offer],
-	with: &[String],
-	reviewer: Option<&str>,
-) -> Result<Vec<(String, Role, String)>, String> {
-	if offers.is_empty() {
-		return Err(String::from("no agent is installed; the user adds one in Settings › Agents"));
-	}
-	let find = |name: &str| {
-		offers
-			.iter()
-			.find(|o| o.id.eq_ignore_ascii_case(name) || o.name.eq_ignore_ascii_case(name))
-			.map(|o| o.command.clone())
-			.ok_or_else(|| {
-				let known: Vec<&str> = offers.iter().map(|o| o.id.as_str()).collect();
-				format!("there is no agent {name}; installed: {}", known.join(", "))
-			})
-	};
-	let mut chosen = Vec::new();
-	for name in with {
-		chosen.push((Role::Builder, find(name)?));
-	}
-	if chosen.is_empty() {
-		chosen.push((Role::Builder, pick(offers, &MAKERS)));
-	}
-	let reviewer = match reviewer {
-		Some(name) => find(name)?,
-		None => pick(offers, &THINKERS),
-	};
-	chosen.push((Role::Reviewer, reviewer));
-	Ok(named(chosen))
+/// The installed agents, for a lead to pick its team from.
+fn agents(app: &Tern) -> Vec<crew::Agent> {
+	agent_tiles::offers(&app.session.agents)
+		.into_iter()
+		.map(|offer| crew::Agent {
+			choices: crate::acp::choices(&offer.id),
+			id:      offer.id,
+			name:    offer.name,
+			command: offer.command,
+		})
+		.collect()
 }
 
 /// Starts a team led by the agent in block `lead`, as it asked
@@ -342,8 +309,8 @@ pub(super) fn start_led(
 	if !crate::session::hosts::on_this_machine(app.session.current_host()) {
 		return Err(String::from("a team works on this computer only, not on a remote host"));
 	}
-	let others = crew(&agent_tiles::offers(&app.session.agents), with, reviewer)?;
-	app.session.lead_team(lead, goal, others)?;
+	let others = crew::crew(&agents(app), with, reviewer)?;
+	app.session.lead_team(lead, goal, seated(others))?;
 	Ok(())
 }
 
@@ -353,6 +320,11 @@ fn form(app: &mut Tern) {
 		return;
 	};
 	let offers = agent_tiles::offers(&app.session.agents);
+	let first = |ids: &[&str]| -> Option<String> {
+		let id = ids.iter().find(|id| offers.iter().any(|o| o.id == **id));
+		let offer = offers.iter().find(|o| id.is_none_or(|id| o.id == *id))?;
+		Some(offer.command.clone())
+	};
 	let here = crate::session::hosts::on_this_machine(app.session.current_host());
 	app.desktop.team.room = None;
 	let ui = &mut app.ui;
@@ -382,10 +354,10 @@ fn form(app: &mut Tern) {
 		.expect("mounted TextArea")
 		.area();
 	let rows = [
-		(Role::Lead, tr!("stage.team.lead"), Some(pick(&offers, &THINKERS))),
-		(Role::Builder, tr!("stage.team.builder"), Some(pick(&offers, &MAKERS))),
+		(Role::Lead, tr!("stage.team.lead"), first(&crew::THINKERS)),
+		(Role::Builder, tr!("stage.team.builder"), first(&crew::MAKERS)),
 		(Role::Builder, tr!("stage.team.second_builder"), None),
-		(Role::Reviewer, tr!("stage.team.reviewer"), Some(pick(&offers, &THINKERS))),
+		(Role::Reviewer, tr!("stage.team.reviewer"), first(&crew::THINKERS)),
 	];
 	let mut members = Vec::new();
 	for (role, label, chosen) in rows {
@@ -461,6 +433,7 @@ fn start(app: &mut Tern) {
 fn with_team(session: &mut Session, change: impl FnOnce(&mut Team)) {
 	if let Some(team) = &mut session.team {
 		change(team);
+		session.keep_team();
 	}
 }
 
@@ -498,6 +471,7 @@ fn act(app: &mut Tern, action: Action) {
 			if !heard {
 				return;
 			}
+			app.session.keep_team();
 			field.set_value(&mut app.ui, "");
 		},
 		Action::Fold(part) => {
@@ -543,13 +517,34 @@ fn state(task: &Task) -> (&'static str, Cow<'static, str>) {
 	}
 }
 
-/// What the team waits on the user for, in words.
-fn need(need: Need) -> Cow<'static, str> {
+/// What the team of block `pane` waits on the user with: the tasks of the plan
+/// a line each, or the first stuck task and all it says it needs.
+pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
+	let Some(team) = session
+		.team
+		.iter()
+		.find(|team| team.member_of(pane).is_some())
+	else {
+		return Vec::new();
+	};
+	let line =
+		|task: &Task, what: &str| format!("{} · {} · {what}", task.id, part(team, task.owner));
 	match need {
-		Need::Approval => tr!("stage.team.plan_ready"),
-		Need::Paused => tr!("stage.team.paused"),
-		Need::Stalled => tr!("stage.team.stalled"),
-		Need::Blocked => tr!("stage.team.a_task_waits"),
+		Need::Approval => team
+			.tasks
+			.iter()
+			.filter(|task| task.state == TaskState::Proposed)
+			.map(|task| line(task, task.text.lines().next().unwrap_or_default()))
+			.collect(),
+		Need::Blocked => team.blocked().map_or_default(|task| {
+			let why = why(team, task.stuck, &task.note);
+			let mut lines = why.lines();
+			let first = line(task, lines.next().unwrap_or_default());
+			std::iter::once(first)
+				.chain(lines.map(str::to_owned))
+				.collect()
+		}),
+		Need::Paused | Need::Stalled => Vec::new(),
 	}
 }
 
@@ -563,7 +558,7 @@ fn status(team: &Team, folded: bool) -> Option<Cow<'static, str>> {
 		_ => team
 			.needs_user()
 			.filter(|&n| folded || n != Need::Blocked)
-			.map(need),
+			.map(Need::words),
 	}
 }
 
@@ -620,7 +615,7 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 /// What a member last wrote to the user from line `seen` of the chat on: who,
 /// and the first words. The goal, the first line, is no letter.
 fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
-	let new = team.log.iter().skip(seen.max(1));
+	let new = team.log.iter().skip(seen.max(team.old).max(1));
 	new.rev()
 		.filter(|line| line.to.is_none() && line.said == Said::Words)
 		.find_map(|line| {
@@ -688,12 +683,22 @@ fn head(team: &Team, line: &Line) -> String {
 		_ => tr!("stage.team.to", from = name(line.from), to = name(line.to)),
 	};
 	let what = match line.said {
-		Said::Words | Said::Plan | Said::Approved | Said::GoOn(_) => return who,
+		Said::Words
+		| Said::Plan
+		| Said::Approved
+		| Said::GoOn(_)
+		| Said::Unsaved
+		| Said::Reopened
+		| Said::Unsure
+		| Said::Away
+		| Said::Restarted
+		| Said::Talked => return who,
 		Said::Task(task) => tr!("stage.team.task_no", task = task),
 		Said::Done(task) => tr!("stage.team.hands_in", task = task),
 		Said::Passed(task) => tr!("stage.team.passes", task = task),
 		Said::Back(task) => tr!("stage.team.sends_back", task = task),
 		Said::Blocked(task) => tr!("stage.team.is_stuck", task = task),
+		Said::Dropped(task) => tr!("stage.team.takes_back", task = task),
 		Said::Problem => tr!("stage.team.found_problem").into_owned(),
 	};
 	format!("{who} · {what}")
@@ -705,6 +710,12 @@ fn event(line: &Line) -> Option<String> {
 		Said::Plan => Some(tr!("stage.team.plan_in").into_owned()),
 		Said::Approved => Some(tr!("stage.team.approved").into_owned()),
 		Said::GoOn(task) => Some(tr!("stage.team.goes_on", task = task)),
+		Said::Unsaved => Some(tr!("stage.team.unsaved").into_owned()),
+		Said::Reopened => Some(tr!("stage.team.reopened").into_owned()),
+		Said::Unsure => Some(tr!("stage.team.unsure", who = line.text.as_str())),
+		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
+		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
+		Said::Talked => Some(tr!("stage.team.talked", count = line.text.as_str())),
 		_ => None,
 	}
 }
@@ -768,15 +779,11 @@ fn sync(app: &mut Tern) {
 		stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &from, &words);
 	}
 	if needs != was {
-		if let Some(needs) = needs.filter(|_| shut) {
-			let title = tr!("stage.team.agent_team");
-			stencil_kit::toast_level(&mut app.ui, ToastLevel::Info, &title, &need(needs));
-		}
-		// The inbox keeps it, and the system tells it, unless the open panel
-		// is in sight.
+		// A card asks for it ([`crate::needs`]); the inbox keeps it, and the
+		// system tells it, unless the open panel is in sight.
 		let said = needs
 			.filter(|_| shut || !app.session.window_focused)
-			.map(|needs| need(needs).into_owned());
+			.map(|needs| needs.words().into_owned());
 		super::defer(&mut app.ui, |app| {
 			app.session.team_waits(said);
 			app.render();
@@ -1005,40 +1012,6 @@ fn sync(app: &mut Tern) {
 mod tests {
 	use super::*;
 	use crate::team::Act;
-
-	#[test]
-	fn an_agent_picks_its_crew_by_name_or_leaves_it_to_tern() {
-		let offer = |id: &str, name: &str| Offer {
-			id:      id.into(),
-			name:    name.into(),
-			icon:    Icon::Users,
-			version: String::new(),
-			command: format!("tern acp {id}"),
-		};
-		let offers = [offer("claude", "Claude Code"), offer("codex", "Codex")];
-		let crew = |with: &[&str], reviewer| {
-			let with: Vec<String> = with.iter().map(|&w| w.to_owned()).collect();
-			super::crew(&offers, &with, reviewer)
-		};
-		let member = |name: &str, role, id: &str| (name.to_owned(), role, format!("tern acp {id}"));
-		assert_eq!(
-			crew(&[], None),
-			Ok(vec![
-				member("Builder", Role::Builder, "codex"),
-				member("Reviewer", Role::Reviewer, "claude"),
-			])
-		);
-		assert_eq!(
-			crew(&["claude code", "CODEX"], Some("codex")),
-			Ok(vec![
-				member("Builder1", Role::Builder, "claude"),
-				member("Builder2", Role::Builder, "codex"),
-				member("Reviewer", Role::Reviewer, "codex"),
-			])
-		);
-		let error = crew(&["gemini"], None).expect_err("not installed");
-		assert!(error.contains("claude, codex"), "names what it can pick: {error}");
-	}
 
 	#[test]
 	fn the_path_marks_whose_turn_it_is() {

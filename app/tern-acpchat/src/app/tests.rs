@@ -844,6 +844,7 @@ impl Chat {
 			path: std::ffi::OsString::new(),
 			fork: None,
 			block_of: None,
+			chats: None,
 			tern_version: "1.0.0".to_owned(),
 			exe: None,
 			mcp_servers: Vec::new(),
@@ -1687,15 +1688,15 @@ fn preempted_turns_quiet_cancellations_without_hiding_failures() {
 #[test]
 fn composer_placeholder_uses_session_title_once_named() {
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("Frame queue"), "Antigravity", false)).unwrap(),
 		json!([{"t": "“Frame queue”", "s": "em"}])
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(Some("   "), "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(Some("   "), "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 	assert_eq!(
-		serde_json::to_value(placeholder(None, "Antigravity")).unwrap(),
+		serde_json::to_value(placeholder(None, "Antigravity", false)).unwrap(),
 		json!("Ask Antigravity — / commands · @ files")
 	);
 }
@@ -1839,6 +1840,20 @@ fn a_pasted_api_key_never_lands_in_the_draft() {
 	// The field took it: an empty one signs in with nothing.
 	chat.press("enter");
 	assert_eq!(chat.sent(1), ["authenticate"]);
+}
+
+#[test]
+fn the_window_hears_when_the_agent_ended_and_when_it_runs_again() {
+	let mut chat = Chat::with(resuming());
+	let told = |chat: &mut Chat| {
+		chat.app.render(&mut chat.ui);
+		chat.app.agent.told
+	};
+	assert_eq!(told(&mut chat), Some(false));
+	chat.exit();
+	assert_eq!(told(&mut chat), Some(true));
+	chat.app.restart();
+	assert_eq!(told(&mut chat), Some(false));
 }
 
 /// The form `elicitation/create` that request `id` asks in `session`.

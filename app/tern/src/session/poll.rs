@@ -427,6 +427,17 @@ impl Session {
 							self.out.letters.push((pane.id, to.to_owned()));
 						}
 					},
+					ShellEvent::Other(Event::UserVar { name, value: Some(value) })
+						if name == shell_events::POINT_VAR =>
+					{
+						if let Some(chat) = shell_events::parse_acp_session(&value) {
+							self.pointed = Some((pane.id, chat.to_owned()));
+							changed = true;
+						} else if matches!(&self.pointed, Some((from, _)) if *from == pane.id) {
+							self.pointed = None;
+							changed = true;
+						}
+					},
 					ShellEvent::Other(Event::MediaNamed(named)) => {
 						self.out.named_media.push((pane.id, named));
 					},
@@ -472,8 +483,6 @@ impl Session {
 					.push(crate::plugins::Event::AgentFinished { pane, end });
 			}
 		}
-		changed |= self.poll_team();
-		changed |= crate::plugins::ops::agents::poll(self);
 		self.hook_here(heard, &exits);
 		screens |= self.retry_lens_views(Instant::now());
 		for (id, status) in exits {
@@ -533,6 +542,8 @@ impl Session {
 				});
 			}
 		}
+		changed |= self.poll_team();
+		changed |= crate::plugins::ops::agents::poll(self);
 		for change in alerts {
 			match change {
 				AlertChange::New(id, alert, detail) => {
@@ -573,6 +584,7 @@ impl Session {
 		#[cfg(native)]
 		self.poll_backlog_later();
 		if changed {
+			self.give_signs();
 			if !git_changed {
 				self.touch();
 			}

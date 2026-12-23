@@ -181,6 +181,9 @@ pub struct Pane {
 	pub exited:               Option<i32>,
 	/// Why the program could not start.
 	pub error:                Option<String>,
+	/// The daemon it ran in is out of reach ([`Self::error`] says so): the
+	/// program may go on there, and is back once the daemon is.
+	pub lost:                 bool,
 	/// What its program signalled ([`PaneSignals`]).
 	pub signals:              PaneSignals,
 	/// Its agent and the prompt handed to it ([`AgentTurn`]).
@@ -601,6 +604,18 @@ impl Pane {
 		handles.handle
 	}
 
+	/// Whether its chat stands without its agent, which exited or could not
+	/// start: the program goes on, but takes no prompt. What an earlier program
+	/// said there no longer holds.
+	pub(super) fn agent_ended(&self) -> bool {
+		self.term.as_ref().is_some_and(|term| {
+			let screen = term.screen();
+			let mut vars = screen.user_vars().iter();
+			screen.surfaces().live().is_some()
+				&& vars.any(|(name, value)| name == shell_events::AGENT_VAR && value == "ended")
+		})
+	}
+
 	/// Keep orphaned text in the pane's local draft editor. Neither a shell
 	/// nor a later, unrelated chat inherits its queued Returns.
 	pub(super) fn recover_wake_input(&mut self) {
@@ -680,6 +695,7 @@ impl Pane {
 		self.agent.carly_turn = false;
 		self.exited = None;
 		self.error = None;
+		self.lost = false;
 		self.commands.running = None;
 		self.signals.progress = None;
 		self.title.clear();
@@ -1025,6 +1041,9 @@ pub struct AgentTurn {
 	/// the window it moved from knew: what an omp that reported its session
 	/// before this window saw its output runs (`Pane::omp_session`).
 	pub listed_omp_session: Option<String>,
+	/// The chat (`<agent>:<session>`) it shows and the sign that chat wears
+	/// ([`crate::signs`]).
+	pub sign:               Option<(String, tern_icons::Sign)>,
 }
 
 /// What a pane's program signalled: alerts, bells, finished turns and
@@ -1143,6 +1162,7 @@ impl Pane {
 				carly_turn: false,
 				launching: false,
 				listed_omp_session: None,
+				sign: None,
 			},
 			commands: PaneCommands {
 				handles:    shell_events::HandleTracker::new(),
@@ -1160,6 +1180,7 @@ impl Pane {
 			surfaced: false,
 			exited: None,
 			error: None,
+			lost: false,
 			signals: PaneSignals {
 				alert:        None,
 				bells:        0,
@@ -1283,6 +1304,13 @@ impl Pane {
 	pub fn busy(&self) -> bool {
 		!self.hibernated
 			&& (self.working() || (self.commands.running.is_some() && !self.commands.reports))
+	}
+
+	/// The sign of the chat it shows ([`crate::signs`]); `None` once that
+	/// chat has ended and for anything but a chat.
+	pub fn sign(&self) -> Option<tern_icons::Sign> {
+		let (_, sign) = self.agent.sign.as_ref()?;
+		self.is_agent().then_some(*sign)
 	}
 
 	/// Whether its agent works on the prompt Carly handed it: the turn is

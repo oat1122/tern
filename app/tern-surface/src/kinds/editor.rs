@@ -102,6 +102,11 @@
 //! checker's guesses for it ([`misspelling_at`]); a pick goes to the
 //! program as an `edit` event replacing the word ([`replace`]).
 //!
+//! A `chip` decoration draws an icon and a name (`span.sf-chat`,
+//! [`draw_chipped`]) in place of its range: the range's text goes in a
+//! `span.sf-ed-elided` before it. The caret takes the whole range at once, as
+//! any `atom`.
+//!
 //! omp's composer may draw its Markdown as it will read ([`markdown`],
 //! `.markdown` on the field, never `.md`, kit's prose look): each run then
 //! sits in a `span.md-*` inside its selection span, its syntax hidden away
@@ -194,6 +199,29 @@ pub struct Decor {
 	pub href:      Option<String>,
 	/// Whether a click opens this pasted-text atom for editing.
 	pub paste:     bool,
+	/// What draws in the range's place.
+	pub chip:      Option<Chip>,
+}
+
+/// An indivisible range drawn as an icon and a name instead of its text
+/// (`chip: {icon, label}`): another chat named in a prompt.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chip {
+	/// The icon's name ([`crate::icons::named`]).
+	pub icon:  String,
+	/// The name.
+	pub label: String,
+}
+
+impl Chip {
+	/// Parses a decoration's `chip`; one without a name is `None`.
+	fn parse(value: &Value) -> Option<Self> {
+		let p = Props(value.as_object()?);
+		Some(Self {
+			icon:  p.str("icon").unwrap_or_default().to_owned(),
+			label: p.str("label").filter(|label| !label.is_empty())?.to_owned(),
+		})
+	}
 }
 
 impl Decor {
@@ -201,7 +229,8 @@ impl Decor {
 	fn parse(value: &Value, text: &str, len: usize) -> Option<Self> {
 		let p = Props(value.as_object()?);
 		let (from, to) = (p.count("from")?, p.count("to")?);
-		let atom = p.bool("atom");
+		let chip = p.get("chip").and_then(Chip::parse);
+		let atom = p.bool("atom").or(chip.is_some().then_some(true));
 		let rich_atom = p.get("richAtom").filter(|atom| atom.is_object());
 		let plain = p.str("plain");
 		let href = rich_atom
@@ -228,6 +257,7 @@ impl Decor {
 			plain: plain.map(str::to_owned),
 			href,
 			paste,
+			chip,
 		})
 	}
 
@@ -253,6 +283,9 @@ impl Decor {
 		}
 		if let Some(plain) = &self.plain {
 			map.insert("plain".into(), Value::String(plain.clone()));
+		}
+		if let Some(Chip { icon, label }) = &self.chip {
+			map.insert("chip".into(), json!({ "icon": icon, "label": label }));
 		}
 		Value::Object(map)
 	}
@@ -490,6 +523,8 @@ struct Drawn {
 	/// Pasted-text decorations (bytes, UTF-16 `from`) that edit on click
 	/// ([`pastes`]).
 	pastes:      Vec<(Range<usize>, usize)>,
+	/// Decorations (bytes) drawn as chips ([`chips_of`]).
+	chips:       Vec<(Range<usize>, Chip)>,
 }
 
 /// One line of an editor's code text.
@@ -1429,6 +1464,7 @@ pub fn render(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, pass: Pass) {
 		queue: prompt.then(|| queue_prefix(&shown, &ed.decor)).flatten(),
 		links: links(&shown, &ed.decor),
 		pastes: pastes(&shown, &ed.decor),
+		chips: chips_of(&shown, &ed.decor),
 		text: shown.into_owned(),
 		ghost,
 		placeholder,
@@ -2459,7 +2495,7 @@ fn caret_under(st: &mut State, ui: &mut Document, id: &str, at: Vec2) {
 	let Some(runs) = runs(ui, flow, d.text.len()) else {
 		return;
 	};
-	let Some(b) = math_byte_at(ui, flow, &d.md_math, at)
+	let Some(b) = widget_byte_at(ui, flow, d, at)
 		.or_else(|| ui.text_position_at(at).and_then(|p| byte_at(ui, &runs, p)))
 	else {
 		return;
@@ -2641,7 +2677,7 @@ fn pointer_up(st: &mut State, ui: &mut Document, ev: &Event, id: &str) {
 		selection =
 			Some(Sel { anchor: byte_to_utf16(text, anchor), head: byte_to_utf16(text, head) });
 		ui.clear_selection();
-	} else if let Some(b) = math_byte_at(ui, flow, &d.md_math, Vec2::new(ev.x, ev.y)).or_else(|| {
+	} else if let Some(b) = widget_byte_at(ui, flow, d, Vec2::new(ev.x, ev.y)).or_else(|| {
 		ui.text_position_at(Vec2::new(ev.x, ev.y))
 			.and_then(|p| byte_at(ui, &runs, p))
 	}) {
@@ -2676,7 +2712,7 @@ fn pointer_up(st: &mut State, ui: &mut Document, ev: &Event, id: &str) {
 /// placeholder), in order; `None` when they do not add up to the text's
 /// `len` bytes (a run drawn as other characters).
 fn runs(ui: &Document, flow: NodeId, len: usize) -> Option<Vec<Run>> {
-	const APART: [&str; 9] = [
+	const APART: [&str; 10] = [
 		"sf-ed-prompt",
 		"sf-ed-ghost",
 		"sf-ed-ph",
@@ -2686,6 +2722,7 @@ fn runs(ui: &Document, flow: NodeId, len: usize) -> Option<Vec<Run>> {
 		"sf-ed-gutter",
 		"sf-ed-virt",
 		"sf-ed-math",
+		"sf-chat",
 	];
 	let mut out = Vec::new();
 	let mut at = 0;
@@ -3168,6 +3205,7 @@ fn flip_secret(st: &mut State, ui: &mut Document, id: &str) {
 		d.pieces = pieces(&text, cursor, anchor, &ed.decor);
 		d.links = links(&text, &ed.decor);
 		d.pastes = pastes(&text, &ed.decor);
+		d.chips = chips_of(&text, &ed.decor);
 		d.text = text;
 		d.ahead = ahead;
 		d.preedit = preedit;
@@ -3411,18 +3449,18 @@ fn draw_run(
 		.map(|e| e.start.max(range.start)..e.end.min(range.end))
 		.filter(|e| e.start < e.end)
 	else {
-		draw_text(ui, flow, d, range, s, fx, selected);
+		draw_chipped(ui, flow, d, range, s, fx, selected);
 		return;
 	};
 	if range.start < elided.start {
-		draw_text(ui, flow, d, range.start..elided.start, s, fx, selected);
+		draw_chipped(ui, flow, d, range.start..elided.start, s, fx, selected);
 	}
 	let away = ui.create(Tag::Span);
 	ui.add_class(away, "sf-ed-elided");
 	ui.append(flow, away);
-	draw_text(ui, away, d, elided.clone(), s, fx, selected);
+	draw_chipped(ui, away, d, elided.clone(), s, fx, selected);
 	if elided.end < range.end {
-		draw_text(ui, flow, d, elided.end..range.end, s, fx, selected);
+		draw_chipped(ui, flow, d, elided.end..range.end, s, fx, selected);
 	}
 }
 
@@ -3542,6 +3580,66 @@ fn pastes(text: &str, decor: &[Decor]) -> Vec<(Range<usize>, usize)> {
 		.collect()
 }
 
+/// The byte ranges of `text` drawn as chips, in order.
+fn chips_of(text: &str, decor: &[Decor]) -> Vec<(Range<usize>, Chip)> {
+	let mut chips: Vec<_> = decor
+		.iter()
+		.filter_map(|d| {
+			let range = utf16_to_byte(text, d.from)..utf16_to_byte(text, d.to);
+			Some((range, d.chip.clone()?))
+		})
+		.collect();
+	chips.sort_by_key(|(range, _)| range.start);
+	chips
+}
+
+/// Draws one run `range` of the text ([`draw_text`]), the chips in it in place
+/// of what they stand for: that stays in the text, laid out nowhere, so every
+/// offset holds.
+fn draw_chipped(
+	ui: &mut Document,
+	flow: NodeId,
+	d: &Drawn,
+	range: Range<usize>,
+	s: &str,
+	fx: &str,
+	selected: bool,
+) {
+	let mut at = range.start;
+	for (chip, look) in &d.chips {
+		let (from, to) = (chip.start.max(at), chip.end.min(range.end));
+		if from >= to {
+			continue;
+		}
+		if at < from {
+			draw_text(ui, flow, d, at..from, s, fx, selected);
+		}
+		let away = new(ui, Tag::Span, "sf-ed-elided");
+		ui.append_text(away, &d.text[from..to]);
+		ui.append(flow, away);
+		if from == chip.start {
+			let el = chat_chip(ui, &look.icon, &look.label);
+			ui.set_attr(el, "data-at", from.to_string());
+			ui.toggle_class(el, "sel", selected);
+			ui.append(flow, el);
+		}
+		at = to;
+	}
+	if at < range.end {
+		draw_text(ui, flow, d, at..range.end, s, fx, selected);
+	}
+}
+
+/// A chat named in text (`span.sf-chat`): its sign `icon`, then its name.
+pub fn chat_chip(ui: &mut Document, icon: &str, name: &str) -> NodeId {
+	let el = new(ui, Tag::Span, "sf-chat");
+	if let Some(icon) = crate::icons::named(icon) {
+		chips::append_icon(ui, el, icon);
+	}
+	ui.append_text(el, name);
+	el
+}
+
 /// Appends the typeset SVG widget for rendered formula `m` into `parent`.
 fn draw_math(ui: &mut Document, parent: NodeId, idx: usize, m: &DrawnMath) {
 	let span = ui.create(Tag::Span);
@@ -3581,6 +3679,31 @@ fn draw_math(ui: &mut Document, parent: NodeId, idx: usize, m: &DrawnMath) {
 	}
 	ui.append(span, svg);
 	ui.append(parent, span);
+}
+
+/// The byte a press at viewport point `at` means when it is on something drawn
+/// in the text's place: a formula ([`math_byte_at`]), or a chip, whose nearer
+/// end it is.
+fn widget_byte_at(ui: &Document, flow: NodeId, d: &Drawn, at: Vec2) -> Option<usize> {
+	let chip = || {
+		let hit = ui.hit_test(at.x, at.y).filter(|_| !d.chips.is_empty())?;
+		let el = ui.closest(hit, ".sf-chat")?;
+		if !ui.ancestors(el).any(|a| a == flow) {
+			return None;
+		}
+		let start: usize = ui
+			.attr(el, "data-at")
+			.and_then(|v| v.text())
+			.and_then(|s| s.parse().ok())?;
+		let (range, _) = d.chips.iter().find(|(range, _)| range.start == start)?;
+		let r = ui.rect_now(el).raw();
+		Some(if at.x < r.x + r.w * 0.5 {
+			range.start
+		} else {
+			range.end
+		})
+	};
+	math_byte_at(ui, flow, &d.md_math, at).or_else(chip)
 }
 
 /// The byte inside a rendered `.sf-ed-math` formula under viewport point `at`:
@@ -3903,9 +4026,12 @@ fn caret_place(ui: &Document, flow: NodeId, caret: NodeId) -> Option<gfx::Rect> 
 }
 
 /// Caret rect at the left (`!after`) or right (`after`) edge of rendered
-/// formula `el`'s `<svg>`.
+/// formula `el`'s `<svg>`, or of chip `el`.
 fn math_caret_rect(ui: &Document, el: NodeId, after: bool) -> Option<gfx::Rect> {
-	let target = ui.children(el).first().copied().unwrap_or(el);
+	let target = Some(el)
+		.filter(|&el| ui.has_class(el, "sf-chat"))
+		.or_else(|| ui.children(el).first().copied())
+		.unwrap_or(el);
 	let r = ui.rect_now(target).raw();
 	if r.w <= 0.0 && r.h <= 0.0 {
 		return None;
@@ -3918,7 +4044,7 @@ fn math_caret_rect(ui: &Document, el: NodeId, after: bool) -> Option<gfx::Rect> 
 enum Anchor {
 	/// Non-empty text node, its byte length, and whether it is an aside.
 	Text(NodeId, usize, bool),
-	/// A rendered `.sf-ed-math` formula.
+	/// A rendered `.sf-ed-math` formula, or a chip.
 	Math(NodeId),
 }
 
@@ -3948,7 +4074,7 @@ fn anchors<'a>(ui: &'a Document, nodes: &[NodeId], rev: bool) -> impl Iterator<I
 				NodeKind::Text(t) if !t.is_empty() => return Some(Anchor::Text(n, t.len(), aside)),
 				NodeKind::Text(_) => {},
 				NodeKind::Element(_) if ui.has_class(n, "sf-ed-gutter") => {},
-				NodeKind::Element(_) if ui.has_class(n, "sf-ed-math") => {
+				NodeKind::Element(_) if ui.has_class(n, "sf-ed-math") || ui.has_class(n, "sf-chat") => {
 					if !aside {
 						return Some(Anchor::Math(n));
 					}

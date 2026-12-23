@@ -169,7 +169,12 @@ fn user_node(user: &User, index: usize, key: &str, hour12: bool) -> Node<Msg> {
 		.role("omp.user")
 		.tone("user")
 		.child(tools)
-		.child(ui::md(user.text.as_str()).key("body"));
+		.child(
+			ui::md(user.text.as_str())
+				.key("body")
+				// The chats it names draw as their signs (`mentions`).
+				.prop("links", ["chat"]),
+		);
 	if !user.blobs.is_empty() {
 		card = card.child(
 			ui::row()

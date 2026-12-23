@@ -177,10 +177,11 @@ impl Store {
 
 	/// [`Self::of`] with Tern's state in `state`.
 	pub(crate) fn in_state(state: &Path, dir: &Path) -> Self {
-		let project = project_of(dir);
-		let hash = stencil_hash::stable_hash(project.as_os_str().as_encoded_bytes());
-		let path = state.join("problems").join(format!("{hash:016x}.jsonl"));
-		Self { path }
+		Self {
+			path: state
+				.join("problems")
+				.join(format!("{}.jsonl", project_key(dir))),
+		}
 	}
 
 	/// The file the problems are in; there is none before the first.
@@ -291,29 +292,34 @@ impl Store {
 			.ok_or(Error::Unknown(id))
 	}
 
-	/// Adds `event` as a line, in one write: others append at the same time.
 	fn append(&self, event: &Event) -> io::Result<()> {
 		if let Some(dir) = self.path.parent() {
 			fs::create_dir_all(dir)?;
 		}
-		let mut file = stencil_os::fs::private_files()
-			.read(true)
-			.append(true)
-			.create(true)
-			.open(&self.path)?;
-		let mut line = serde_json::to_string(event)?;
-		line.push('\n');
-		// A writer cut off in the middle left a line without its end.
-		if file.seek(SeekFrom::End(0))? > 0 {
-			file.seek(SeekFrom::End(-1))?;
-			let mut last = [0];
-			file.read_exact(&mut last)?;
-			if last != *b"\n" {
-				line.insert(0, '\n');
-			}
-		}
-		file.write_all(line.as_bytes())
+		append(&self.path, event)
 	}
+}
+
+/// Adds `value` to `path` as a line of JSON, in one write: others may append at
+/// the same time.
+pub(crate) fn append(path: &Path, value: &impl Serialize) -> io::Result<()> {
+	let mut file = stencil_os::fs::private_files()
+		.read(true)
+		.append(true)
+		.create(true)
+		.open(path)?;
+	let mut line = serde_json::to_string(value)?;
+	line.push('\n');
+	// A writer cut off in the middle left a line without its end.
+	if file.seek(SeekFrom::End(0))? > 0 {
+		file.seek(SeekFrom::End(-1))?;
+		let mut last = [0];
+		file.read_exact(&mut last)?;
+		if last != *b"\n" {
+			line.insert(0, '\n');
+		}
+	}
+	file.write_all(line.as_bytes())
 }
 
 /// Now in Unix seconds.
@@ -363,6 +369,13 @@ fn numbered(all: &mut [Problem], id: u32) -> Option<&mut Problem> {
 	all.iter_mut().find(|problem| problem.id == id)
 }
 
+/// What the files Tern keeps of the project `dir` is in are named after.
+pub(crate) fn project_key(dir: &Path) -> String {
+	let project = project_of(dir);
+	let hash = stencil_hash::stable_hash(project.as_os_str().as_encoded_bytes());
+	format!("{hash:016x}")
+}
+
 /// What stands for the project `dir` is in: its git checkout, or what that
 /// shares with its linked worktrees ([`shared_by`]), else `dir` itself.
 fn project_of(dir: &Path) -> PathBuf {
@@ -392,7 +405,7 @@ fn shared_by(root: &Path) -> Option<PathBuf> {
 }
 
 /// `text` on one line, at most `max` characters: one cut short ends in `…`.
-fn line(text: &str, max: usize) -> String {
+pub(crate) fn line(text: &str, max: usize) -> String {
 	let printed: String = text
 		.chars()
 		.map(|c| if c.is_control() { ' ' } else { c })

@@ -305,6 +305,7 @@ fn announce(app: &mut Tern, mut news: Vec<(Store, Problem)>) {
 		}
 	}
 	if members {
+		app.session.keep_team();
 		app.render();
 	}
 	news.retain(|(store, problem)| {

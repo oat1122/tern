@@ -1919,6 +1919,8 @@ impl Session {
 	/// it there once it reaches one ([`Redial::closed`]). The window
 	/// publishes nothing more.
 	pub fn close_window(&mut self) {
+		// Its agents end with it.
+		self.stop_team();
 		#[cfg(native)]
 		{
 			self.attached.connecting = None;
@@ -2966,6 +2968,7 @@ impl Session {
 							p.term = None;
 							p.ended = None;
 							p.error = Some(error.clone());
+							p.lost = false;
 						}
 						if p.plugin.is_some() {
 							what = "block";
@@ -3198,6 +3201,7 @@ impl Session {
 					p.waking = false;
 					p.exited = None;
 					p.error = None;
+					p.lost = false;
 					p.wake_error = None;
 					if let Some(error) = wake_error {
 						p.wake_failed(error);
@@ -3376,7 +3380,7 @@ impl Session {
 	/// Ends the terminals host `host`'s daemon fed, which is gone: `error`
 	/// shows in their panes until a daemon sends their screens again
 	/// ([`Session::adopt`] takes them for panes without one).
-	fn drop_terminals(&mut self, host: HostId, error: &str) {
+	pub(super) fn drop_terminals(&mut self, host: HostId, error: &str) {
 		// Their scrollback and fresh screens went with them.
 		self
 			.attached
@@ -3385,6 +3389,13 @@ impl Session {
 		self.attached.resyncs.retain(|id| host_of(*id) != host);
 		for pane in self.panes.iter_mut().filter(|p| host_of(p.id) == host) {
 			pane.cancel_restart();
+			pane.lost = pane.body.is_program()
+				&& pane.exited.is_none()
+				&& pane.ended.is_none()
+				&& pane
+					.term
+					.as_ref()
+					.is_none_or(stencil_term::Terminal::is_remote);
 			// Its sleep went with the daemon that kept it; a reattach says
 			// again whether it sleeps.
 			if std::mem::take(&mut pane.hibernated) {
@@ -4015,8 +4026,11 @@ fn restore_pane(
 	};
 	if saved.restored {
 		// Restored after the daemon crashed: a login shell runs
-		// there now, and ↵ after it exits restarts that.
+		// there now, and ↵ after it exits restarts that. A prompt that
+		// waited for the agent is not for the shell.
 		pane.agent.command = None;
+		pane.agent.prompt = None;
+		pane.agent.pending = false;
 	}
 	pane.note = saved.note;
 	pane.end_on_success = saved.end_on_success;
@@ -4360,6 +4374,7 @@ fn install_taken_terminal(
 	daemon.unregister_cold_inbox(native(pane.id));
 	pane.install_mirror(taken.term);
 	pane.error = None;
+	pane.lost = false;
 	// Awake again; what was typed or clicked asleep stays for its
 	// live surface to replay.
 	pane.hibernated = false;

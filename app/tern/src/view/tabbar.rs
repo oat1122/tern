@@ -1019,6 +1019,7 @@ pub fn mount(app: &mut Tern) {
 			problem_count.expect("mounted tabbar problem count"),
 		);
 		super::letters::install(app, bar);
+		super::pointing::install(app, bar);
 	}
 	super::inbox::badge(app, inner, None);
 }

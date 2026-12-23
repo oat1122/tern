@@ -1687,9 +1687,17 @@ en = "`tern agents` prints a line for each agent of the window: its block, its s
 en = "the agent team of the window: its members and tasks"
 th = "ทีม agent ของหน้าต่าง: สมาชิกและงาน"
 
+[daemon.cli.team_agents_summary]
+en = "the agents a team can take: what each is good at, its models and efforts"
+th = "AI ที่ชวนเข้าทีมได้: แต่ละตัวถนัดอะไร มีโมเดลและระดับความคิดอะไรบ้าง"
+
 [daemon.cli.team_ready_summary]
 en = "hand the proposed tasks to the user"
 th = "ส่งแผนงานให้ผู้ใช้อนุมัติ"
+
+[daemon.cli.team_check_summary]
+en = "run a command that checks a task and keep how it came out"
+th = "รันคำสั่งที่ใช้ตรวจงาน และเก็บผลไว้"
 
 [daemon.cli.team_none]
 en = "this window has no agent team; the user starts one with the Agent team button"

@@ -1714,7 +1714,7 @@ fn write_all(path: &Path, rx: &Receiver<StateUpdate>, seed: Vec<PaneState>) {
 ///
 /// # Errors
 /// When the directory or the file cannot be written.
-pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 	if let Some(dir) = path.parent().filter(|d| !d.is_empty()) {
 		stencil_os::fs::private_dirs().recursive(true).create(dir)?;
 	}

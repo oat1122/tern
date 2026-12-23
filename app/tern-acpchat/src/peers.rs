@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::mentions;
+
 /// A running session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
@@ -46,10 +48,12 @@ pub fn session(to: &str) -> Option<String> {
 	session_in(&dir()?, to)
 }
 
-/// The sessions in the blocks whose numbers (`Copy pane ID`) are in `text`,
-/// with those numbers. `block_of` says which block a process runs in.
+/// The sessions in the blocks whose numbers (`Copy pane ID`) are in `text`, or
+/// which it names ([`mentions`]), with those numbers. `block_of` says which
+/// block a process runs in.
 pub fn in_blocks(text: &str, block_of: fn(u32) -> Option<u64>) -> Vec<(u64, Peer)> {
-	let blocks = block_numbers(text);
+	let mut blocks = block_numbers(text);
+	blocks.extend(mentions::find(text).map(|chat| chat.block));
 	if blocks.is_empty() {
 		return Vec::new();
 	}

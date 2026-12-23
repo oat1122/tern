@@ -33,6 +33,7 @@ use tern_sdk::{Options, Session, Surface, SurfaceOptions, wire::feature};
 
 use crate::{
 	Exit, Launch,
+	chats::Chats,
 	composer::Composer,
 	files::Files,
 	history::History,
@@ -144,6 +145,7 @@ fn chat(launch: Launch) -> Exit {
 			app.leave.exit = Some(Exit::Quit(code));
 		}
 		app.drain_install();
+		app.take_chats();
 		app.poll(&mut ui);
 		if let Some(method) = app.sign_in.login.take() {
 			let Some(next) = app.sign_in_here(ui, method) else {
@@ -286,6 +288,10 @@ struct Agent {
 	setup:    Option<usize>,
 	/// The traffic and stderr tail of the agent that exited, for `/log`.
 	last_run: Option<LastRun>,
+	/// It exited or could not start, and waits for its Restart.
+	ended:    bool,
+	/// The [`Self::ended`] the window heard last ([`osc::AGENT_VAR`]).
+	told:     Option<bool>,
 	/// The running agent's traffic the open log viewer was last fed up to.
 	log_view: Option<LogView>,
 }
@@ -404,6 +410,11 @@ struct Draft {
 	completion: Completion,
 	/// The working directory's files, for `@` completion.
 	files:      Files,
+	/// The other chats open in Tern, for `@` completion.
+	chats:      Chats,
+	/// The chat Tern was last told the `@` list stands on
+	/// ([`osc::POINT_VAR`]).
+	pointed:    Option<String>,
 	/// The OSC 5522 paste state machine.
 	paste:      Paste,
 	/// When an Esc armed the draft's clearing (a second Esc clears it).
@@ -542,6 +553,8 @@ impl App {
 				composer:   Composer::new(history),
 				completion: Completion::default(),
 				files:      Files::default(),
+				chats:      Chats::default(),
+				pointed:    None,
 				paste:      Paste::new(),
 				escaped:    None,
 			},

@@ -164,7 +164,8 @@ struct Agent {
 	id:    u64,
 	/// What it asks of you.
 	group: Group,
-	/// Its app icon (the one chosen for its program, else the program's).
+	/// Its chat's sign, else its app icon (the one chosen for its program, else
+	/// the program's).
 	icon:  Icon,
 	/// What to call it.
 	label: String,
@@ -182,7 +183,11 @@ fn agents(s: &Session) -> Vec<Agent> {
 			Agent {
 				id:    p.id,
 				group: Group::of(p),
-				icon:  s.program_icon(p, program).unwrap_or_else(|| program.icon()),
+				icon:  p
+					.sign()
+					.map(tern_icons::Sign::icon)
+					.or_else(|| s.program_icon(p, program))
+					.unwrap_or_else(|| program.icon()),
 				label: p.label(),
 			}
 		})

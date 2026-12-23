@@ -119,6 +119,36 @@
 		}
 	}
 
+	/* ---------- another chat named in a prompt (editor.rs, md.rs): the sign it wears on its tab, then
+	   its name, on a plate of the page's ink: the sign alone brings color */
+	.sf-chat,
+	.sf-md .md a.sf-chat {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		margin: 0 1px;
+		padding: 0 7px 0 3px;
+		border-radius: 6px;
+		vertical-align: baseline;
+		font: 500 0.93em/1.45 var(--sans);
+		white-space: nowrap;
+		text-decoration: none;
+		cursor: inherit;
+		user-select: none;
+		-webkit-user-select: none;
+		color: var(--t1);
+		background: var(--fill-2);
+		> .ico,
+		> .logo {
+			flex: none;
+			width: 1.2em;
+			height: 1.2em;
+		}
+		&.sel {
+			background: var(--accent-tint-strong);
+		}
+	}
+
 	/* ---------- an agent unfolded into its thread: the row heads a card in the state's tint, the
 	   glyph a pill with its word; its last steps, output and actions below; Fold sits in the
 	   head, Kill… at the end of the actions */

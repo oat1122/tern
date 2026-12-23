@@ -2116,8 +2116,10 @@ Operations on a loading or failed notebook raise the real loading/file error.
 
 `cx.agents:list()` returns agents across every session: agent blocks, and shells
 running omp (typed at the prompt; they have no `command`), both of
-`kind = "agent"`: `{pane, command, model, cwd, state, last_message,
-omp_session_file}`. Unknown metadata is absent (`nil`). `omp_session_file` is
+`kind = "agent"`: `{pane, command, model, cwd, state, last_message, chat,
+sign, omp_session_file}`. Unknown metadata is absent (`nil`). `chat` is the
+agent chat a block shows, as `<agent>:<session>`, and `sign` the icon that chat
+wears on its tab and in the `@` list (`sign-teal-anchor`). `omp_session_file` is
 the session file an omp agent reported, a path on the pane's host and the one
 `tern inspect --json` lists; other agents have none. Targets accept pane ids or
 resolve specs such as `"@focused"` and an agent title. From a shell, `tern

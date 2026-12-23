@@ -75,7 +75,7 @@ pub(crate) const COMMANDS: [&str; 37] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 63] = [
+pub(crate) const SYNTAX: [(&str, &str); 66] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -106,11 +106,14 @@ pub(crate) const SYNTAX: [(&str, &str); 63] = [
 	("agents", "tern agents transcript AGENT [--last N] [--json]"),
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
 	("team", "tern team                                 "),
-	("team", "tern team start [--with AGENT,...] [--reviewer AGENT] GOAL|-"),
+	("team", "tern team agents                          "),
+	("team", "tern team start [--with MEMBER,...] [--reviewer MEMBER] GOAL|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
 	("team", "tern team ready                           "),
-	("team", "tern team done|block TASK TEXT|-"),
+	("team", "tern team done|block|drop TASK TEXT|-"),
 	("team", "tern team pass|reject TASK TEXT|-"),
+	("team", "tern team check TASK -- COMMAND...         "),
+	("team", "tern team note TASK decided|failed|next TEXT|-"),
 	("team", "tern team send NAME TEXT|-"),
 	("problem", "tern problem [--all]                      "),
 	("problem", "tern problem add [--at PATH[:LINE]] [--note TEXT] [--warning] TITLE|-"),
@@ -177,10 +180,13 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	None,
 	Some("daemon.cli.team_summary"),
+	Some("daemon.cli.team_agents_summary"),
 	None,
 	None,
 	Some("daemon.cli.team_ready_summary"),
 	None,
+	None,
+	Some("daemon.cli.team_check_summary"),
 	None,
 	None,
 	Some("daemon.cli.problem_summary"),
@@ -339,7 +345,7 @@ const LAUNCH: [&str; 3] = ["--cwd", "--keep-open", "--end-on-success"];
 /// to it ([`crate::team::Act`]). A text of `-` is read from standard input,
 /// which spares it the shell's quoting.
 fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
-	use crate::team::Act;
+	use crate::team::{Act, Kind};
 	let wrong = || Fail::Usage(stencil_i18n::tr!("daemon.cli.team_wrong_call").into_owned());
 	args.allow(match words {
 		["start", ..] => &["--with", "--reviewer"],
@@ -369,6 +375,21 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			.map(str::to_owned)
 			.collect()
 	};
+	if let ["agents"] = words {
+		let agents = crate::team::crew::describe(&crate::team::crew::installed());
+		if json {
+			print_json(&agents)?;
+		} else {
+			out(agents.trim_end());
+		}
+		return Ok(ExitCode::SUCCESS);
+	}
+	let kind = |kind: &str| match kind {
+		"decided" => Ok(Kind::Decided),
+		"failed" => Ok(Kind::Failed),
+		"next" => Ok(Kind::Next),
+		_ => Err(wrong()),
+	};
 	let act = match words {
 		[] => None,
 		["start", rest @ ..] => Some(Act::Start {
@@ -386,6 +407,11 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
 		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),
 		["block", id, rest @ ..] => Some(Act::Block { task: task(id)?, note: text(rest)? }),
+		["drop", id, rest @ ..] => Some(Act::Drop { task: task(id)?, note: text(rest)? }),
+		["check", id] if !args.command.is_empty() => Some(Act::Check { task: task(id)? }),
+		["note", id, about, rest @ ..] => {
+			Some(Act::Note { task: task(id)?, kind: kind(about)?, text: text(rest)? })
+		},
 		["send", to, rest @ ..] => Some(Act::Send { to: (*to).to_owned(), text: text(rest)? }),
 		_ => return Err(wrong()),
 	};
@@ -396,7 +422,11 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 			let me = me.ok_or_else(|| {
 				Fail::Usage(stencil_i18n::tr!("daemon.cli.team_outside").into_owned())
 			})?;
-			agents::team_act(&script, me, &act)?
+			let reply = agents::team_act(&script, me, &act)?;
+			if let Act::Check { task } = act {
+				return check(&script, me, task, &args.command, Path::new(&reply));
+			}
+			reply
 		},
 		None => agents::team(&script, me)?,
 	};
@@ -406,6 +436,35 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		out(reply.trim_end());
 	}
 	Ok(ExitCode::SUCCESS)
+}
+
+/// `tern team check`: runs `command`, its output also going to the file `log`,
+/// and has the team of the agent in block `me` keep how it came out. Exits with
+/// what the command did.
+fn check(
+	script: &Script,
+	me: u64,
+	task: u32,
+	command: &[String],
+	log: &Path,
+) -> Result<ExitCode, Fail> {
+	let (code, tail, log) = agents::run(command, log, &mut io::stdout())?;
+	// A whole script may be among it.
+	let cmd = crate::problems::line(&command.join(" "), 300);
+	let act = crate::team::Act::Checked { task, cmd, code, tail, log };
+	match agents::team_act(script, me, &act) {
+		Ok(said) => out(&said),
+		// That is not the check's fault.
+		Err(error) => stencil_trace::errln!(
+			"{}",
+			stencil_i18n::tr!(
+				"daemon.cli.message_3",
+				name = "team",
+				error = stencil_i18n::Arg::display(&error),
+			)
+		),
+	}
+	Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
 }
 
 /// `tern problem`: the problems agents found in the project of the current

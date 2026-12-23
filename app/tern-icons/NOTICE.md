@@ -103,3 +103,7 @@ SOFTWARE.
 
 Every `provider-*` logo, from LobeHub or drawn from the provider's own site or docs, is a
 trademark of its owner, shown only to name that provider.
+
+The objects of the chat signs (`signs/*.svg`) are [Lucide](https://lucide.dev)'s, from release
+1.94.0, some under other names (`cup` is `coffee`, `boat` `sailboat`, `flower` `flower-2`, `tree`
+`tree-pine`), under the license in `lib/icons/NOTICE.md`.

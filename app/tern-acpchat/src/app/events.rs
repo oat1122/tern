@@ -560,6 +560,7 @@ impl App {
 			let (traffic, _) = client.traffic_since(0);
 			self.agent.last_run = Some(LastRun { traffic, stderr: stderr.to_vec() });
 		}
+		self.agent.ended = true;
 		self.agent.log_view = None;
 		self.agent.quota = super::Quota::default();
 		self.requests.clear(&mut self.overlays);

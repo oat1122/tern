@@ -46,7 +46,7 @@ use stencil_ui::{
 	css::{Keyword, Length, Property},
 	sheet, ui,
 };
-use tern_icons::Icon;
+use tern_icons::{Icon, Sign};
 
 use super::Tern;
 use crate::{
@@ -166,9 +166,9 @@ pub struct Card {
 	pub pane:    u64,
 	/// Its program, whose app icon the card is.
 	pub program: Program,
-	/// The icon a plugin or the `program_icons` setting chose for its
-	/// program ([`Session::program_icon`]), worn in place of the program's
-	/// own.
+	/// The chat's sign ([`crate::signs`]), else the icon a plugin or the
+	/// `program_icons` setting chose for its program
+	/// ([`Session::program_icon`]), worn in place of the program's own.
 	pub icon:    Option<Icon>,
 	/// Its session's icon ([`Pane::mark`]), worn in place of its program's
 	/// (and of [`Self::icon`]).
@@ -191,7 +191,10 @@ impl Card {
 		Self {
 			pane: p.id,
 			program,
-			icon: s.program_icon(p, program),
+			icon: p
+				.sign()
+				.map(Sign::icon)
+				.or_else(|| s.program_icon(p, program)),
 			glyph: p.mark().map(|m| m.icon),
 			mark: Mark::of(p).filter(|&m| m != Mark::Done),
 			still: !p.working(),
@@ -317,7 +320,9 @@ const fn from_class(depth: usize) -> &'static str {
 /// A tile's picture can change while its pane stays in the deck. Patch
 /// just the picture and mark, leaving its travel and badge transitions live.
 fn tile(doc: &mut Document, node: NodeId, card: &Card, depth: usize, from: Option<Option<usize>>) {
-	let custom = card.icon.filter(|icon| !icon.name().starts_with("tile-"));
+	let custom = card
+		.icon
+		.filter(|icon| !icon.name().starts_with("tile-") && !is_sign(*icon));
 	let icon = if card.glyph.is_some() || custom.is_some() {
 		Icon::TileBlank
 	} else {
@@ -347,6 +352,11 @@ fn tile(doc: &mut Document, node: NodeId, card: &Card, depth: usize, from: Optio
 			doc.toggle_class(node, from_class(d), from == Some(Some(d)));
 		}
 	}
+}
+
+/// Whether `icon` is a chat's sign, a tile of its own.
+fn is_sign(icon: Icon) -> bool {
+	icon.name().starts_with("sign-")
 }
 
 /// The pane key belongs to the icon, not an array of mounted elements.
@@ -535,7 +545,8 @@ pub(super) fn paint_face(doc: &mut Document, node: NodeId, card: &Card, fresh: b
 	}
 	let glyph = card.glyph;
 	ui!(patch doc, node =>
-		<span class="tn-face" class:g={glyph.is_some()}>
+		<span class="tn-face" class:g={glyph.is_some()}
+			class:sign={glyph.is_none() && card.icon.is_some_and(is_sign)}>
 			if let Some(text) = glyph {
 				<span>{text.as_str()}</span>
 			} else {

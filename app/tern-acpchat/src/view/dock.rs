@@ -18,6 +18,7 @@ use tern_sdk::{
 
 use crate::{
 	composer::{Attachment, Composer, media_kind},
+	mentions,
 	msg::Msg,
 	transcript::{Cost, Limits, Observed, PINNED_PLAN, Transcript},
 	view::{self, compact},
@@ -393,7 +394,8 @@ fn queue(steering: Option<&str>, queued: &[Queued]) -> Node<Msg> {
 			queued
 				.iter()
 				.map(|q| (q.text.as_str(), stencil_i18n::tr!("view_dock.queued").into_owned())),
-		);
+		)
+		.map(|(text, group)| (mentions::plain(text), group));
 	ui::col()
 		.gap("xs")
 		.key("queue")
@@ -507,6 +509,10 @@ fn composer(cx: &Dock<'_>) -> Node<Msg> {
 	if !cx.ghost.is_empty() {
 		editor = editor.ghost(cx.ghost);
 	}
+	let chats = chat_chips(&cx.composer.text);
+	if !chats.is_empty() {
+		editor = editor.prop("decor", chats);
+	}
 	col = col.child(
 		ui::row()
 			.align("start")
@@ -517,6 +523,22 @@ fn composer(cx: &Dock<'_>) -> Node<Msg> {
 			.child(editor),
 	);
 	col.child(bar(cx)).into()
+}
+
+/// The chats named in draft `text` as the editor's decorations: each its sign
+/// and name in place of what the text holds.
+fn chat_chips(text: &str) -> Vec<serde_json::Value> {
+	let units = |text: &str| text.encode_utf16().count();
+	mentions::find(text)
+		.map(|chat| {
+			let from = units(&text[..chat.range.start]);
+			serde_json::json!({
+				"from": from,
+				"to": from + units(&text[chat.range]),
+				"chip": { "icon": chat.sign, "label": chat.name },
+			})
+		})
+		.collect()
 }
 
 /// An ordinary image node opens Tern's image viewer on click. Removal is
@@ -612,7 +634,6 @@ fn model(cx: &Dock<'_>) -> Node<Msg> {
 fn mark(key: &'static str, icon: &'static str, title: String, action: Action) -> ui::Row<Msg> {
 	ui::row()
 		.align("center")
-		.justify("center")
 		.key(key)
 		.role("omp.composer.mode")
 		.title(title)

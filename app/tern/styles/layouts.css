@@ -673,6 +673,11 @@
 				&[data-st] {
 					color: var(--st);
 				}
+				/* a chat's sign (deck.css) */
+				&.sign {
+					width: 1.2em;
+					height: 1.2em;
+				}
 				/* a session's icon as text fills its whole em (deck.css) */
 				&.g {
 					width: 1em;

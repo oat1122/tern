@@ -10,7 +10,10 @@
 
 use std::{
 	fmt::{self, Write as _},
-	io,
+	fs::File,
+	io::{self, Read as _, Write},
+	path::{Path, PathBuf},
+	process::{Command, Stdio},
 	time::{Duration, Instant},
 };
 
@@ -26,6 +29,10 @@ pub const WAIT: Duration = Duration::from_secs(30);
 
 /// How long a list or transcript gives its window to answer.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Most that is kept of what a check printed ([`run`]), and of its end.
+const MAX_LOG: usize = 5 << 20;
+const MAX_TAIL: usize = 2 << 10;
 
 /// How often [`wait`] asks the window again.
 const WAIT_POLL: Duration = Duration::from_millis(250);
@@ -127,6 +134,72 @@ pub fn team_act(script: &Script, me: u64, act: &crate::team::Act) -> io::Result<
 	let act = serde_json::to_string(act).map_err(io::Error::other)?;
 	let line = format!("team act \"{me}\" {}", fmt::from_fn(|f| quoted(f, &act)));
 	said(ask(script, &line, READ_TIMEOUT)?, "reply")
+}
+
+/// Runs `command`, what it prints going on to `out` and to the file `log`, of a
+/// long one only the beginning and the end.
+///
+/// Answers its exit code, -1 if it was killed, the end of what it printed, and
+/// the file, if there is one now.
+///
+/// # Errors
+/// When it cannot be run.
+pub fn run(
+	command: &[String],
+	log: &Path,
+	out: &mut impl Write,
+) -> io::Result<(i32, String, Option<PathBuf>)> {
+	let (mut output, both) = io::pipe()?;
+	let mut child = Command::new(&command[0])
+		.args(&command[1..])
+		.stdin(Stdio::null())
+		.stdout(both.try_clone()?)
+		.stderr(both)
+		.spawn()?;
+	let mut file = logged(log)
+		.inspect_err(|error| tracing::warn!(log = %log.display(), %error, "cannot keep a check"))
+		.ok();
+	let (mut chunk, mut tail, mut len) = ([0; 8 << 10], Vec::new(), 0);
+	loop {
+		let read = output.read(&mut chunk);
+		if read
+			.as_ref()
+			.is_err_and(|error| error.kind() == io::ErrorKind::Interrupted)
+		{
+			continue;
+		}
+		let chunk = &chunk[..read?];
+		if chunk.is_empty() {
+			break;
+		}
+		// Whoever reads it may be gone; the check goes on.
+		let _ = out.write_all(chunk).and_then(|()| out.flush());
+		let fits = chunk.len().min(MAX_LOG.saturating_sub(len));
+		file = file.filter(|mut file| file.write_all(&chunk[..fits]).is_ok());
+		len += chunk.len();
+		tail.extend_from_slice(chunk);
+		tail.drain(..tail.len().saturating_sub(MAX_TAIL));
+	}
+	if len > MAX_LOG {
+		file = file.filter(|mut file| {
+			let end = [b"\n[...]\n".as_slice(), &tail].concat();
+			file.write_all(&end).is_ok()
+		});
+	}
+	let code = child.wait()?.code().unwrap_or(-1);
+	Ok((code, String::from_utf8_lossy(&tail).into_owned(), file.map(|_| log.to_owned())))
+}
+
+/// The empty file `log`, in a folder of its own.
+fn logged(log: &Path) -> io::Result<File> {
+	if let Some(dir) = log.parent() {
+		stencil_os::fs::private_dirs().recursive(true).create(dir)?;
+	}
+	stencil_os::fs::private_files()
+		.write(true)
+		.create(true)
+		.truncate(true)
+		.open(log)
 }
 
 /// The text in a successful reply's `field`.
@@ -262,6 +335,30 @@ mod tests {
 	use serde_json::json;
 
 	use super::*;
+
+	#[cfg(unix)]
+	#[test]
+	fn a_check_keeps_its_code_the_end_of_its_output_and_a_file_of_it() {
+		let dir = tempfile::tempdir().expect("a directory");
+		let log = dir.path().join("out/1-0.log");
+		let sh = |code: &str| ["sh", "-c", code].map(String::from);
+		let mut out = Vec::new();
+		let ran = run(&sh("echo one; echo two >&2; exit 3"), &log, &mut out).expect("sh runs");
+		assert_eq!(ran, (3, String::from("one\ntwo\n"), Some(log.clone())));
+		assert_eq!(out, b"one\ntwo\n");
+		assert_eq!(std::fs::read(&log).expect("the file"), out);
+
+		let long = format!("head -c {} /dev/zero; echo; echo last; kill -9 $$", MAX_LOG + 10);
+		let (code, tail, _) = run(&sh(&long), &log, &mut io::sink()).expect("sh runs");
+		assert_eq!(code, -1);
+		assert!(tail.len() == MAX_TAIL && tail.ends_with("\nlast\n"));
+		let kept = std::fs::read(&log).expect("the file");
+		assert!(kept.len() < MAX_LOG + 2 * MAX_TAIL && kept.ends_with(b"last\n"));
+
+		// With nowhere to keep it, it still runs.
+		let (code, tail, log) = run(&sh("echo one"), Path::new(""), &mut out).expect("sh runs");
+		assert_eq!((code, tail.as_str(), log), (0, "one\n", None));
+	}
 
 	#[test]
 	fn malformed_success_payloads_are_invalid_data_not_empty_or_agent_rows() {

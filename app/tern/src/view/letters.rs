@@ -10,13 +10,14 @@
 use stencil_kit::motion::{Keyframe, timing};
 use stencil_math::Vec2;
 use stencil_ui::{
-	NodeId, Sheet,
+	NodeId, Sheet, Tag,
 	anim::Fill,
 	css::{Property, TimingFunction, Transform},
 	sheet,
 	top_layer::{InputTrap, LayerTier},
 	ui,
 };
+use tern_icons::Icon;
 
 use super::{
 	Tern,
@@ -84,16 +85,25 @@ fn fly(app: &mut Tern, from: u64, to: u64) {
 	let Some(name) = member.or_else(|| app.session.pane(from).map(|pane| pane.label())) else {
 		return;
 	};
+	let sign = app.session.pane(from).and_then(crate::session::Pane::sign);
 	let note = NOTE * super::zoom::factor(app);
 	let (left, right) = (end.x < note, end.x > view.w - note);
 	let ui = &mut app.ui;
 	let start = if ui.reduced_motion { end } else { start };
 	let body = ui.body();
-	let root = ui!(retain ui, body =>
+	// An element of its own: several may be under way at once.
+	let root = ui.create(Tag::Div);
+	ui.append(body, root);
+	ui!(patch ui, root =>
 		<div class="tn-letter" class:below={at_tab} class:start={left} class:end={right && !left} aria-hidden="true">
 			<i class="tn-letter-e"/>
 			if seats.is_none() {
-				<span class="tn-letter-n">{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+				<span class="tn-letter-n">
+					if let Some(sign) = sign {
+						<i:{sign.icon()}/>
+					}
+					<span>{stencil_i18n::tr!("stage.letters.from", name = name.as_str())}</span>
+				</span>
 			}
 		</div>
 	);
@@ -144,6 +154,35 @@ fn arc(start: Vec2, end: Vec2) -> impl Iterator<Item = Vec2> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::{
+		session::Session,
+		settings::Settings,
+		team::{Role, Team},
+	};
+
+	#[test]
+	fn letters_sent_at_once_fly_side_by_side() {
+		let mut session = Session::new(Settings::default(), std::env::temp_dir(), true);
+		for _ in 0..2 {
+			session.new_tab();
+		}
+		let panes: Vec<u64> = session.tabs.iter().map(|tab| tab.focus).collect();
+		let team = Team::new("ship it".into(), vec![
+			(panes[0], "Lead".into(), Role::Lead),
+			(panes[1], "Builder".into(), Role::Builder),
+			(panes[2], "Reviewer".into(), Role::Reviewer),
+		]);
+		session.team = team.ok();
+		let mut app = Tern::new(session);
+		app.ui.set_viewport(1280.0, 800.0, 1.0);
+		app.render();
+		app.ui.update(16.0);
+		let team = app.session.team.as_mut().expect("a team");
+		team.letters = vec![(panes[0], panes[1]), (panes[0], panes[2])];
+		app.render();
+		let flying = app.ui.query_all_in(app.ui.root(), ".tn-letter-e");
+		assert_eq!(flying.expect("a selector").len(), 2);
+	}
 
 	#[test]
 	fn an_envelope_leaves_the_sender_rises_and_lands_on_the_other() {

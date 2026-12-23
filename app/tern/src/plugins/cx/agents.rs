@@ -268,6 +268,8 @@ fn row_with_message(app: &Tern, pane: &Pane, message: Option<String>) -> Json {
 	value["delivery_error"] = json!(pane.agent.error);
 	value["last_message"] = message.into();
 	value["omp_session_file"] = json!(pane.omp_session());
+	value["chat"] = json!(pane.agent.sign.as_ref().map(|(chat, _)| chat));
+	value["sign"] = json!(pane.sign().map(tern_icons::Sign::name));
 	value
 }
 
@@ -1105,9 +1107,10 @@ mod tests {
 		let dialect_input = fixture(&mut app.session, dialect);
 		// Tern's own chats say theirs does.
 		let acp_input = fixture(&mut app.session, acp);
-		for (id, input, features) in
-			[(dialect, &dialect_input, json!(["send"])), (acp, &acp_input, json!(["send", "interrupt"]))]
-		{
+		for (id, input, features) in [
+			(dialect, &dialect_input, json!(["send"])),
+			(acp, &acp_input, json!(["send", "interrupt"])),
+		] {
 			let hello = json!({"q": "hello", "v": [1], "app": "claude", "features": features});
 			feed(&mut app.session, id, format!("\x1b_tsp;q;{hello}\x1b\\").as_bytes());
 			app.session

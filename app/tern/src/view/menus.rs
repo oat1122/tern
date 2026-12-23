@@ -29,7 +29,7 @@ use stencil_ui::{
 	top_layer::{Anchor, AnchorPlacement, AnchorSizing},
 	ui,
 };
-use tern_icons::Icon;
+use tern_icons::{HUES, Icon, Sign, THINGS};
 use tern_surface::Misspelling;
 
 use super::{Tern, ask, browser, commands::Command, file, guard, keys, tabbar};
@@ -804,6 +804,9 @@ fn open_pane_menu(
 		items.push(MenuItem::separator());
 	}
 	items.extend(layout_items(app));
+	if let Some(sign) = app.session.pane(id).and_then(Pane::sign) {
+		items.push(sign_item(id, sign));
+	}
 	items.push(MenuItem::separator());
 	let mut tools = Vec::new();
 	if shell {
@@ -1829,6 +1832,47 @@ fn swatches(id: u64, current: Option<TabColor>) -> MenuChild {
 	})
 }
 
+/// The Sign submenu of the chat in block `id`, which wears `worn`
+/// ([`crate::signs`]).
+fn sign_item(id: u64, worn: Sign) -> MenuItem {
+	let label = stencil_i18n::tr!("core.menus.sign");
+	MenuItem::submenu(label.clone(), vec![MenuItem::bare_row(label, signs(id, worn))])
+		.lead(worn.icon())
+}
+
+/// What the submenu offers: every object in the color `worn` has, then its
+/// object in every color. One another chat wears changes places with it.
+fn signs(id: u64, worn: Sign) -> MenuChild {
+	let things = (0..THINGS.len()).map(move |thing| Sign::new(thing, worn.hue()));
+	let hues = (0..HUES.len()).map(move |hue| Sign::new(worn.thing(), hue));
+	MenuChild::new(move |ui, slot| {
+		let wear = move |sign: Sign| {
+			move |doc: &mut Document, _: &mut Event| {
+				super::defer(doc, move |app| {
+					app.session.set_sign(id, sign);
+					app.render();
+				});
+			}
+		};
+		let host = ui!(retain ui, slot =>
+			<span class="tn-sgs">
+				for (i, sign) in things.enumerate(), key = i {
+					<button class="tn-sg" class:on={sign == worn} role="menuitemradio"
+						aria-checked={(sign == worn).to_string()} aria-label={crate::signs::label(sign)}
+						title={crate::signs::label(sign)} on:click={wear(sign)}><i:{sign.icon()}/></button>
+				}
+				<span class="tn-sgs-l" aria-hidden="true"/>
+				for (i, sign) in hues.enumerate(), key = i {
+					<button class="tn-sg" class:on={sign == worn} role="menuitemradio"
+						aria-checked={(sign == worn).to_string()} aria-label={crate::signs::label(sign)}
+						title={crate::signs::label(sign)} on:click={wear(sign)}><i:{sign.icon()}/></button>
+				}
+			</span>
+		);
+		tab_menu_skin(ui, host);
+	})
+}
+
 /// Opens the rename field under the tab switcher (or the active tab),
 /// holding the tab's name.
 pub fn rename(app: &mut Tern) {
@@ -2136,10 +2180,25 @@ mod tests {
 	use std::path::PathBuf;
 
 	use stencil_kit::{Menu, MenuItem};
-	use stencil_ui::{InputEvent, Modifiers, NodeId, Pointer, PointerButton, PointerType, Tag};
+	use stencil_ui::{
+		Document, InputEvent, Modifiers, NodeId, Pointer, PointerButton, PointerType, Tag,
+	};
+	use tern_icons::{HUES, Sign, THINGS};
 
-	use super::super::{Paste, Tern, phone, softkeys};
+	use super::{
+		super::{Paste, Tern, phone, softkeys},
+		signs,
+	};
 	use crate::{session::Session, settings::Settings};
+
+	#[test]
+	fn the_sign_menu_offers_every_object_and_every_color() {
+		let mut ui = Document::default();
+		let body = ui.body();
+		signs(1, Sign::new(0, 0)).mount(&mut ui, body);
+		let offered = ui.query_all_in(body, ".tn-sg").expect("a selector");
+		assert_eq!(offered.len(), THINGS.len() + HUES.len());
+	}
 
 	#[test]
 	fn markdown_menu_previews_only_whole_block_copy() {

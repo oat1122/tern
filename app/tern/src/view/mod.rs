@@ -164,6 +164,8 @@ pub mod picture;
 pub mod pip;
 pub mod place;
 pub mod plugins;
+#[cfg(desktop)]
+mod pointing;
 pub mod power_off;
 pub mod prefs;
 #[cfg(desktop)]
@@ -1172,6 +1174,7 @@ impl Tern {
 		if full {
 			reactive::through(self, Phase::Layout);
 			bundled::pump(&mut self.ui, &self.session);
+			self.needs.model.room = team::shown(self);
 			self.needs.model.sync(&self.session, self.ui.now);
 		}
 		inbox::acknowledge_in_sight(self);
