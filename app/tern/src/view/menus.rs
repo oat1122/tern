@@ -2180,9 +2180,15 @@ mod tests {
 	use std::path::PathBuf;
 
 	use stencil_kit::{Menu, MenuItem};
-	use stencil_ui::{InputEvent, Modifiers, NodeId, Pointer, PointerButton, PointerType, Tag};
+	use stencil_ui::{
+		Document, InputEvent, Modifiers, NodeId, Pointer, PointerButton, PointerType, Tag,
+	};
+	use tern_icons::{HUES, Sign, THINGS};
 
-	use super::super::{Paste, Tern, phone, softkeys};
+	use super::{
+		super::{Paste, Tern, phone, softkeys},
+		signs,
+	};
 	use crate::{session::Session, settings::Settings};
 
 	#[test]
