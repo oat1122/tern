@@ -18,6 +18,7 @@ use stencil_filetype::{Class, FileType};
 use stencil_image::Format;
 
 use crate::{
+	app::alone::Alone,
 	composer::{Attachment, media_kind},
 	mentions::Mention,
 	model,
@@ -32,7 +33,8 @@ const AUDIO_MAX: u64 = 8 * 1024 * 1024;
 /// replayed chat can leave it out ([`without_modes`]).
 const TEAM: (&str, &str) = ("<tern-team-mode>", "</tern-team-mode>");
 const COLAB: (&str, &str) = ("<tern-colab-mode>", "</tern-colab-mode>");
-/// The same for [`blocks`].
+/// The same for [`alone_mode`] and [`blocks`].
+const ALONE: (&str, &str) = ("<tern-alone-mode>", "</tern-alone-mode>");
 const BLOCKS: (&str, &str) = ("<tern-blocks>", "</tern-blocks>");
 
 /// What the agent reads with a prompt sent while the composer's Team is
@@ -98,6 +100,43 @@ pub fn colab_mode() -> ContentBlock {
 	)
 }
 
+/// What the agent of a user who is not there reads with every prompt: what it
+/// may do without asking. An agent is told that it was refused, but not why, so
+/// it has to know the rules beforehand.
+pub fn alone_mode(alone: &Alone) -> ContentBlock {
+	let files = if alone.files.is_empty() {
+		"anything in it".to_owned()
+	} else {
+		format!("only {} in it", alone.files.join(", "))
+	};
+	let text = format!(
+		"Nobody is at this computer, so Tern answers what you ask permission for, by the rules \
+		 below. \"User refused\" means that a rule forbids it, not that the user said so: don't \
+		 wait and don't try the same again; do it another way within the rules, or leave it and say \
+		 so in your report.\n\n- You work in {dir}. Read anything in it and nothing outside it. \
+		 Change {files}; never git's own files or an agent's settings.\n- Read, search and edit \
+		 with your own tools; use the shell for the rest.\n- A command is one plain line: programs \
+		 joined by `&&`, `||`, `;` or `|`, with files named one by one. No `$`, backticks, braces, \
+		 heredocs or `&`, no `..` or `~`, and no variables in front except a few such as `CI=1`. To \
+		 work in another folder begin with `cd {dir}/FOLDER && `.\n- Programs: the usual ones that \
+		 read (ls, cat, rg, grep, find, head, sed -n, jq, diff), mkdir, touch, cp, mv and rm on \
+		 files you may change, the project's own scripts (`npm run NAME`, `make NAME`, \
+		 `./scripts/NAME.sh`) and its build, test, lint and format tools by their names. No code on \
+		 the command line (`python -c`, `node -e`, `bash -c` with more than these rules allow): put \
+		 it in a file. Nothing is piped into a shell or an interpreter.\n- Libraries stay as they \
+		 are: nothing is installed, added or fetched. Nothing is published, deployed or sent, and \
+		 no database is changed.\n- git: status, diff, log, show, `add FILE`, `commit -m '…'`, \
+		 `switch NAME`, `switch -c NAME` and `merge --no-ff NAME`, with no option before the \
+		 subcommand. No push, pull, reset, stash, clean, rebase, amend or restore of the working \
+		 tree.\n- `tern team …` as your team told you. A check is one command: `tern team check \
+		 NUMBER -- npm test`.\n- Google Colab only if your task says so, on machines named as it \
+		 says: `colab new`, `upload`, `ssh`, `exec -f FILE`, `download` and `stop`, each with `-s \
+		 NAME`, and no secrets.",
+		dir = alone.dir.display(),
+	);
+	told(ALONE, &text)
+}
+
 /// What Claude reads with a prompt that names other chats by their block's
 /// number, which `SendMessage` knows nothing of: who `peers` are, and that the
 /// `gone` ones hear nothing.
@@ -133,7 +172,7 @@ fn told((open, close): (&str, &str), text: &str) -> ContentBlock {
 /// `text` of a replayed prompt without what the ticked modes told the agent,
 /// which some agents replay as the user's own words.
 pub fn without_modes(mut text: String) -> String {
-	for (open, close) in [TEAM, COLAB, BLOCKS] {
+	for (open, close) in [TEAM, COLAB, ALONE, BLOCKS] {
 		while let Some(from) = text.find(open)
 			&& let Some(len) = text[from..].find(close)
 		{
