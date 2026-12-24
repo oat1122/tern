@@ -1325,3 +1325,25 @@ fn outside_a_repository_nobody_is_told_to_commit() {
 	pass(&mut team, REVIEWER, 1).expect("in review");
 	assert!(team.next_prompt(0).is_none());
 }
+
+#[test]
+fn what_a_member_was_silent_on_goes_to_the_agent_that_takes_its_place() {
+	let mut team = running(&[("Ann", "a"), ("Ann", "b.png")]);
+	for _ in 0..2 {
+		while team.next_prompt(1).is_some() {}
+		team.observe(1, true);
+		team.observe(1, false);
+	}
+	assert_eq!(states(&team), [TaskState::Blocked, TaskState::Working]);
+	assert!(team.needs(1));
+
+	team.swap(1, "tern acp claude".into(), "Claude Code", false);
+	assert_eq!(states(&team), [TaskState::Todo, TaskState::Working]);
+	assert_eq!(team.needs_user(), None);
+	let lead: Vec<_> = team.members[0]
+		.queue
+		.iter()
+		.map(|word| &word.text)
+		.collect();
+	assert!(lead.iter().any(|text| text.contains("CANNOT make them")), "{lead:?}");
+}

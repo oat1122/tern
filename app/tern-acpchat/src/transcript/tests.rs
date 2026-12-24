@@ -1538,6 +1538,28 @@ fn a_rate_limit_without_utilization_keeps_it_until_the_window_resets() {
 }
 
 #[test]
+fn an_agent_whose_plan_is_used_up_says_when_it_is_back() {
+	let now: jiff::Zoned = "2026-12-24T09:03:00[Asia/Bangkok]".parse().expect("a time");
+	let at = |text: &str| Some(text.parse::<jiff::Timestamp>().expect("a time"));
+	let codex = "You\u{2019}ve hit your usage limit. Visit https://chatgpt.com/settings/usage to \
+	             purchase more credits or try again at ";
+	for (says, back) in [
+		("Dec 27th, 2026 10:59 AM.", at("2026-12-27T10:59:00+07:00")),
+		("Jan 1st, 2027 12:05 AM.", at("2027-01-01T00:05:00+07:00")),
+		("3:20 PM.", at("2026-12-24T15:20:00+07:00")),
+		("8:00 AM.", at("2026-12-25T08:00:00+07:00")),
+		("a later time.", None),
+	] {
+		let message = format!("{codex}{says}");
+		assert!(used_up(&message) && only_used_up(&message));
+		assert_eq!(back_at(&message, &now), back, "{says}");
+	}
+	assert!(!only_used_up(
+		"The API answers 429 once you've hit your usage limit; I handle that now."
+	));
+}
+
+#[test]
 fn a_quota_snapshot_sets_plan_windows_and_one_near_limit() {
 	let snapshot = ext::QuotaStatus::parse(&json!({ "pools": [
 		{ "poolId": "plan", "label": "Plan usage", "meters": [

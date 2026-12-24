@@ -677,7 +677,12 @@ impl Team {
 		member.dropped = false;
 		member.asked = false;
 		let text = format!("{} → {to}", member.name);
-		self.tell(None, None, Said::Relieved, text);
+		let said = if self.alone.is_some() {
+			Said::Relieved
+		} else {
+			Said::Swapped
+		};
+		self.tell(None, None, said, text);
 	}
 
 	/// Member `at` stops in the middle of its turn, as no agent has any of its

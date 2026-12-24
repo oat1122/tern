@@ -302,12 +302,12 @@ pub(super) fn failed(app: &mut Tern, error: &str) {
 	stencil_kit::toast_level(&mut app.ui, ToastLevel::Error, &title, error);
 }
 
-fn now() -> Zoned {
+pub(in crate::view) fn now() -> Zoned {
 	stencil_time::clock::now().to_zoned(stencil_time::clock::zone())
 }
 
 /// When `at` is, for someone who reads it `now`.
-fn moment(at: Timestamp, now: &Zoned) -> String {
+pub(in crate::view) fn moment(at: Timestamp, now: &Zoned) -> String {
 	let at = at.to_zoned(now.time_zone().clone());
 	let clock = at.strftime("%H:%M").to_string();
 	let clock = clock.as_str();

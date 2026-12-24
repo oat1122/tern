@@ -6,7 +6,7 @@ use super::*;
 use crate::{
 	auto::job::Came,
 	session::rounds::Rounds,
-	team::{alone::Alone, crew::Seat},
+	team::{Need, TaskState, alone::Alone, crew::Seat},
 };
 
 /// An installed agent.
@@ -369,4 +369,102 @@ fn a_chat_that_will_not_work_unwatched_is_not_started_again() {
 	until(&mut session, &sent, &[], over);
 	let round = &session.jobs()[0].rounds[0];
 	assert_eq!((round.came, round.left), (Came::Partly, 1), "nor is the first one tried again");
+}
+
+/// A team whose user is there, with these agents as its lead, builder and
+/// reviewer, and its builder at work on `task`; `others` are installed.
+fn day(agents: [&str; 3], others: &[&str], task: &str) -> ((Session, Sent), Vec<u64>) {
+	let (mut session, sent) = joined();
+	session.rounds = Rounds::at(None);
+	let installed = others.iter().map(|id| agent(id)).collect();
+	session.agents.pretend(installed);
+	let seats = seats(agents).into_iter();
+	session
+		.start_team("ship it".into(), seats.map(|s| (s.name, s.role, s.command)).collect())
+		.unwrap();
+	let panes: Vec<u64> = session.teams[0].members.iter().map(|m| m.pane).collect();
+	session.poll();
+	for ((&pane, agent), chat) in panes.iter().zip(agents).zip(["a", "b", "c"]) {
+		chatting(&mut session, pane, &format!("{agent}:{chat}"), &[]);
+	}
+	session.poll();
+	says(&mut session, panes[0], WORKS);
+	let add = Act::Add { to: "Builder".into(), files: Vec::new(), text: task.into() };
+	session.team_act(panes[0], add).unwrap();
+	session.team_act(panes[0], Act::Ready).unwrap();
+	says(&mut session, panes[0], RESTS);
+	session.teams[0].approve_plan();
+	session.poll_team();
+	delivered(&mut session, panes[1]);
+	((session, sent), panes)
+}
+
+/// The agent in block `id` takes up what waits for it there.
+fn delivered(session: &mut Session, id: u64) -> String {
+	let agent = &mut session.pane_mut(id).unwrap().agent;
+	agent.pending = false;
+	let prompt = agent.prompt.take().unwrap_or_default();
+	session.poll();
+	says(session, id, WORKS);
+	prompt
+}
+
+/// Its turn is turned down for the plan, which starts over `until` then.
+fn turned_down(session: &mut Session, id: u64, until: i64) {
+	uses(session, id, &format!("spent 100@{until}"));
+	says(session, id, RESTS);
+	session.poll();
+}
+
+fn in_an_hour() -> i64 {
+	stencil_time::clock::now().as_second() + 3600
+}
+
+#[test]
+fn a_builder_out_of_its_plan_is_replaced_by_one_that_can_do_the_work() {
+	for (task, goes_on) in [("paint hero.png", "agy"), ("fix the build", "claude")] {
+		let ((mut session, sent), panes) =
+			day(["claude", "codex", "claude"], &["claude", "codex", "agy"], task);
+		uses(&mut session, panes[1], &format!("100@{}", in_an_hour()));
+		says(&mut session, panes[1], RESTS);
+		assert!(command_of(&session, panes[1]).contains("codex"), "it may have paid units");
+
+		delivered(&mut session, panes[1]);
+		turned_down(&mut session, panes[1], in_an_hour());
+		assert_eq!(command_of(&session, panes[1]), format!("tern acp {goes_on} --member"), "{task}");
+		assert!(session.spent_until("codex").is_some());
+		assert_eq!(session.teams[0].needs_user(), None, "nobody has to see to it");
+
+		let pane = session.pane_mut(panes[1]).unwrap();
+		(pane.exited, pane.restarting) = (None, false);
+		chatting(&mut session, panes[1], &format!("{goes_on}:d"), &[]);
+		let told = |session: &Session| prompt(session, panes[1]).contains(task);
+		until(&mut session, &sent, &[], told);
+		assert!(!prompt(&session, panes[1]).contains("You ended your turn"));
+	}
+}
+
+#[test]
+fn with_every_plan_used_up_the_work_waits_and_goes_on_by_itself() {
+	let ((mut session, _sent), panes) = day(["claude", "codex", "codex"], &["codex"], "paint it");
+	turned_down(&mut session, panes[1], in_an_hour());
+	let team = &session.teams[0];
+	assert_eq!(team.tasks[0].state, TaskState::Working);
+	assert_eq!(team.needs_user(), Some(Need::Spent));
+	assert_eq!(prompt(&session, panes[1]), "", "it would only be turned down again");
+	assert!(command_of(&session, panes[1]).contains("codex"));
+
+	uses(&mut session, panes[1], "spent 100@1");
+	assert_eq!(session.teams[0].needs_user(), None);
+	assert!(prompt(&session, panes[1]).contains("task 1"), "it goes on");
+}
+
+#[test]
+fn a_lead_out_of_its_plan_stays_the_users_own_chat() {
+	let ((mut session, _sent), panes) =
+		day(["claude", "codex", "codex"], &["claude", "codex", "agy"], "paint it");
+	says(&mut session, panes[0], WORKS);
+	turned_down(&mut session, panes[0], in_an_hour());
+	assert!(command_of(&session, panes[0]).contains("claude"));
+	assert_eq!(session.teams[0].needs_user(), Some(Need::Spent));
 }

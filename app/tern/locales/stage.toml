@@ -57742,6 +57742,30 @@ th = "{who} หลุดไปเอง Tern เปิดให้ใหม่�
 en = "Plan nearly used up: {who}"
 th = "โควตาใกล้หมด: {who}"
 
+[stage.team.swapped]
+en = "Plan used up, another agent goes on: {who}"
+th = "โควตาหมด ให้ตัวอื่นทำต่อ: {who}"
+
+[stage.team.nobody_left]
+en = "Plan used up and no other agent can go on: {who}"
+th = "โควตาหมด และไม่มีตัวอื่นทำต่อได้: {who}"
+
+[stage.team.plan_out]
+en = "An agent's plan is used up"
+th = "โควตาของ agent หมด"
+
+[stage.team.goes_on_at]
+en = "{who} goes on by itself {when}, when a plan starts over"
+th = "{who} ทำต่อเอง {when} เมื่อโควตากลับมา"
+
+[stage.team.plan_back]
+en = "Plan used up · goes on {when}"
+th = "โควตาหมด · ทำต่อ {when}"
+
+[stage.team.agent_spent]
+en = "{agent} · used up until {when}"
+th = "{agent} · โควตาหมดถึง {when}"
+
 [stage.team.units_spent]
 en = "The Colab units for this round are used up"
 th = "ใช้ units ของ Colab ครบตามที่ตั้งไว้แล้ว"

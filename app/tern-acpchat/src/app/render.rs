@@ -257,7 +257,7 @@ impl App {
 		}
 		let mut plan = self.limits().told();
 		if let Some(until) = self.agent.spent {
-			plan = format!("100@{until} {plan}");
+			plan = format!("spent 100@{until} {plan}");
 		}
 		let plan = plan.trim_end();
 		if self.agent.plan != plan {

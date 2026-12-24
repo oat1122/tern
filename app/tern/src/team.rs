@@ -41,6 +41,7 @@ use std::{
 	path::{Path, PathBuf},
 };
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
 
@@ -73,6 +74,9 @@ const MAX_PART: usize = 40;
 const MAX_WHY: usize = 300;
 /// What a member that checks the others' tasks is there for.
 const REVIEWS: &str = "reviewer";
+/// How the word begins that a member hears once it ends its turn on an open
+/// task ([`Team::observe`]).
+const REMINDER: &str = "You ended your turn, but task";
 /// What the word starts with that has the lead commit tasks.
 const COMMITS: &str = "The review passed work that is not committed yet.";
 
@@ -328,6 +332,9 @@ pub struct Member {
 	/// nothing.
 	#[serde(default)]
 	pub replaced: bool,
+	/// Its plan is used up, and until when it gets nothing to do.
+	#[serde(skip)]
+	rests:        Option<Timestamp>,
 	/// It asked another agent something and has heard nothing since.
 	asked:        bool,
 	/// Messages it sent each member since a task last moved on.
@@ -363,6 +370,7 @@ impl Member {
 			dropped: false,
 			replaced: false,
 			settled: true,
+			rests: None,
 			asked: false,
 			chatter: vec![0; len],
 			reply: String::new(),
@@ -629,6 +637,11 @@ pub enum Said {
 	Restarted,
 	/// The member the line names goes on as another agent.
 	Relieved,
+	/// The same, as the plan of its own is used up.
+	Swapped,
+	/// The plan of the member the line names is used up, and no other agent can
+	/// go on for it.
+	PlanOut,
 	/// The Google Colab units of a team by itself are used up.
 	Spent,
 	/// The agents wrote each other this many messages and no task got done.
@@ -664,6 +677,8 @@ pub enum Need {
 	Stalled,
 	/// A task cannot go on.
 	Blocked,
+	/// A member's plan is used up, and no other agent can go on for it.
+	Spent,
 }
 
 impl Need {
@@ -674,6 +689,7 @@ impl Need {
 			Self::Paused => tr!("stage.team.paused"),
 			Self::Stalled => tr!("stage.team.stalled"),
 			Self::Blocked => tr!("stage.team.a_task_waits"),
+			Self::Spent => tr!("stage.team.plan_out"),
 		}
 	}
 }
@@ -918,11 +934,10 @@ impl Team {
 		} else if self.stalled {
 			Some(Need::Stalled)
 		} else {
-			self
-				.tasks
-				.iter()
-				.any(|t| t.state == TaskState::Blocked)
+			let blocked = self.tasks.iter().any(|t| t.state == TaskState::Blocked);
+			blocked
 				.then_some(Need::Blocked)
+				.or_else(|| self.resting().next().map(|_| Need::Spent))
 		}
 	}
 
@@ -1651,6 +1666,157 @@ impl Team {
 		self.live() && self.members[at].busy && self.members[at].reading
 	}
 
+	/// Until when member `at`, who is needed, waits for its plan to start over;
+	/// `None`: it doesn't.
+	pub fn rests_until(&self, at: usize) -> Option<Timestamp> {
+		self.members[at]
+			.rests
+			.filter(|_| self.live() && (self.members[at].role == Role::Lead || self.needs(at)))
+	}
+
+	/// The members [`Self::rests_until`] is about, with when they are back.
+	pub fn resting(&self) -> impl Iterator<Item = (usize, Timestamp)> {
+		(0..self.members.len()).filter_map(|at| Some((at, self.rests_until(at)?)))
+	}
+
+	/// Whether there is something for member `at` to do now, or it was given up
+	/// only because it said nothing.
+	pub fn needs(&self, at: usize) -> bool {
+		let reviews = self.members[at].role == Role::Reviewer;
+		matches!(self.phase, Phase::Running)
+			&& self.tasks.iter().any(|task| match task.state {
+				TaskState::Todo | TaskState::Working => task.owner == at,
+				TaskState::Review => reviews,
+				TaskState::Blocked => task.stuck == Some(Stuck::Silent(at)),
+				TaskState::Proposed | TaskState::Done => false,
+			})
+	}
+
+	/// Whether the work of member `at` is about images, which not every agent
+	/// can make.
+	pub fn draws(&self, at: usize) -> bool {
+		const WORDS: [&str; 10] = [
+			"image",
+			"picture",
+			"photo",
+			"illustration",
+			"ภาพ",
+			"รูป",
+			".png",
+			".jpg",
+			".jpeg",
+			".webp",
+		];
+		let about = |text: &str| {
+			let text = text.to_lowercase();
+			WORDS.iter().any(|word| text.contains(word))
+		};
+		let member = &self.members[at];
+		let open = self
+			.tasks
+			.iter()
+			.filter(|task| task.owner == at && task.state != TaskState::Done);
+		member.role == Role::Builder
+			&& (about(&member.part)
+				|| about(&member.name)
+				|| open
+					.flat_map(|task| task.files.iter().chain([&task.text]))
+					.any(|text| about(text)))
+	}
+
+	/// The plan of member `at` is used up `until` then, and nobody can go on for
+	/// it: it does once it can, by itself. Whether that is news.
+	pub fn waits_for_plan(&mut self, at: usize, until: Timestamp) -> bool {
+		let was = self.members[at].rests.replace(until);
+		let taken = self.take_up(
+			at,
+			"You were stopped as your plan was used up; it has started over. Go on from where you \
+			 are, don't start over.",
+		);
+		if was.is_none() && self.rests_until(at).is_some() {
+			self.calls += 1;
+			let name = self.members[at].name.clone();
+			self.tell(None, None, Said::PlanOut, name);
+		}
+		taken || was != Some(until)
+	}
+
+	/// Member `at` can work again. Whether it could not.
+	pub fn plan_is_back(&mut self, at: usize) -> bool {
+		self.members[at].rests.take().is_some()
+	}
+
+	/// Agent `to` goes on for member `at`, whose plan is used up, in a team
+	/// whose user is there; `command` runs it, and `draws` is whether it makes
+	/// images.
+	pub fn swap(&mut self, at: usize, command: String, to: &str, draws: bool) {
+		let lost = self.draws(at) && !draws;
+		// Its agent heard that, and was turned down.
+		self.taken(at);
+		self.hand_over(at, command, to);
+		let member = &mut self.members[at];
+		member.rests = None;
+		to.clone_into(&mut member.runs);
+		// It did not end that turn itself, and the new one gets its own words.
+		member.queue.retain(|word| !word.text.starts_with(REMINDER));
+		self.take_up(
+			at,
+			"The agent that worked on this before you used up its plan; you take its place. What it \
+			 changed is still in this folder: read that first, and go on from there instead of \
+			 starting over.",
+		);
+		if lost {
+			let name = &self.members[at].name;
+			let text = format!(
+				"The plan of {name}'s agent is used up, and {to} goes on for it. No agent that can \
+				 make images has any of its plan left: {to} CANNOT make them. Have {name} leave them \
+				 out or use what is there, and tell the user which images are missing."
+			);
+			let lead = self.with_role(Role::Lead);
+			self.members[lead].queue.push_back(text.into());
+		}
+	}
+
+	/// Has the tasks member `at` was silent on wait for it again, with `how` it
+	/// is to go on. Whether there were any.
+	fn take_up(&mut self, at: usize, how: &str) -> bool {
+		let mut taken = false;
+		for i in 0..self.tasks.len() {
+			let task = &mut self.tasks[i];
+			let its = match task.state {
+				TaskState::Working => task.owner == at,
+				TaskState::Review => self.members[at].role == Role::Reviewer,
+				_ => false,
+			};
+			if its {
+				task.reminded = false;
+			}
+			if task.state != TaskState::Blocked || task.stuck != Some(Stuck::Silent(at)) {
+				continue;
+			}
+			taken = true;
+			if task.owner == at {
+				task.resume = Some(how.to_owned());
+				self.moved(i, TaskState::Todo, String::new());
+			} else {
+				let id = self.tasks[i].id;
+				// What its builder said, which that it was silent took the place
+				// of.
+				let mut said = self.log.iter().rev();
+				let note = said.find(|line| line.said == Said::Done(id));
+				let note = note.map_or_default(|line| line.text.clone());
+				self.moved(i, TaskState::Review, note);
+				let text = format!("{how}\n\n{}", self.review_brief(i));
+				let word = Word { task: Some(id), ..text.into() };
+				self.members[at].queue.push_back(word);
+			}
+		}
+		if taken {
+			self.assign();
+		}
+		taken
+	}
+
 	/// Whether member `at` is in a turn, or about to be.
 	pub fn at_work(&self, at: usize) -> bool {
 		self.members[at].busy || !self.members[at].queue.is_empty()
@@ -1903,8 +2069,8 @@ impl Team {
 			""
 		};
 		let text = format!(
-			"You ended your turn, but task {id} is still open. Finish it and report with {how}, or \
-			 say what stops you with `tern team block {id} \"…\"`.{refused}"
+			"{REMINDER} {id} is still open. Finish it and report with {how}, or say what stops you \
+			 with `tern team block {id} \"…\"`.{refused}"
 		);
 		self.members[at].queue.push_back(text.into());
 	}
@@ -2310,6 +2476,7 @@ impl Team {
 		let quiet = open
 			&& !self.stalled
 			&& self.members.iter().all(|m| !m.busy && m.queue.is_empty())
+			&& self.resting().next().is_none()
 			&& !self.awaits_approval();
 		if !quiet {
 			return false;

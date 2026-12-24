@@ -35,7 +35,7 @@ use crate::{
 	team::{
 		Phase, Role, Team,
 		alone::{self, Alone, Work},
-		crew::{MAKERS, Seat, THINKERS},
+		crew::{MAKERS, Seat, THINKERS, makes_images},
 		ledger,
 	},
 };
@@ -72,6 +72,10 @@ pub(super) struct Rounds {
 	merges:   Vec<(u64, Answer<bool>)>,
 	/// Which agents used up their plans.
 	plans:    Plans,
+	/// Which agents turned work down for their plan, whoever gave it to them.
+	/// Unlike in `plans`, one that is only near its limit isn't there: the user
+	/// may use up all of it.
+	down:     Plans,
 	/// Members that ask for something, by their block, and since when.
 	asking:   Vec<(u64, Timestamp)>,
 	/// When the window wakes next to see to all this.
@@ -190,7 +194,7 @@ impl Rounds {
 		wake: &stencil_thread::Wake,
 	) -> Relief {
 		if team.alone.is_none() {
-			return Relief::None;
+			return self.swap(agents, team, at, pane, wake);
 		}
 		let now = stencil_time::clock::now();
 		let own = &agent_of(team, at).to_owned();
@@ -250,6 +254,73 @@ impl Rounds {
 			Next::Rest(until) => Relief::Rest(until.min(rests)),
 			Next::Nobody => Relief::Rest(rests),
 		}
+	}
+
+	/// [`Self::relief`] in a team whose user is there. Only an agent that turned
+	/// its work down for its plan is relieved, and never the lead, whose chat is
+	/// the user's own. Anyone who can go on does, best for the work first: that
+	/// it is on the other side of the review only counts between equals.
+	fn swap(
+		&mut self,
+		agents: &[(String, String)],
+		team: &Team,
+		at: usize,
+		pane: Option<&Pane>,
+		wake: &stencil_thread::Wake,
+	) -> Relief {
+		let now = stencil_time::clock::now();
+		// In a turn, the user or a paid unit may have it work after all.
+		let Some(pane) = pane.filter(|pane| {
+			state(pane) == "idle" && pane.agent.prompt.is_none() && !pane.agent.pending
+		}) else {
+			return Relief::None;
+		};
+		let said = var(pane, PLAN_VAR);
+		let Some(back) = said.and_then(|said| handoff::spent(&said, now)) else {
+			return Relief::None;
+		};
+		let own = agent_of(team, at);
+		// Until the one that takes over has its chat, the block has the old
+		// one's.
+		if acp(pane).is_none_or(|chat| chat.split_once(':').is_none_or(|(agent, _)| agent != own)) {
+			return Relief::None;
+		}
+		self.down.ran_out(own, Some(back), now);
+		let role = team.members[at].role;
+		let mut until = back;
+		if role != Role::Lead && team.needs(at) {
+			let draws = team.draws(at);
+			let other = if role == Role::Builder {
+				Role::Reviewer
+			} else {
+				Role::Builder
+			};
+			let apart: Vec<&str> = (0..team.members.len())
+				.filter(|&at| team.members[at].is_in() && team.members[at].role == other)
+				.map(|at| agent_of(team, at))
+				.collect();
+			let best = if role == Role::Builder {
+				MAKERS
+			} else {
+				THINKERS
+			};
+			let mut ids: Vec<String> = agents.iter().map(|(id, _)| id.clone()).collect();
+			ids.sort_by_key(|id| {
+				let place = best.iter().position(|best| best == id);
+				(draws && !makes_images(id), apart.contains(&id.as_str()), place.unwrap_or(best.len()))
+			});
+			match self.down.next(&ids, &[], now) {
+				Next::Agent(id) => {
+					let command = agents.iter().find(|(agent, _)| *agent == id);
+					let command = command.map_or_default(|(_, command)| command.clone());
+					return Relief::Agent(id, command);
+				},
+				Next::Rest(first) => until = until.min(first),
+				Next::Nobody => {},
+			}
+		}
+		self.wake_at(until, wake);
+		Relief::Rest(until)
 	}
 
 	/// Has what the tasks of `team` changed read away from the window's thread,
@@ -366,6 +437,17 @@ fn var(pane: &Pane, name: &str) -> Option<String> {
 		.iter()
 		.find(|(var, _)| var == name)
 		.map(|(_, value)| value.clone())
+}
+
+/// The agents whose chats in `panes` were turned down for their plan, and until
+/// when.
+fn turned_down(panes: &[Pane], now: Timestamp) -> impl Iterator<Item = (String, Timestamp)> {
+	panes.iter().filter_map(move |pane| {
+		let until = handoff::spent(&var(pane, PLAN_VAR)?, now)?;
+		let chat = acp(pane)?;
+		let (agent, _) = chat.split_once(':')?;
+		Some((agent.to_owned(), until))
+	})
 }
 
 /// The time now, where the user is.
@@ -868,6 +950,35 @@ impl Session {
 			.map(|agent| (agent.id.clone(), crate::agents::acp_command(&agent.id)))
 			.filter(|(_, command)| alone::fits(command))
 			.collect()
+	}
+
+	/// The installed agents, each with its command: who can go on for another
+	/// in a team whose user is there.
+	pub(super) fn others(&self) -> Vec<(String, String)> {
+		let agents = self.agents.list().iter().filter(|agent| agent.available);
+		agents
+			.map(|agent| (agent.id.clone(), crate::agents::acp_command(&agent.id)))
+			.collect()
+	}
+
+	/// Puts on record which agents turned work down for their plan, in any
+	/// chat of the window.
+	pub(super) fn note_spent(&mut self) {
+		let now = stencil_time::clock::now();
+		for (agent, until) in turned_down(&self.panes, now) {
+			self.rounds.down.ran_out(&agent, Some(until), now);
+		}
+	}
+
+	/// Until when agent `id` cannot work, as its plan is used up; `None`: it
+	/// can, as far as the window knows.
+	pub fn spent_until(&self, id: &str) -> Option<Timestamp> {
+		let now = stencil_time::clock::now();
+		let said = turned_down(&self.panes, now).filter(|(agent, _)| agent == id);
+		said
+			.map(|(_, until)| until)
+			.chain(self.rounds.down.rests(id, now))
+			.max()
 	}
 
 	/// Has the window look at `team` again at `until`, when its members `held`

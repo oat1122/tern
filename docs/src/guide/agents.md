@@ -205,6 +205,13 @@ what it did. The workers get their work from the lead, so their text field is
 hidden: press **Write to it** or just type. When the team ends, its chats are
 ordinary chats again.
 
+When a member's plan is used up in the middle of its work, another installed agent
+takes its place and goes on from what is in the folder. Work on images goes to an
+agent that can make them, as long as one has some of its plan left. With no agent
+left, a card says when the work goes on, which it then does by itself. The lead is
+never replaced, as its chat is yours: it goes on once its plan is back. The start
+form says which agents are used up, and the lead cannot propose one.
+
 When a task is stuck or the team waits for you, a card comes to the middle of the
 window, unless what it is about is in sight. Close the card and it does not come
 back for that; the frame's head and Notification Center keep it.

@@ -56,7 +56,7 @@ use crate::{
 	},
 };
 
-mod jobs;
+pub(super) mod jobs;
 
 const SHEET: Sheet = sheet!("../../styles/team.css");
 /// The sheet host of the form and the room.
@@ -592,7 +592,30 @@ pub(super) fn propose(
 	pick: String,
 	why: String,
 ) -> Result<(), String> {
-	let (command, runs) = crew::choice(&agents(app), &pick)?;
+	let mut agents = agents(app);
+	let (command, runs) = crew::choice(&agents, &pick)?;
+	let id = agent_tiles::id_of(&command);
+	if let Some(until) = app.session.spent_until(id) {
+		let until = until.to_zoned(jobs::now().time_zone().clone());
+		agents.retain(|agent| app.session.spent_until(&agent.id).is_none());
+		let others: Vec<String> = agents
+			.iter()
+			.map(|agent| match agent.id.as_str() {
+				id if crew::makes_images(id) => format!("{id} (makes images)"),
+				id => id.to_owned(),
+			})
+			.collect();
+		return Err(format!(
+			"the plan of {id} is used up until {}, so {name} could not work; take another agent. \
+			 Those that can work: {}",
+			until.strftime("%a %-d %b %H:%M"),
+			if others.is_empty() {
+				String::from("none; tell the user")
+			} else {
+				others.join(", ")
+			},
+		));
+	}
 	let new = Proposal { name, part, pick, command, runs, why };
 	app.session.propose(pane, new)
 }
@@ -600,8 +623,19 @@ pub(super) fn propose(
 /// Fills the popover's `root` with the start form.
 fn form(app: &mut Tern, root: NodeId) {
 	let offers = agent_tiles::offers(&app.session.agents);
+	let spent: Vec<Option<String>> = offers
+		.iter()
+		.map(|offer| {
+			let until = app.session.spent_until(&offer.id)?;
+			let when = jobs::moment(until, &jobs::now());
+			Some(tr!("stage.team.agent_spent", agent = offer.name.as_str(), when = when.as_str()))
+		})
+		.collect();
 	let first = |ids: &[&str]| -> Option<String> {
-		let id = ids.iter().find(|id| offers.iter().any(|o| o.id == **id));
+		let there = |id: &str| offers.iter().position(|o| o.id == id);
+		let can = |id: &str| there(id).is_some_and(|at| spent[at].is_none());
+		let id = ids.iter().find(|id| can(id));
+		let id = id.or_else(|| ids.iter().find(|id| there(id).is_some()));
 		let offer = offers.iter().find(|o| id.is_none_or(|id| o.id == *id))?;
 		Some(offer.command.clone())
 	};
@@ -648,11 +682,10 @@ fn form(app: &mut Tern, root: NodeId) {
 			.then(|| SelectOption::new(String::new(), tr!("stage.team.nobody")));
 		let options = nobody
 			.into_iter()
-			.chain(
-				offers
-					.iter()
-					.map(|o| SelectOption::new(o.command.clone(), o.name.clone()).icon(o.icon)),
-			)
+			.chain(offers.iter().zip(&spent).map(|(o, spent)| {
+				let name = spent.clone().unwrap_or_else(|| o.name.clone());
+				SelectOption::new(o.command.clone(), name).icon(o.icon)
+			}))
 			.collect();
 		let select = Select::<String>::default().label(label).options(options);
 		let handle = select.value(chosen.unwrap_or_default()).mount_in(ui, row);
@@ -897,6 +930,13 @@ pub(super) fn waiting(session: &Session, pane: u64, need: Need) -> Vec<String> {
 			why.and_then(event).into_iter().collect()
 		},
 		Need::Stalled => Vec::new(),
+		Need::Spent => team
+			.resting()
+			.map(|(at, until)| {
+				let when = jobs::moment(until, &jobs::now());
+				tr!("stage.team.goes_on_at", who = part(team, at), when = when.as_str())
+			})
+			.collect(),
 	}
 }
 
@@ -964,6 +1004,10 @@ fn turn(team: &Team, at: usize) -> (Turn, Cow<'static, str>) {
 	let member = &team.members[at];
 	if member.gone {
 		return (Turn::Idle, tr!("stage.team.closed"));
+	}
+	if let Some(until) = team.rests_until(at) {
+		let when = jobs::moment(until, &jobs::now());
+		return (Turn::Idle, tr!("stage.team.plan_back", when = when.as_str()).into());
 	}
 	let moving = matches!(team.phase, TeamPhase::Planning | TeamPhase::Running);
 	// The user is answered in a paused team too.
@@ -1185,6 +1229,8 @@ fn head(team: &Team, line: &Line) -> String {
 		| Said::Away
 		| Said::Restarted
 		| Said::Relieved
+		| Said::Swapped
+		| Said::PlanOut
 		| Said::Spent
 		| Said::Talked
 		| Said::Resumed => return who,
@@ -1213,6 +1259,8 @@ fn event(line: &Line) -> Option<String> {
 		Said::Away => Some(tr!("stage.team.away", who = line.text.as_str())),
 		Said::Restarted => Some(tr!("stage.team.restarted", who = line.text.as_str())),
 		Said::Relieved => Some(tr!("stage.team.relieved", who = line.text.as_str())),
+		Said::Swapped => Some(tr!("stage.team.swapped", who = line.text.as_str())),
+		Said::PlanOut => Some(tr!("stage.team.nobody_left", who = line.text.as_str())),
 		Said::Spent => Some(tr!("stage.team.units_spent").into_owned()),
 		Said::Talked => Some(tr!("stage.team.talked", count = line.text.as_str())),
 		Said::Resumed => Some(tr!("stage.team.resumed", who = line.text.as_str())),

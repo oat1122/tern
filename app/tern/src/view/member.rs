@@ -15,6 +15,7 @@
 //! on one shows what it did in the chat. The team's room lists the same under
 //! each member's desk ([`Branches`]).
 
+use jiff::Timestamp;
 use stencil_hash::HashMap;
 use stencil_i18n::tr;
 use stencil_term::{Key as TermKey, Mods};
@@ -74,6 +75,8 @@ fn role_of(member: &Member) -> String {
 enum Doing<'a> {
 	/// Its program ended.
 	Left,
+	/// Its plan is used up until then, and nobody can go on for it.
+	Spent(Timestamp),
 	/// It works on the plan.
 	Plans,
 	/// It asked the user something.
@@ -121,6 +124,9 @@ fn doing(team: &Team, at: usize) -> Doing<'_> {
 	let lead = member.role == Role::Lead;
 	if member.gone {
 		return Doing::Left;
+	}
+	if let Some(until) = team.rests_until(at) {
+		return Doing::Spent(until);
 	}
 	if team.answers(at) {
 		return Doing::Reads;
@@ -178,6 +184,10 @@ impl Doing<'_> {
 			Self::Stuck(task) => return about(tr!("stage.member.stuck", task = task.id), task),
 			Self::WaitsTurn(task) => return about(tr!("stage.member.turn", task = task.id), task),
 			Self::InReview(task) => return about(tr!("stage.member.review", task = task.id), task),
+			Self::Spent(until) => {
+				let when = team::jobs::moment(until, &team::jobs::now());
+				return tr!("stage.team.plan_back", when = when.as_str());
+			},
 			Self::Left => tr!("stage.team.closed"),
 			Self::Plans => tr!("stage.team.plans"),
 			Self::Asks => tr!("stage.team.waits_for_you"),
@@ -196,7 +206,7 @@ impl Doing<'_> {
 	const fn tone(&self) -> &'static str {
 		match self {
 			Self::Plans | Self::Reads | Self::Works(_) | Self::Checks(_) | Self::Leads => "on",
-			Self::Asks | Self::WaitsApproval | Self::Stuck(_) => "ask",
+			Self::Asks | Self::WaitsApproval | Self::Stuck(_) | Self::Spent(_) => "ask",
 			_ => "rest",
 		}
 	}

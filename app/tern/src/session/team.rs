@@ -691,7 +691,14 @@ impl Session {
 		let (mut lost, mut coming) = (false, false);
 		let (mut due, mut asleep, mut fallen) = (Vec::new(), Vec::new(), Vec::new());
 		#[cfg(desktop)]
-		let mut shift = Shift { agents: self.stand_ins(), ..Shift::default() };
+		let mut shift = Shift::default();
+		#[cfg(desktop)]
+		if team.alone.is_some() {
+			shift.agents = self.stand_ins();
+		} else {
+			self.note_spent();
+			shift.agents = self.others();
+		}
 		for at in 0..team.members.len() {
 			// One the user has yet to approve has no block.
 			if !team.members[at].is_in() {
@@ -776,9 +783,15 @@ impl Session {
 				.rounds
 				.relief(&shift.agents, team, at, Some(pane), &wake)
 			{
-				Relief::None => {},
+				Relief::None => changed |= team.plan_is_back(at),
 				Relief::Agent(agent, command) => {
-					team.hand_over(at, command.clone(), &agent);
+					if team.alone.is_some() {
+						team.hand_over(at, command.clone(), &agent);
+					} else {
+						let known = self.agents.list().iter().find(|known| known.id == agent);
+						let name = known.map_or(&agent, |known| &known.name);
+						team.swap(at, command.clone(), name, crate::team::crew::makes_images(&agent));
+					}
 					shift.starts.push((at, command));
 					(changed, lost, coming) = (true, true, true);
 					continue;
@@ -786,7 +799,9 @@ impl Session {
 				Relief::Rest(until) => {
 					shift.held.push(at);
 					shift.until = Some(shift.until.map_or(until, |first| first.min(until)));
-					if settled
+					if team.alone.is_none() {
+						changed |= team.waits_for_plan(at, until);
+					} else if settled
 						&& state(pane) == "working"
 						&& let Some(command) = team.rests(at)
 					{

@@ -32,6 +32,7 @@ versions (`src/changelog.rs`).
 - **Work under way**: a ring in the tabs shows how far teams and chats with a to-do list are; only a job that is stuck or waits for you comes to the middle of the window
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
 - **The team's lead picks its members**: it looks into the work, then proposes up to six, each with an agent, model and effort that fit; you approve them with the plan
+- **A used-up plan no longer stops a team**: another agent takes over the member's work, one that makes images for image work; with none left, the work goes on by itself once a plan is back
 - Agents in a team keep their own subagents and workflows, may ask for more files, tasks or members, and the lead commits each task that passed its review
 - An Agent team member's chat is compacted once it gets long, and its agent reads its task again before it goes on (Settings › Agents › ACP chats › Compact team members' chats at)
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do
