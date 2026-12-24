@@ -254,11 +254,27 @@ notification while you are in another app.
   time, so an agent at work on it may have to wait for you.
 - **Shut down** ends a machine and loses everything on it. Machines use units
   until then.
-- The buttons at the bottom start a machine. An account runs one GPU at a
-  time, and the bigger ones are often taken.
+- **Start a machine** at the bottom offers the CPU machines with their cores,
+  memory and rough cost, up to three at once, under a name you choose. **Show
+  GPUs** has the others: an account runs one GPU at a time, and the bigger ones
+  are often taken. How many machines run together is up to Google.
 
-Tern knows of a job by two lines in `/content/tern.jobs` on the machine: `NAME
-start TIME` when it begins and `NAME exit CODE TIME` when it ends, with times
+A machine that nobody uses is shut down after 30 minutes. Set another time, or
+never, for all machines above the start form or in **Settings › Agents**, and
+for a single one with the clock on its row. A machine is in use while a job on
+it has not ended or its processors work, whoever started that. Five minutes
+before the end Tern warns you, with **Keep using** in the warning and on the
+row; then it saves the machine's `/content/*.log` files to `colab-logs` in
+Tern's state folder and shuts it down. Other files are lost. This needs Tern
+open and the computer awake: after sleep the time begins anew. Machines started
+elsewhere, which Tern cannot read, are left alone.
+
+Agents share machines: before one starts a machine it looks for one that runs
+already, and its job waits there until processors and memory are free. Every job
+has its own folder, and the row says how many work and wait.
+
+Tern knows of a job by lines in `/content/tern.jobs` on the machine: `NAME wait
+TIME` while it waits for its turn, `NAME start TIME` when it begins and `NAME exit CODE TIME` when it ends, with times
 from `date +%s`. Agents write them by themselves; add them to a script of your
 own to see it here too. A notebook that runs code shows as working without them.
 

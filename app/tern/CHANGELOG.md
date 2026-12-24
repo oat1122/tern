@@ -34,6 +34,9 @@ versions (`src/changelog.rs`).
 - An Agent team member's chat is compacted once it gets long, and its agent reads its task again before it goes on (Settings › Agents › ACP chats › Compact team members' chats at)
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
+- **Unused Colab machines shut down by themselves**: after 30 minutes, a time you set, or never, for all or for one; Tern warns you first and saves the logs
+- Start up to three Colab machines at once, named and with their cores, memory and cost shown; each row tells how busy its machine is
+- Agents share Colab machines: they use one that runs already and wait for their turn when it is full
 - An ACP chat's agent runs heavy work on Google Colab once `colab` is installed, unless you turn Colab off in the + menu
 - **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; its arrow or Ctrl+T folds them to the current step, and Tern gives a list to agents that have none
 - **Chats in `@`**: type `@` in a Claude chat to name another open one; it lists what each said last, lights its block or tab, and puts a chip in the prompt (macOS and Linux)
