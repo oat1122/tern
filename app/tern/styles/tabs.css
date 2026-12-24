@@ -502,23 +502,6 @@
 		background-image: none;
 	}
 
-	/* how far an agent team is, done of all its tasks: after the name of its
-	   lead's tab (view/tabrow.rs; team.css for the list of teams) */
-	.tn-arc {
-		flex: none;
-		width: 14px;
-		height: 14px;
-		fill: none;
-		stroke-width: 2;
-	}
-	.tn-arc-t {
-		stroke: var(--l2);
-	}
-	.tn-arc-a {
-		stroke: var(--t2);
-		stroke-linecap: round;
-	}
-
 	/* a tab with resource limits: a quiet gauge after its title (tabbar.rs,
    vtabs.rs), titled with them */
 	.tn-lim {

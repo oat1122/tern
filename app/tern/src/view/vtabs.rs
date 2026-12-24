@@ -70,9 +70,11 @@ use super::{
 	Tern,
 	deck::Deck,
 	panedrag,
+	progress::{self, Jobs, Ring},
 	reactive::{self, Change, Phase, Reaction},
 	tabbar,
 	tabdrag::{self, List},
+	tabgroup::{self, Frame},
 	tabrow,
 };
 
@@ -137,8 +139,10 @@ struct Row {
 	color:    Option<TabColor>,
 	/// Its resource limits (a gauge shows while it has any).
 	limits:   Limits,
-	/// How far the agent team led from it is ([`Session::tab_progress`]).
-	work:     Option<(usize, usize)>,
+	/// How far the job in it is ([`Jobs::on_tab`]).
+	work:     Option<Ring>,
+	/// Its place in the frame of an agent team.
+	frame:    Frame,
 	/// Filter hits in the title.
 	hits:     Vec<usize>,
 	/// The active tab of the current session.
@@ -183,10 +187,21 @@ struct Group {
 	current: bool,
 	/// Its tabs (matching the filter).
 	rows:    Vec<Row>,
+	/// The heads of the frames around teams' tabs; none while filtering.
+	teams:   Vec<progress::Head>,
 	/// All its tabs, filter aside.
 	total:   usize,
 	/// Folded unless a filter temporarily opens it.
 	folded:  bool,
+}
+
+impl Group {
+	/// What stands in it: its tabs, by their place in [`Self::rows`], and the
+	/// heads of the teams' frames before them.
+	fn parts(&self) -> Vec<(tabgroup::Part, Result<usize, &progress::Head>)> {
+		let heads: Vec<_> = self.teams.iter().collect();
+		tabgroup::parts(self.rows.iter().map(|row| row.tab), &heads)
+	}
 }
 
 /// Sidebar tab navigation, filtering and wheel gestures.
@@ -330,6 +345,18 @@ fn group_rows(ui: &Document, group: NavGroupHandle) -> impl Iterator<Item = (u64
 		.filter_map(|&node| Some((tabrow::id(ui, node)?, node)))
 }
 
+/// A group's rows and the heads of the teams' frames among them.
+fn standing(
+	ui: &Document,
+	group: NavGroupHandle,
+) -> impl Iterator<Item = (tabgroup::Part, NodeId)> + '_ {
+	ui.children(group.items).iter().filter_map(|&node| {
+		let head = tabgroup::team_of(ui, node).map(tabgroup::Part::Head);
+		let part = head.or_else(|| tabrow::id(ui, node).map(tabgroup::Part::Tab))?;
+		Some((part, node))
+	})
+}
+
 fn rows(app: &Tern) -> impl Iterator<Item = (u64, NodeId)> + '_ {
 	mounted(&app.ui, list(app)).flat_map(|(_, handle)| group_rows(&app.ui, handle))
 }
@@ -400,6 +427,7 @@ fn heads(s: &Session) -> Vec<Head> {
 fn groups(
 	s: &Session,
 	plugins: &crate::plugins::Window,
+	jobs: &Jobs,
 	query: &str,
 	picked: &[u64],
 ) -> Vec<Group> {
@@ -422,6 +450,8 @@ fn groups(
 					let tab = &s.tabs[i];
 					let deck = Deck::of(s, tab);
 					let name = tabbar::tab_name(s, plugins, tab);
+					let head = jobs.head_of(tab.id).filter(|_| query.is_empty());
+					let name = tabbar::crew_name(s, head, tab).or(name);
 					let named = name.is_some();
 					let title = name.unwrap_or_else(|| {
 						if s.settings.layout == Layout::Studio {
@@ -438,7 +468,8 @@ fn groups(
 						title: option.label,
 						color: tab.color,
 						limits: tab.limits,
-						work: s.tab_progress(tab),
+						work: jobs.on_tab(s, tab).cloned(),
+						frame: tabgroup::frame(head, tab.id),
 						hits,
 						on: current && i == s.nav.active,
 						picked: picked.contains(&tab.id),
@@ -460,6 +491,11 @@ fn groups(
 				name: sp.name.clone(),
 				current,
 				rows,
+				teams: jobs
+					.heads(sp.id)
+					.filter(|_| query.is_empty())
+					.cloned()
+					.collect(),
 				total,
 				folded: query.is_empty() && sp.folded,
 			})
@@ -492,7 +528,7 @@ fn sync(app: &mut Tern) {
 	}
 	let input = app.vtabs.field.expect("mounted tab filter").input;
 	let query = app.ui.input_value(input).trim();
-	let mut groups = groups(&app.session, &app.plugins, query, &tabbar::picked(app));
+	let mut groups = groups(&app.session, &app.plugins, &app.progress, query, &tabbar::picked(app));
 	let heads = heads(&app.session);
 	let empty = groups
 		.is_empty()
@@ -523,9 +559,10 @@ fn sync(app: &mut Tern) {
 		&& (!mounted(&app.ui, list)
 			.map(|(id, h)| (id, h.collapsed(&app.ui), group_rows(&app.ui, h).count()))
 			.eq(groups.iter().map(|g| (g.space, g.folded, g.rows.len())))
-			|| !rows(app)
-				.map(|(id, _)| id)
-				.eq(groups.iter().flat_map(|g| g.rows.iter().map(|r| r.tab)))
+			|| !mounted(&app.ui, list)
+				.flat_map(|(_, h)| standing(&app.ui, h))
+				.map(|(part, _)| part)
+				.eq(groups.iter().flat_map(Group::parts).map(|(part, _)| part))
 			|| app.ui.children(list).len()
 				!= heads.len() + groups.len() + usize::from(empty.is_some()));
 	let was = moving.then(|| {
@@ -593,7 +630,7 @@ fn sync(app: &mut Tern) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
-	Row(u64),
+	Row(tabgroup::Part),
 	Head(u64),
 }
 
@@ -601,7 +638,7 @@ fn parts(app: &Tern) -> Vec<(Part, NodeId)> {
 	mounted(&app.ui, list(app))
 		.flat_map(|(space, group)| {
 			std::iter::once((Part::Head(space), group.head))
-				.chain(group_rows(&app.ui, group).map(|(id, node)| (Part::Row(id), node)))
+				.chain(standing(&app.ui, group).map(|(part, node)| (Part::Row(part), node)))
 		})
 		.collect()
 }
@@ -628,6 +665,17 @@ fn lift(app: &mut Tern, groups: &[Group], was: &HashMap<Part, Rect>) {
 	let old = mounted(&app.ui, list).collect::<Vec<_>>();
 	for (space, group) in old {
 		let removed = !groups.iter().any(|g| g.space == space);
+		for (part, node) in standing(&app.ui, group).collect::<Vec<_>>() {
+			let stays = |team| {
+				groups
+					.iter()
+					.flat_map(|g| &g.teams)
+					.any(|h| h.group.team == team)
+			};
+			if removed && matches!(part, tabgroup::Part::Head(team) if stays(team)) {
+				app.ui.append(list, node);
+			}
+		}
 		for (tab, node) in group_rows(&app.ui, group).collect::<Vec<_>>() {
 			if stays.contains(&tab) {
 				if removed {
@@ -635,7 +683,7 @@ fn lift(app: &mut Tern, groups: &[Group], was: &HashMap<Part, Rect>) {
 				}
 				continue;
 			}
-			let r = was[&Part::Row(tab)];
+			let r = was[&Part::Row(tabgroup::Part::Tab(tab))];
 			if r.h <= 0.0 {
 				continue;
 			}
@@ -710,18 +758,25 @@ fn render(ui: &mut Document, list: NodeId, heads: &[Head], groups: &[Group], emp
 		.zip(groups)
 		.map(|((_, h), group)| (h.items, group))
 		.collect::<Vec<_>>();
-	let tabs = destinations
-		.into_iter()
-		.flat_map(|(items, group)| group.rows.iter().map(move |row| (items, row.tab, row)));
+	let tabs = destinations.into_iter().flat_map(|(items, group)| {
+		let parts = group.parts().into_iter();
+		parts.map(move |(part, entry)| (items, part, entry.map(|i| &group.rows[i])))
+	});
 	ui.reconcile_children(
 		list,
 		tabs,
-		|doc, parent, &tab, row| {
-			let root = tabrow::mount(doc, parent, tab, List::Vertical);
-			patch_row(doc, root, row);
-			root
+		|doc, parent, _, entry| match entry {
+			Ok(row) => {
+				let root = tabrow::mount(doc, parent, row.tab, List::Vertical);
+				patch_row(doc, root, row);
+				root
+			},
+			Err(head) => tabgroup::mount(doc, parent, head, List::Vertical),
 		},
-		|doc, root, _, row| patch_row(doc, root, row),
+		|doc, root, _, entry| match entry {
+			Ok(row) => patch_row(doc, root, row),
+			Err(head) => tabgroup::patch(doc, root, head),
+		},
 	);
 }
 
@@ -737,7 +792,8 @@ fn patch_row(doc: &mut Document, root: NodeId, row: &Row) {
 		on:      row.on,
 		picked:  row.picked,
 		nth:     row.nth,
-		work:    row.work,
+		work:    row.work.as_ref(),
+		frame:   row.frame,
 		content: tabrow::Content::Vertical {
 			hits:     &row.hits,
 			activity: row.activity.as_deref().unwrap_or_default(),
@@ -756,7 +812,7 @@ fn mount_group(ui: &mut Document, parent: NodeId, group: &Group) -> NodeId {
 		))
 		.mount(ui, parent);
 	ui.set_state(h.root, SpaceKey(space));
-	ui.attach_component_sheets(h.items, "tn-vt-items", &[tabbar::TABS]);
+	ui.attach_component_sheets(h.items, "tn-vt-items", &[tabbar::TABS, tabgroup::SHEET]);
 	ui.on_action::<NavGroupAction>(h.root, move |doc, action| {
 		let action = *action;
 		super::defer(doc, move |app| match action {

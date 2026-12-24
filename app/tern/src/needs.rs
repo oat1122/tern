@@ -31,6 +31,10 @@
 //! pane or send its program input ([`Needs::attend`]), you answer it there:
 //! it is off the stage until its pane leaves sight still waiting. A failure
 //! in sight is off the stage while it stays so: seeing its pane reads it.
+//! What a job of several steps runs into, an agent team's or a chat's that
+//! keeps a to-do list ([`Needs::lists`]), asks in the middle of the window
+//! instead ([`Shelf::Middle`]), one card at a time, and only while where it
+//! asks is not in sight.
 //! [`Needs::stacks`] orders what shows: oldest first within a group, groups
 //! by their oldest item, failures last; items of a group asking the same
 //! thing from different panes fold into one [`Card`].
@@ -220,6 +224,12 @@ pub struct Item {
 	/// stays so; a wait once you answer it there ([`Needs::attend`]). A
 	/// team's: its room shows, which says it itself.
 	pub in_sight: bool,
+	/// Whose work it stops, when that has several steps.
+	pub job:      Option<Job>,
+	/// Where it asks is in sight, focused or not, or comes to the middle by
+	/// itself (`agents.summon_needs_attention`): a job's card would only
+	/// repeat it.
+	pub near:     bool,
 	/// Answered from its card.
 	pub answered: Option<Answered>,
 	/// It still waits, or its entry is still there, as of the last sync.
@@ -238,22 +248,36 @@ impl Item {
 	/// Whether it shows on `shelf`.
 	pub const fn on(&self, shelf: Shelf) -> bool {
 		let said = !matches!(self.answered, Some(Answered::Gone));
+		let now = said && !self.later && self.snoozed.is_none();
 		match shelf {
 			Shelf::Stage => {
 				let seen = self.in_sight && (self.attended || !matches!(self.key, Key::Waits(_)));
-				said && !self.later && self.snoozed.is_none() && !seen
+				now && self.job.is_none() && !seen
 			},
+			Shelf::Middle => now && self.job.is_some() && !self.near,
 			Shelf::Center => said,
 		}
 	}
+}
+
+/// A piece of work of several steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Job {
+	/// An agent team's, by its number.
+	Team(u64),
+	/// The to-do list of the chat itself.
+	List,
 }
 
 /// Where items show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shelf {
 	/// The stage's stacks: neither put off, snoozed, a failure in sight nor
-	/// a wait you answer in sight.
+	/// a wait you answer in sight, and no job's.
 	Stage,
+	/// The middle of the window: a job's, neither put off, snoozed nor in
+	/// sight.
+	Middle,
 	/// The Notification Center's Needs you: every live item.
 	Center,
 }
@@ -324,21 +348,26 @@ struct Fresh {
 	at:       Option<Instant>,
 	seq:      Option<u64>,
 	in_sight: bool,
+	job:      Option<Job>,
+	near:     bool,
 }
 
 /// The window's needs-you items and the waits behind them
 /// (`Tern::needs`, synced before the stage each render).
 #[derive(Debug, Default)]
 pub struct Needs {
+	/// The panes whose agent works through a to-do list, for the next
+	/// [`Self::sync`].
+	pub lists: stencil_hash::HashSet<u64>,
 	/// Every item, live or saying it was answered.
-	items:   Vec<Item>,
+	items:     Vec<Item>,
 	/// The programs reporting no status that wait on a notification.
-	notices: Vec<Notice>,
+	notices:   Vec<Notice>,
 	/// Inbox entries numbered below it were read already.
-	next:    u64,
+	next:      u64,
 	/// The structured prompt each waiting pane's live surface held when last
 	/// read: a sync reads a surface again only once its document changed.
-	asked:   stencil_hash::HashMap<u64, Asked>,
+	asked:     stencil_hash::HashMap<u64, Asked>,
 }
 
 /// The prompt a pane's live surface `surface` asked at one revision of its
@@ -410,6 +439,14 @@ impl Needs {
 		}
 		self.notices.retain(|n| n.waits(s));
 		let sight = s.window_focused.then(|| s.focus_id()).flatten();
+		let shown = s.visible();
+		let near = |pane: u64| shown.contains(&pane) || s.is_summoned(pane);
+		let comes = s.settings.agents.summon_needs_attention;
+		let lists = std::mem::take(&mut self.lists);
+		let job = |pane: u64| match s.team_of(pane).filter(|team| team.live()) {
+			Some(team) => Some(Job::Team(team.id)),
+			None => lists.contains(&pane).then_some(Job::List),
+		};
 		let mut changed = false;
 		let mut seen = Vec::new();
 		for pane in &s.panes {
@@ -455,6 +492,8 @@ impl Needs {
 				at: None,
 				seq: None,
 				in_sight: sight == Some(pane.id),
+				job: job(pane.id),
+				near: comes || near(pane.id),
 			};
 			seen.push(fresh.key);
 			changed |= self.put(fresh, again.contains(&pane.id), now);
@@ -482,6 +521,8 @@ impl Needs {
 				at:       e.at,
 				seq:      Some(e.seq),
 				in_sight: sight == Some(e.pane),
+				job:      job(e.pane),
+				near:     near(e.pane),
 			};
 			seen.push(fresh.key);
 			changed |= self.put(fresh, false, now);
@@ -496,6 +537,8 @@ impl Needs {
 				continue;
 			};
 			let stuck = team.blocked().filter(|_| need == Need::Blocked);
+			// The plate over the chat of a stuck task says so too.
+			let owner = stuck.map(|task| team.members[task.owner].pane);
 			let fresh = Fresh {
 				key:      Key::Team(pane, need),
 				group:    if need == Need::Approval {
@@ -512,6 +555,8 @@ impl Needs {
 				// The next stuck task asks anew once this one is answered.
 				seq:      Some(team.calls() << 32 | stuck.map_or(0, |task| u64::from(task.id))),
 				in_sight: s.shows_room(team.id),
+				job:      Some(Job::Team(team.id)),
+				near:     s.shows_room(team.id) || owner.is_some_and(near),
 			};
 			seen.push(fresh.key);
 			changed |= self.put(fresh, false, now);
@@ -556,6 +601,8 @@ impl Needs {
 				later:    false,
 				snoozed:  None,
 				in_sight: fresh.in_sight,
+				job:      fresh.job,
+				near:     fresh.near,
 				answered: None,
 				live:     true,
 				attended: false,
@@ -579,6 +626,8 @@ impl Needs {
 		changed |= set(&mut item.reply, fresh.reply);
 		changed |= set(&mut item.at, fresh.at);
 		changed |= set(&mut item.seq, fresh.seq);
+		changed |= set(&mut item.job, fresh.job);
+		changed |= set(&mut item.near, fresh.near);
 		// Out of sight it needs you again, whatever you did in it.
 		if !fresh.in_sight {
 			changed |= set(&mut item.attended, false);
@@ -1280,27 +1329,27 @@ mod tests {
 		let (mut s, lead) = teamed();
 		let mut needs = Needs::default();
 		needs.sync(&s, 0.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [], "a team at work asks nothing");
+		assert_eq!(shows(&needs, Shelf::Middle), [], "a team at work asks nothing");
 
 		plan(&mut s, lead, "one more");
 		needs.sync(&s, 1.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![lead]])]);
+		assert_eq!(shows(&needs, Shelf::Middle), [(Group::Plans, vec![vec![lead]])]);
 
 		// Put off, it comes back once the lead asks again.
 		let key = Key::Team(lead, Need::Approval);
 		assert!(needs.close(&mut s, key));
 		needs.sync(&s, 2.0);
-		assert_eq!(shows(&needs, Shelf::Stage), []);
+		assert_eq!(shows(&needs, Shelf::Middle), []);
 		assert_eq!(shows(&needs, Shelf::Center).len(), 1);
 		s.teams[0].act(lead, Act::Ready).expect("a plan");
 		needs.sync(&s, 3.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![lead]])]);
+		assert_eq!(shows(&needs, Shelf::Middle), [(Group::Plans, vec![vec![lead]])]);
 
 		// The room offers the same button.
 		let before = s.focus_id().expect("a block");
 		let room = s.show_room(s.teams[0].id);
 		needs.sync(&s, 4.0);
-		assert_eq!(shows(&needs, Shelf::Stage), []);
+		assert_eq!(shows(&needs, Shelf::Middle), []);
 		s.close_pane(room);
 		s.focus(before);
 		needs.sync(&s, 5.0);
@@ -1331,7 +1380,13 @@ mod tests {
 		let stuck = Act::Block { task: 1, note: "which one?".into() };
 		team.act(builder, stuck).expect("its own task");
 		needs.sync(&s, 1.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Waiting, vec![vec![lead]])]);
+		assert_eq!(shows(&needs, Shelf::Middle), [(Group::Waiting, vec![vec![lead]])]);
+		s.focus(builder);
+		needs.sync(&s, 1.0);
+		assert_eq!(shows(&needs, Shelf::Middle), [], "its own block says so");
+		s.focus(lead);
+		needs.sync(&s, 1.0);
+		assert_eq!(shows(&needs, Shelf::Middle).len(), 1);
 		let key = Key::Team(lead, Need::Blocked);
 		assert!(!needs.approve(&mut s, key, 2.0));
 
@@ -1362,10 +1417,10 @@ mod tests {
 
 		let mut needs = Needs::default();
 		needs.sync(&s, 0.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![one], vec![two]])]);
+		assert_eq!(shows(&needs, Shelf::Middle), [(Group::Plans, vec![vec![one], vec![two]])]);
 		s.show_room(s.teams[0].id);
 		needs.sync(&s, 1.0);
-		assert_eq!(shows(&needs, Shelf::Stage), [(Group::Plans, vec![vec![one]])]);
+		assert_eq!(shows(&needs, Shelf::Middle), [(Group::Plans, vec![vec![one]])]);
 
 		assert!(needs.approve(&mut s, Key::Team(one, Need::Approval), 2.0));
 		assert!(s.teams[0].awaits_approval() && !s.teams[1].awaits_approval());

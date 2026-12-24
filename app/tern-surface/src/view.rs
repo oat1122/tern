@@ -543,6 +543,8 @@ pub struct Env<'a> {
 	/// composer's top right shows an expand button ([`sync_expand`],
 	/// [`Output::EditDraft`]).
 	pub draft_editor:      bool,
+	/// Whether the host's own plate over the view says whose chat it is.
+	pub seat:              Seat,
 	/// Where the program runs, when its files and `localhost` are not this
 	/// machine's: `web` nodes' pages load their addresses through it
 	/// ([`stencil_webview::WebDocument::set_web_addresses`]). `None`: as
@@ -799,6 +801,32 @@ impl Intro {
 		match self {
 			Self::Shockwave => "sf-intro-shockwave",
 			Self::DotMatrix => "sf-intro-dot-matrix",
+		}
+	}
+}
+
+/// A chat the host heads with a plate of its own: one of an agent team's
+/// (Tern's), which says who works there and lists the subagents it runs, so
+/// the view leaves out its welcome and its tray ([`Env::seat`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Seat {
+	/// None: an ordinary chat.
+	#[default]
+	None,
+	/// It has a plate, and the user writes to it as to any chat.
+	Plate,
+	/// It has a plate and gets its work from others: its composer shows only
+	/// once the host asks for it ([`View::sealed`]). What the agent asks the
+	/// user, and the way back from a subagent, still show.
+	Sealed,
+}
+
+impl Seat {
+	/// The class the regions carry for it (`omp-composer.css`).
+	const fn class(self) -> Option<&'static str> {
+		match self {
+			Self::None => None,
+			Self::Plate | Self::Sealed => Some("sf-seated"),
 		}
 	}
 }
@@ -1854,6 +1882,8 @@ pub(crate) struct Look {
 	run_code: bool,
 	/// [`Env::native_output`] the DOM was drawn with.
 	native_output: bool,
+	/// [`Env::seat`] the DOM was drawn with.
+	seat: Seat,
 }
 
 /// What the last sync drew from besides the look: the surface's identity
@@ -1861,7 +1891,7 @@ pub(crate) struct Look {
 #[derive(Default)]
 struct Synced {
 	/// The flags, chat skin, width and intro classes on all three regions.
-	classes:        [Option<&'static str>; 15],
+	classes:        [Option<&'static str>; 17],
 	/// The `o` role the regions carry as `data-surface`.
 	role:           Option<String>,
 	/// The program's `hello` name (`omp`, `hermes`) the regions carry as

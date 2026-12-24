@@ -300,6 +300,7 @@ pub(super) fn sync(
 			pull:     None,
 			git:      None,
 			checkout: false,
+			seat:     tern_surface::Seat::None,
 		};
 		overlay.grid.with_grid(ui, |grid, ui| {
 			grid.set_options(ui, options);
@@ -429,6 +430,7 @@ pub(super) fn fit(
 			pull:     None,
 			git:      None,
 			checkout: false,
+			seat:     tern_surface::Seat::None,
 		};
 		overlay.grid.with_grid(ui, |grid, ui| {
 			surface::fit(ui, grid, &mut overlay.surfaces, term, &me, cx, asks);
@@ -474,6 +476,7 @@ pub(super) fn tick(
 			pull:     None,
 			git:      None,
 			checkout: false,
+			seat:     tern_surface::Seat::None,
 		};
 		frames |= overlay
 			.grid

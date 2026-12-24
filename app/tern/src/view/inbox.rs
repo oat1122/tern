@@ -816,7 +816,9 @@ pub fn open(app: &mut Tern, from: Select) {
 	}
 	// The stage's selection, before the keys leave the stacks.
 	let carried = match from {
-		Select::Needs => needs::selected(app, Shelf::Stage),
+		Select::Needs => {
+			needs::selected(app, Shelf::Stage).or_else(|| needs::selected(app, Shelf::Middle))
+		},
 		Select::First => None,
 	};
 	if app.inbox.open {

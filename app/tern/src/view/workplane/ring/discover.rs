@@ -2,7 +2,9 @@
 //! rows of the Task cards in its transcript (`main`) and the agent cards of
 //! omp's tray in its dock (`omp.tray.card`, `item = "agent"`). An agent is
 //! known by its id: the name its row shows, nesting drawn as `A>B` read as
-//! `A.B` (what omp's `focus:<id>` takes), or the `ref` of its tray card.
+//! `A.B` (what omp's `focus:<id>` takes), or the `ref` of its tray card. A
+//! `tern acp` chat's row says its own `ref`, as several of its agents may go
+//! by one name, and shows what it did when asked (`agent.show`).
 
 use serde_json::Value;
 use stencil_term::{
@@ -15,7 +17,7 @@ const EVENTS: usize = 3;
 
 /// A subagent the document shows.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Found {
+pub(in crate::view) struct Found {
 	/// Its id.
 	pub id:         String,
 	/// The name it shows under (its row's `name`, else its id).
@@ -40,6 +42,10 @@ pub(super) struct Found {
 	pub tools:      Option<u64>,
 	/// How long it ran or has run (ms): `took`, else `age`.
 	pub ms:         Option<f64>,
+	/// When it started (wall-clock ms), while it runs and its host says.
+	pub at:         Option<f64>,
+	/// Its row takes `agent.show`; else the composer takes `focus:<id>`.
+	pub shows:      bool,
 }
 
 impl Found {
@@ -52,25 +58,32 @@ impl Found {
 /// What tells whether a surface's subagents may have changed: the surface
 /// and the revisions of its `main` and `dock` subtrees (a document read anew
 /// at the same sequence is another revision).
-pub(super) type Stamp = (SurfaceId, Option<EpochId>, Option<EpochId>);
+pub(in crate::view) type Stamp = (SurfaceId, Option<EpochId>, Option<EpochId>);
 
 /// The stamp of the document of surface `key`.
-pub(super) fn stamp(key: SurfaceId, doc: &Document) -> Stamp {
+pub(in crate::view) fn stamp(key: SurfaceId, doc: &Document) -> Stamp {
 	let of = |region: &str| doc.get(region).map(|n| doc.subtree_epoch(n));
 	(key, of("main"), of("dock"))
 }
 
 /// The subagents `doc` shows, in order of first mention: each row's latest
 /// state, then the tray's agents no row names.
-pub(super) fn discover(doc: &Document) -> Vec<Found> {
+pub(in crate::view) fn discover(doc: &Document) -> Vec<Found> {
 	let mut out: Vec<Found> = Vec::new();
 	if let Some(main) = doc.get("main") {
 		let mut stack = vec![main];
 		while let Some(node) = stack.pop() {
 			if node.kind() == Kind::Agent {
-				if let Some(found) = row(doc, node) {
+				if let Some(mut found) = row(doc, node) {
 					match out.iter_mut().find(|f| f.id == found.id) {
-						Some(f) => *f = found,
+						Some(f) => {
+							// A later call about it need not repeat what it was asked.
+							if found.task.is_empty() && found.assignment.is_none() {
+								found.task = std::mem::take(&mut f.task);
+								found.assignment = f.assignment.take();
+							}
+							*f = found;
+						},
 						None => out.push(found),
 					}
 				}
@@ -111,7 +124,8 @@ pub(super) fn discover(doc: &Document) -> Vec<Found> {
 /// The subagent an `agent` row shows; `None` without a name.
 fn row(doc: &Document, node: &Node) -> Option<Found> {
 	let name = str_of(node, "name").filter(|n| !n.is_empty())?;
-	let id = name.replace('>', ".");
+	let own = str_of(node, "ref").filter(|r| !r.is_empty());
+	let id = own.map_or_else(|| name.replace('>', "."), str::to_owned);
 	let stats = node.prop("stats");
 	let stat = |key: &str| stats.and_then(|s| s.get(key)).and_then(Value::as_f64);
 	let tool = node.prop("tool").and_then(|t| {
@@ -142,7 +156,8 @@ fn row(doc: &Document, node: &Node) -> Option<Found> {
 	#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a count")]
 	let tools = stat("tools").map(|n| n.max(0.0) as u64);
 	Some(Found {
-		parent: parent_of(&id),
+		parent: parent_of(&id).filter(|_| own.is_none()),
+		shows: own.is_some(),
 		node: node.id().to_owned(),
 		name: name.to_owned(),
 		task: node.prop("task").map_or_default(plain),
@@ -152,6 +167,7 @@ fn row(doc: &Document, node: &Node) -> Option<Found> {
 		events,
 		tools,
 		ms: stat("took").or_else(|| stat("age")),
+		at: node.prop("at").and_then(Value::as_f64),
 		id,
 	})
 }
@@ -303,6 +319,26 @@ mod tests {
 		assert!(!nested.live());
 		let lint = &found[3];
 		assert_eq!((lint.node.as_str(), lint.task.as_str()), ("c-lint", "Linting"));
+	}
+
+	#[test]
+	fn agents_of_one_name_are_told_apart_by_their_ref() {
+		let row = |id: &str, of: &str, status: &str, asked: Value| json!({"id": id, "k": "agent", "p": {"name": "Explore", "ref": of, "status": status}, "c": asked});
+		let asked =
+			json!([{"id": "q", "k": "md", "p": {"role": "omp.task.assignment", "text": "Audit it"}}]);
+		let main = json!([
+			row("a", "call.1", "running", asked),
+			row("b", "call.2", "running", json!([])),
+			row("c", "call.1", "done", json!([])),
+		]);
+		let screen = screen(main, json!([]));
+		let found = discover(screen.surfaces().live().expect("surface").doc());
+		let seen: Vec<_> = found
+			.iter()
+			.map(|f| (f.node.as_str(), f.status.as_str(), f.assignment.as_deref()))
+			.collect();
+		assert_eq!(seen, [("c", "done", Some("Audit it")), ("b", "running", None)]);
+		assert!(found.iter().all(|f| f.shows && f.parent.is_none()));
 	}
 
 	#[test]

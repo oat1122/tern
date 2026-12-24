@@ -36,8 +36,7 @@ use stencil_kit::{
 use stencil_math::Vec2;
 use stencil_platform::KeepAwake;
 use stencil_ui::{
-	Document, EventKind, Key, NodeId, Sheet, Tag, gfx::Rect, placement::Side, sheet,
-	top_layer::KeyScope, ui,
+	Document, EventKind, Key, NodeId, Sheet, Tag, placement::Side, sheet, top_layer::KeyScope, ui,
 };
 use tern_icons::{Icon, Sign};
 
@@ -912,7 +911,7 @@ fn needed(team: &Team) -> impl Iterator<Item = usize> {
 
 /// What `member` is there for: the words agents use for it in the user's
 /// language, else the lead's own.
-fn there_for(member: &Member) -> String {
+pub(super) fn there_for(member: &Member) -> String {
 	let known = match member.part.to_lowercase().as_str() {
 		"researcher" => tr!("stage.team.part_researcher"),
 		"builder" => tr!("stage.team.part_builder"),
@@ -1013,51 +1012,6 @@ fn does(session: &Session, team: &Team, at: usize) -> String {
 	now.map_or_else(|| words.into_owned(), str::to_owned)
 }
 
-/// What `team` is at, and what is done there now, what is wrong or how it
-/// ended, for the pill that says how far it is ([`super::progress`]).
-pub(super) fn at_now(session: &Session, team: &Team) -> (String, String) {
-	let title = |text: &str| text.lines().next().unwrap_or_default().to_owned();
-	let at = |state| team.tasks.iter().find(|task| task.state == state);
-	if team.phase == TeamPhase::Finished {
-		let mut said = team.log.iter().rev();
-		let last = said.find(|line| line.from == Some(0) && line.to.is_none());
-		let last = last
-			.map(|line| title(&line.text))
-			.filter(|text| !text.is_empty());
-		let last = last.unwrap_or_else(|| tr!("stage.team.finished").into_owned());
-		return (title(&team.goal), last);
-	}
-	if let Some(task) = team.blocked() {
-		return (title(&task.text), title(&why(team, task.stuck, &task.note)));
-	}
-	if let Some(need) = team.calls_user() {
-		return (title(&team.goal), need.words().into_owned());
-	}
-	let mut tasks = team.tasks.iter();
-	let failed = tasks.find_map(|task| {
-		let cmd = super::progress::failed(task).filter(|_| task.state == TaskState::Working)?;
-		Some((title(&task.text), tr!("stage.progress.check_failed", cmd = cmd)))
-	});
-	if let Some(failed) = failed {
-		return failed;
-	}
-	let says = |member: usize| format!("{} · {}", part(team, member), does(session, team, member));
-	if let Some(task) = at(TaskState::Working) {
-		return (title(&task.text), says(task.owner));
-	}
-	if let Some(task) = at(TaskState::Review) {
-		return (title(&task.text), says(team.reviewer().unwrap_or_default()));
-	}
-	(title(&team.goal), says(0))
-}
-
-/// Where the field of the room of block `pane` is.
-pub(super) fn foot(app: &Tern, pane: u64) -> Option<Rect> {
-	let mut rooms = app.stage.registered_entries::<Room>();
-	let (_, room) = rooms.find(|(id, _)| *id == pane)?;
-	Some(app.ui.rect_now(room.foot).raw())
-}
-
 /// What a member last wrote to the user from line `seen` of the chat on: who,
 /// and the first words. The goal, the first line, is no letter.
 fn letter(team: &Team, seen: usize) -> Option<(String, String)> {
@@ -1111,7 +1065,7 @@ fn part(team: &Team, at: usize) -> String {
 /// builder nobody said more of shows that it makes images, which other agents
 /// can't. Both words of it, the second where known; `None` while its
 /// block runs no agent.
-fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
+pub(super) fn runs_as(pane: &Pane, member: &Member) -> Option<(String, Option<String>)> {
 	let command = pane.agent.command.as_deref()?;
 	let id = agent_tiles::id_of(command);
 	let agent = match Program::named(id) {
@@ -1496,6 +1450,12 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 		runs_as(app.session.pane(member.pane)?, member)
 	};
 	let does = |at: usize| does(&app.session, team, at);
+	let subagents = &mut app.subagents;
+	let branches: Vec<_> = team
+		.members
+		.iter()
+		.map(|member| subagents.of(&app.session, member.pane, ui.now).at_desk())
+		.collect();
 	// What each said last, over its head, if nobody spoke since.
 	let last = team.log.len().checked_sub(1);
 	let says = |at: usize| {
@@ -1550,6 +1510,9 @@ fn draw(app: &mut Tern, owner: NodeId, pane: u64) {
 									<span class="tn-team-how">{how}</span>
 								}
 							</span>
+						}
+						if team.live() && !desks {
+							{&branches[at]}
 						}
 					</button>
 				}

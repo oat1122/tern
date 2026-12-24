@@ -14,6 +14,24 @@ pub const TITLE: &str = "Team room";
 /// The most characters of a goal the members' tab is named by.
 const NAMED: usize = 60;
 
+/// The tabs of one agent team that stand side by side
+/// ([`Session::team_tabs`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TeamTabs {
+	/// The team's number.
+	pub team:  u64,
+	/// The session they are in.
+	pub space: u64,
+	/// The tabs' ids, in order: two or more.
+	pub tabs:  Vec<u64>,
+}
+
+/// The goal of `team` as the members' tab is named by it.
+fn goal_in_tab(team: &Team) -> String {
+	let goal = team.goal.lines().next().unwrap_or_default();
+	goal.chars().take(NAMED).collect()
+}
+
 impl Pane {
 	/// The room of team number `team` in `cwd` (the lead's directory, where a
 	/// block opened from it starts).
@@ -94,9 +112,7 @@ impl Session {
 				self.tabs[at].root.place(place, pane, split);
 			}
 		} else {
-			let goal = team.goal.lines().next().unwrap_or_default();
-			let goal: String = goal.chars().take(NAMED).collect();
-			let name = stencil_i18n::tr!("stage.team.tab", goal = goal);
+			let name = stencil_i18n::tr!("stage.team.tab", goal = goal_in_tab(team));
 			self.tab_after(lead, pane, Some(name));
 		}
 	}
@@ -146,13 +162,64 @@ impl Session {
 		room
 	}
 
-	/// How far the team led from `tab` is, while it is at work
-	/// ([`Team::done_of`]).
-	pub fn tab_progress(&self, tab: &Tab) -> Option<(usize, usize)> {
-		let at = |pane| self.tab_of(pane).and_then(|at| self.tabs.get(at));
-		let led = |team: &&Team| at(team.members[0].pane).is_some_and(|its| its.id == tab.id);
-		let mut teams = self.teams.iter().filter(|team| team.live());
-		teams.find(led)?.done_of()
+	/// The teams at work whose tabs stand side by side, in a frame of their own
+	/// in the tab lists: the lead's tab and those next to it that hold another
+	/// member or the room. One tab alone is no group, so a team's frame comes
+	/// and goes as its tabs are moved, closed or taken to another session.
+	pub fn team_tabs(&self) -> Vec<TeamTabs> {
+		let mut taken: Vec<u64> = Vec::new();
+		let mut groups = Vec::new();
+		for team in self.teams.iter().filter(|team| team.live()) {
+			let room = self.panes.iter().filter(|p| p.team() == Some(team.id));
+			let blocks = team.members.iter().map(|m| m.pane);
+			let its: Vec<usize> = blocks
+				.chain(room.map(|p| p.id))
+				.filter_map(|pane| self.tab_of(pane))
+				.filter(|&at| !taken.contains(&self.tabs[at].id))
+				.collect();
+			let Some(&first) = its.first() else { continue };
+			let space = self.tabs[first].space;
+			let tabs = self.space_tabs(space);
+			let run = tabs
+				.split(|at| !its.contains(at))
+				.find(|run| run.contains(&first));
+			let Some(run) = run.filter(|run| run.len() > 1) else {
+				continue;
+			};
+			let tabs: Vec<u64> = run.iter().map(|&at| self.tabs[at].id).collect();
+			taken.extend(&tabs);
+			groups.push(TeamTabs { team: team.id, space, tabs });
+		}
+		groups
+	}
+
+	/// How many members have their block in `tab` of `group`, when that is the
+	/// tab they were given and it goes by the name it got then ([`Self::seat`]):
+	/// in the group's frame, which says the goal, it needs no more. `None` for
+	/// the lead's tab and one the user named.
+	pub fn crew_in(&self, group: &TeamTabs, tab: &Tab) -> Option<usize> {
+		let team = self
+			.team(group.team)
+			.filter(|_| group.tabs.contains(&tab.id))?;
+		let named = tab.name.as_deref()?;
+		if tab.holds(team.members[0].pane) || !named.ends_with(&goal_in_tab(team)) {
+			return None;
+		}
+		let crew = team.members[1..].iter();
+		let crew = crew.filter(|m| tab.holds(m.pane)).count();
+		(crew > 0).then_some(crew)
+	}
+
+	/// Where a tab put in at `at` stands clear of a team's frame: after it.
+	pub(super) fn clear_of_team(&self, at: usize) -> usize {
+		let before = at.checked_sub(1).and_then(|at| self.tabs.get(at));
+		let Some(before) = before.map(|tab| tab.id) else {
+			return at;
+		};
+		let groups = self.team_tabs();
+		let group = groups.iter().find(|group| group.tabs.contains(&before));
+		let last = group.and_then(|group| self.tab_index(*group.tabs.last()?));
+		last.map_or(at, |last| last + 1)
 	}
 
 	/// Opens the room of team number `team` right of block `beside`, or in a tab

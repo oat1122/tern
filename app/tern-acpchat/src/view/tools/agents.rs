@@ -147,7 +147,11 @@ fn subagent<'a>(tool: &'a Tool, cx: &Cx<'a>, card: &mut Card) {
 		.or_else(|| input(tool, "name"))
 		.or(kind)
 		.unwrap_or("agent");
-	let mut agent = ui::agent(name).status(agent_status(tool.status));
+	// Several of one kind share a name: the host tells them apart by `ref`.
+	let own = observed.map_or(tool.id.as_str(), |a| a.name);
+	let mut agent = ui::agent(name)
+		.status(agent_status(tool.status))
+		.prop("ref", own);
 	if let Some(kind) = kind.filter(|k| *k != name) {
 		agent = agent.agent(kind);
 	}
@@ -168,6 +172,7 @@ fn subagent<'a>(tool: &'a Tool, cx: &Cx<'a>, card: &mut Card) {
 		stats.took = took.or(tool.took);
 	} else {
 		stats.age = Some(stencil_time::elapsed_millis(cx.now, tool.started));
+		agent = agent.prop("at", tool.started);
 	}
 	agent = agent.stats(stats);
 	if !badges.is_empty() {
@@ -229,7 +234,9 @@ fn collab<'a>(tool: &'a Tool, cx: &Cx<'a>, card: &mut Card) {
 			.unwrap_or_else(|| agent_status(tool.status));
 		let name = legacy_name.map_or_else(|| short_id(thread), str::to_owned);
 		// The prompt is the assignment the body shows: no task on the row.
-		let mut agent = ui::agent(name).status(status);
+		let mut agent = ui::agent(name)
+			.status(status)
+			.prop("ref", cx.transcript.agent_label(thread).unwrap_or(thread));
 		if let Some(model) = input(tool, "model") {
 			agent = agent.model(model);
 		}
@@ -251,6 +258,7 @@ fn collab<'a>(tool: &'a Tool, cx: &Cx<'a>, card: &mut Card) {
 				stats.took = tool.took;
 			} else {
 				stats.age = Some(stencil_time::elapsed_millis(cx.now, tool.started));
+				agent = agent.prop("at", tool.started);
 			}
 			agent = agent.stats(stats);
 			body.append(&mut nested);
@@ -282,7 +290,9 @@ fn collab<'a>(tool: &'a Tool, cx: &Cx<'a>, card: &mut Card) {
 }
 
 /// An `agent` node keyed `key` with `children`; it folds with the task
-/// (open when the user opened the task) unless the user folded it.
+/// (open when the user opened the task) unless the user folded it. The host
+/// asks for what the agent did with `agent.show`: its transcript, else the
+/// card of call `parent`.
 fn agent_node(
 	agent: ui::Agent<Msg>,
 	parent: &str,
@@ -290,7 +300,15 @@ fn agent_node(
 	children: Vec<Node<Msg>>,
 	cx: &Cx<'_>,
 ) -> Node<Msg> {
-	let mut agent = agent.key(key.as_str());
+	let call = parent.to_owned();
+	let shown = if cx.transcript.observed().any(|a| a.tool.id == parent) {
+		crate::view::dock::Action::View(call)
+	} else {
+		crate::view::dock::Action::Task(call)
+	};
+	let mut agent = agent
+		.key(key.as_str())
+		.on_action("agent.show", Msg::Dock(shown));
 	if !children.is_empty() {
 		let collapsed = cx
 			.fold(&key)

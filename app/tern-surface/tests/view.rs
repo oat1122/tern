@@ -1056,6 +1056,43 @@ fn an_asked_question_is_text_to_select() {
 	assert!(selected.contains("credits policy"), "{selected:?}");
 }
 
+#[test]
+fn a_sealed_chat_hides_its_field_but_not_what_the_agent_asks() {
+	let mut pane = Pane::new();
+	pane.seat = tern_surface::Seat::Sealed;
+	let field = |id: &str, role: &str| {
+		json!({"id": id, "k": "col", "p": {"role": role, "composerPart": "composer"}, "c": [
+			{"id": format!("{id}.field"), "k": "editor", "p": {"role": role, "text": "hi"}},
+		]})
+	};
+	pane.frame(json!([
+		["add", "main", "s1", null, {"id": "main", "k": "col"}],
+		["add", "dock", "s1", null, {"id": "dock", "k": "col", "c": [field("composer", "omp.editor")]}],
+		["focus", "composer.field"],
+	]));
+	pane.sync();
+	let height = |pane: &Pane, id: &str| pane.app.ui.box_size(pane.el(id).expect("drawn")).h;
+	let sealed = |pane: &Pane| {
+		let surface = pane.screen.surfaces().live().expect("a surface");
+		pane.view.sealed(&pane.app.ui, surface)
+	};
+	assert_eq!((height(&pane, "composer"), sealed(&pane)), (0.0, true));
+
+	pane.seat = tern_surface::Seat::Plate;
+	pane.sync();
+	assert!(height(&pane, "composer") > 0.0 && !sealed(&pane), "the host asked for it");
+
+	pane.seat = tern_surface::Seat::Sealed;
+	pane.frame(json!([
+		["del", "composer"],
+		["add", "ask", "dock", null, {"id": "ask", "k": "col", "p": {"role": "omp.editor.ask"}, "c": [
+			{"id": "q", "k": "md", "p": {"role": "omp.ask.question", "text": "Which one?"}},
+		]}],
+	]));
+	pane.sync();
+	assert!(height(&pane, "ask") > 0.0 && !sealed(&pane), "a question takes the keys");
+}
+
 /// A pane drawing Markdown `source` as one `md` block, and that block.
 fn markdown_pane(source: &str) -> (Pane, NodeId) {
 	let mut pane = Pane::new();
@@ -9043,6 +9080,7 @@ fn sync_data_cold(pane: &mut Pane) {
 		images_version:    0,
 		attach:            false,
 		draft_editor:      false,
+		seat:              Default::default(),
 		web:               None,
 	};
 	pane.view.sync(&mut pane.app.ui, surface, &env);

@@ -10,8 +10,11 @@ use tern_icons::Icon;
 
 use super::{
 	deck::{self, Card, Deck},
-	keymap, panedrag, tabbar, tabcard,
+	keymap, panedrag,
+	progress::{Dial, Ring},
+	tabbar, tabcard,
 	tabdrag::{self, List},
+	tabgroup::Frame,
 };
 use crate::{limits::Limits, session::TabColor};
 
@@ -30,7 +33,8 @@ struct Props {
 	post:   bool,
 	peer:   u32,
 	headed: bool,
-	work:   Option<(usize, usize)>,
+	work:   Option<Ring>,
+	frame:  Frame,
 	locale: u64,
 	/// Its second line is its agent's activity, which its label speaks.
 	speaks: bool,
@@ -153,7 +157,7 @@ pub(super) fn mount(doc: &mut Document, parent: NodeId, tab: u64, list: List) ->
 			press(doc, ev, tab, list);
 		}
 	});
-	tabcard::watch(doc, root, tab, list);
+	tabcard::watch(doc, root, tabcard::About::Tab(tab), list);
 	panedrag::attach_tab(doc, root, tab);
 	root
 }
@@ -186,11 +190,11 @@ pub(super) struct Row<'a> {
 	pub on:      bool,
 	pub picked:  bool,
 	pub nth:     Option<usize>,
-	/// How far the agent team led from it is ([`Session::tab_progress`]): a
-	/// ring after its name.
-	///
-	/// [`Session::tab_progress`]: crate::session::Session::tab_progress
-	pub work:    Option<(usize, usize)>,
+	/// How far the job in it is, where no frame says it
+	/// ([`super::progress::Jobs::on_tab`]): a ring after its name.
+	pub work:    Option<&'a Ring>,
+	/// Its place in the frame of an agent team.
+	pub frame:   Frame,
 	pub content: Content<'a>,
 }
 
@@ -217,7 +221,8 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 		post,
 		peer,
 		headed,
-		work: row.work,
+		work: row.work.cloned(),
+		frame: row.frame,
 		locale: stencil_i18n::revision(),
 		speaks,
 	};
@@ -257,7 +262,7 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 		spoken.push_str(", ");
 		spoken.push_str(sub);
 	}
-	if let Some((done, count)) = row.work {
+	if let Some((done, count)) = row.work.and_then(Ring::count) {
 		spoken.push_str(", ");
 		spoken.push_str(&stencil_i18n::tr!("stage.team.done_of", done = done, count = count));
 	}
@@ -266,7 +271,8 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 	ui!(patch doc, root =>
 		<button class={if bar { "tt kit-tab" } else { "nav-row" }} class:on={row.on}
 			class:picked={row.picked} class:working={row.deck.working()} class:post={post}
-			class:headed={headed} class:act-on={!bar && !sub.is_empty()}
+			class:headed={headed} class:tn-tg-in={row.frame != Frame::Out}
+			class:tn-tg-end={row.frame == Frame::End} class:act-on={!bar && !sub.is_empty()}
 			class:tn-pc={peer > 0} class:odd={peer % 2 == 1} data-tc={row.color.map(TabColor::key)}
 			role={bar.then_some("tab")} aria-current={(!bar && row.on).then_some("page")}
 			aria-selected={bar.then_some(if row.on { "true" } else { "false" })}
@@ -291,14 +297,8 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 					}
 				</span>
 			}
-			if let Some((done, count)) = row.work {
-				<svg class="tn-arc" viewBox="0 0 16 16" aria-hidden="true">
-					<circle class="tn-arc-t" cx="8" cy="8" r="6"/>
-					if done > 0 {
-						<circle class="tn-arc-a" cx="8" cy="8" r="6" pathLength="1" transform="rotate(-90 8 8)"
-							stroke-dasharray={arc(done, count)}/>
-					}
-				</svg>
+			if let Some(ring) = row.work {
+				{Dial(ring)}
 			}
 			if bar || limited.is_some() {
 				<span class="tn-lim" aria-hidden="true" hidden={limited.is_none().then_some(true)}
@@ -341,7 +341,8 @@ pub(super) fn patch(doc: &mut Document, root: NodeId, row: Row<'_>) -> bool {
 }
 
 /// The dashes of a progress ring's arc (`pathLength="1"`) for `done` of
-/// `count`.
+/// `count`, in the list of teams.
+#[cfg(desktop)]
 pub(super) fn arc(done: usize, count: usize) -> String {
 	format!("{:.3} 1", done as f64 / count.max(1) as f64)
 }
@@ -400,6 +401,7 @@ mod tests {
 				picked: false,
 				nth: Some(0),
 				work: None,
+				frame: Frame::Out,
 				content: Content::Bar {
 					faces,
 					sub: "",

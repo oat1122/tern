@@ -96,6 +96,7 @@ fn env(surfaces: &Surfaces, now: f64) -> Env<'_> {
 		images_version: 0,
 		attach: false,
 		draft_editor: false,
+		seat: Default::default(),
 		web: None,
 	}
 }

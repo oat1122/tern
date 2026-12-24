@@ -7,12 +7,12 @@ use stencil_ui::{Document, NodeId, PointerButton, Tag, ui};
 use tern_icons::Icon;
 
 use super::{
-	super::{Tern, banners, deck, inbox::child, tabbar, team},
+	super::{Tern, banners, deck, inbox::child, progress, tabbar, team},
 	Action,
 };
 use crate::{
 	attention::{Answer, AskKind, PromptAction},
-	needs::{Answered, Group, Item, Key, Outcome},
+	needs::{Answered, Group, Item, Job, Key, Outcome},
 	program::Program,
 	session::{Alert, Session},
 	team::Need,
@@ -155,21 +155,23 @@ pub fn answers(item: &Item) -> Vec<Choice> {
 }
 
 /// The rows a card expanded shows: its answers ([`answers`]); a failure's
-/// Peek and Go to tab; a team's room; Peek for what can't be answered here.
+/// Peek and Go to tab; the team's room, or the tab of a chat with a to-do
+/// list; Peek for what can't be answered here.
 pub fn rows(item: &Item) -> Vec<Choice> {
-	if item.group == Group::Failed {
-		return vec![
-			Choice::new(tr!("stage.needs.peek"), "P", Act::Peek),
-			Choice::new(tr!("stage.needs.go_to_tab"), "", Act::GoTo),
-		];
-	}
 	let mut rows = answers(item);
-	if matches!(item.key, Key::Team(..)) {
-		rows.push(Choice::new(tr!("stage.needs.open_team"), "", Act::Team));
-	}
-	if rows.is_empty() && !item.reply {
+	let way = match item.job {
+		Some(Job::Team(_)) => Some(Choice::new(tr!("stage.needs.open_team"), "", Act::Team)),
+		Some(Job::List) => Some(Choice::new(tr!("stage.needs.go_to_tab"), "", Act::GoTo)),
+		None if item.group == Group::Failed => {
+			Some(Choice::new(tr!("stage.needs.go_to_tab"), "", Act::GoTo))
+		},
+		None => None,
+	};
+	// A team's own call is about no one block.
+	if rows.is_empty() && !item.reply && !matches!(item.key, Key::Team(..)) {
 		rows.push(Choice::new(tr!("stage.needs.peek"), "P", Act::Peek));
 	}
+	rows.extend(way);
 	rows
 }
 
@@ -373,7 +375,7 @@ impl Face {
 		Self {
 			title: item.title.clone(),
 			panes,
-			place: place(app, item.key.pane()),
+			place: place(app, item),
 			line,
 			alert: item.alert,
 			icon: pane.map(|p| deck::Card { mark: None, ..deck::Card::of(s, p) }),
@@ -391,10 +393,18 @@ impl Face {
 	}
 }
 
-/// Where pane `pane` is: its tab's name (and its session's when that is
-/// another one) · its app.
-pub fn place(app: &Tern, pane: u64) -> String {
+/// Where `item`'s pane is: its tab's name (and its session's when that is
+/// another one) · its app; for a team's, who asks and the team's name.
+pub fn place(app: &Tern, item: &Item) -> String {
 	let s = &app.session;
+	let pane = item.key.pane();
+	if let Some(Job::Team(id)) = item.job
+		&& let Some(team) = s.team(id)
+	{
+		let name = progress::short(&team.goal);
+		let who = team::part_of(s, pane).filter(|_| !matches!(item.key, Key::Team(..)));
+		return who.map_or_else(|| name.clone(), |who| format!("{who} · {name}"));
+	}
 	let Some(p) = s.pane(pane) else {
 		return String::new();
 	};

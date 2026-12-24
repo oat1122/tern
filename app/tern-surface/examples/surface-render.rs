@@ -456,6 +456,7 @@ fn draw(
 		images_version: 0,
 		attach: false,
 		draft_editor: false,
+		seat: Default::default(),
 		web: None,
 	};
 	// Drawn, laid out, then fit to that layout.

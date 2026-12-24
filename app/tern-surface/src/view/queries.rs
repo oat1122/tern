@@ -41,6 +41,12 @@ impl State {
 			})
 	}
 
+	/// Whether the composer is out of sight ([`Seat::Sealed`]): not while its
+	/// place holds the way back from a subagent.
+	pub(super) fn seals(&self, doc: &Document) -> bool {
+		self.look.seat == Seat::Sealed && !self.composer.has_ancestors(doc)
+	}
+
 	/// A popover or the tray's closer look takes Escape before the way home.
 	fn can_go_home(&self, ui: &stencil_ui::Document, doc: &Document) -> bool {
 		self.composer.has_ancestors(doc) && !self.popover_open(ui) && !crate::tray::look_open(self)
@@ -151,10 +157,29 @@ impl View {
 	/// [`Chat::underlap`]). `None` while omp shows no composer.
 	pub fn floor(&self, ui: &stencil_ui::Document, surface: &Surface) -> Option<NodeId> {
 		let st = self.st.borrow();
+		if st.seals(surface.doc()) {
+			return None;
+		}
 		let dock = st.regions[1];
 		let el = st.nodes.get(composer_node(&st, surface.doc())?.id())?.el;
 		ui.inclusive_ancestors(el)
 			.find(|&a| ui.parent(a) == Some(dock))
+	}
+
+	/// Whether what the user types would go into a composer they don't see
+	/// ([`Seat::Sealed`]). Not while something else has the keys: a question of
+	/// the agent's, a list.
+	pub fn sealed(&self, ui: &stencil_ui::Document, surface: &Surface) -> bool {
+		let st = self.st.borrow();
+		let doc = surface.doc();
+		st.seals(doc)
+			&& !st.layered(doc)
+			&& composer_node(&st, doc)
+				.and_then(|n| st.nodes.get(n.id()))
+				.zip(focused_editor(&st))
+				.is_some_and(|(composer, editor)| {
+					ui.inclusive_ancestors(editor.el).any(|a| a == composer.el)
+				})
 	}
 
 	/// Whether an agent session's transcript still shows only startup chrome.

@@ -3018,3 +3018,14 @@
 		font-size: max(11px, 1em);
 	}
 }
+
+/* a chat its host runs a job in (`Seat`): the host's name plate says what a fresh chat's welcome card and
+   the tray of its subagents would (a tray with jobs in it says more, and stays), and a sealed one keeps its
+   field away until the host asks for it, but not the question the agent puts in the field's place */
+@scope (.sf-region) {
+	:scope.sf-seated .sf-card[data-role='omp.welcome'],
+	:scope.sf-seated .sf-col[data-role='omp.tray']:not(.jobs),
+	:scope.sf-sealed .sf-col[data-role^='omp.editor']:not([data-role^='omp.editor.ask']) {
+		display: none;
+	}
+}

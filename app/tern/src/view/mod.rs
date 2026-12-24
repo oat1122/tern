@@ -125,6 +125,7 @@ pub mod link;
 pub mod managed;
 #[cfg(desktop)]
 mod manual;
+mod member;
 pub mod menus;
 pub mod monochrome;
 #[cfg(native)]
@@ -172,7 +173,6 @@ pub mod prefs;
 mod problems;
 pub mod procs;
 pub mod profiler;
-#[cfg(desktop)]
 mod progress;
 #[cfg(native)]
 pub mod push;
@@ -227,6 +227,7 @@ pub mod surface_read;
 pub mod tabbar;
 pub mod tabcard;
 pub mod tabdrag;
+mod tabgroup;
 mod tabrow;
 pub mod tabswipe;
 #[cfg(desktop)]
@@ -550,6 +551,10 @@ pub struct Tern {
 	/// What waits on you across every tab and session ([`crate::needs`])
 	/// and its cards ([`needs`]); boxed, `Tern::new` builds it on the heap.
 	pub needs:                Box<needs::Needs>,
+	/// How far the teams and chats at work are ([`progress`]).
+	pub progress:             progress::Jobs,
+	/// The subagents a team's members run ([`member`]).
+	pub subagents:            member::Subagents,
 	/// A chat composer's draft in the editor ([`draft`]).
 	pub draft:                draft::DraftEditor,
 	/// The panes' pastes whose pictures encode off the UI thread
@@ -726,8 +731,6 @@ pub struct Desktop {
 	pub problems:      problems::Panel,
 	/// The Agent team panel and its button ([`team`]).
 	pub team:          team::Panel,
-	/// The pill that says how far the work under way is ([`progress`]).
-	pub progress:      progress::Pill,
 	/// The Connect from mobile sheet ([`pair`]).
 	pub pair:          pair::Sheet,
 	/// Session links being looked up in the daemon ([`session_link`]).
@@ -931,6 +934,8 @@ impl Tern {
 			glimpse: glimpse::Glimpses::default(),
 			summon: summon::Summons::default(),
 			needs: Box::default(),
+			progress: progress::Jobs::default(),
+			subagents: member::Subagents::default(),
 			draft: draft::DraftEditor::default(),
 			pastes: window::Pastes::default(),
 			files: file::Files::default(),
@@ -1021,8 +1026,6 @@ impl Tern {
 		notices::mount(&mut app);
 		peek::mount(&mut app);
 		park::mount(&mut app);
-		#[cfg(desktop)]
-		progress::mount(&mut app);
 		tabswipe::mount(&mut app);
 		softkeys::mount(&mut app);
 		zoom::mount(&mut app);
@@ -1067,8 +1070,6 @@ impl Tern {
 		files::install(&mut app);
 		peek::install(&mut app);
 		park::install(&mut app);
-		#[cfg(desktop)]
-		progress::install(&mut app);
 		find::install(&mut app);
 		palette::install(&mut app);
 		needs::install(&mut app);
@@ -1181,6 +1182,10 @@ impl Tern {
 			}
 		}
 
+		if progress::look(self) && !full {
+			// The vertical list and the cards follow the session, not screens.
+			defer(&mut self.ui, Self::render);
+		}
 		reactive::issue(self, change);
 		if full {
 			reactive::through(self, Phase::Layout);
@@ -1754,6 +1759,7 @@ pub(crate) fn grid_sending(app: &mut Tern, id: u64, input: Sending<'_>) {
 	needs::attend(app, id);
 	summon::sending(app, id, input);
 	composer::sending(app, id, input);
+	member::typed(app, id, input);
 }
 
 fn grid_select(doc: &mut Document, root: NodeId, anchor: usize, focus: usize) -> bool {

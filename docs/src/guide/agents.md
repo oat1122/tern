@@ -192,8 +192,25 @@ and what they say to each other. Nobody but the lead starts before you press
 **Approve plan** there. The other agents work in a tab of their own; click one in
 the room to go to its chat. You can close the room at any time: the team goes on,
 and the button opens it again. Several teams can work at once; the button then
-lists them. [Agent teams from a
-shell](../scripts/sessions.md#agent-teams-from-a-shell) has the commands.
+lists them.
+
+The lead's tab and the workers' tab beside it stand in one frame. Its head has
+the team's name and how many tasks are done: point at it to see who does what
+and for how long, click it to go to the room. Take one of the tabs away from the
+other and the frame goes; put it back and it returns.
+
+A plate at the top of each member's chat says who works there, which agent it is
+and what it does or waits for, and lists the subagents it runs; click one to see
+what it did. The workers get their work from the lead, so their text field is
+hidden: press **Write to it** or just type. When the team ends, its chats are
+ordinary chats again.
+
+When a task is stuck or the team waits for you, a card comes to the middle of the
+window, unless what it is about is in sight. Close the card and it does not come
+back for that; the frame's head and Notification Center keep it.
+
+[Agent teams from a shell](../scripts/sessions.md#agent-teams-from-a-shell) has
+the commands.
 
 ### Teams at set times
 

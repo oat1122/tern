@@ -11,6 +11,13 @@
 //! ([`Shelf::Center`]) lists every live item, put off and snoozed ones too,
 //! with this same surface ([`sync_center`]).
 //!
+//! **In the middle** ([`Shelf::Middle`], `.tn-nd.middle`) one card stands open
+//! for what stops a job of several steps, a team's or a chat's with a to-do
+//! list, while where it asks is out of sight. It dims nothing and takes no
+//! keys by itself, waits for the typing to pause ([`summon::pause`]) and for
+//! a summoned pane to go; × puts it away until that job has news, the next
+//! one in line coming up.
+//!
 //! A stack **at rest** shows its front card (the longest waiting) with its
 //! next two cards as edges behind it, and the count of its items on the
 //! front card's icon. A click on a folded stack unfolds it
@@ -102,6 +109,7 @@ impl Reaction for Needs {
 		let _span = tracing::trace_span!("needs_sync").entered();
 		let home = crate::session::home_dir();
 		sync_surface(app, Shelf::Stage, &home);
+		sync_surface(app, Shelf::Middle, &home);
 		sync_center_in(app, &home);
 		schedule(app);
 		locate(app);
@@ -123,6 +131,8 @@ pub struct Needs {
 	pub model: crate::needs::Needs,
 	/// The stage's stacks.
 	stage:     Surface,
+	/// The card in the middle of the window.
+	middle:    Surface,
 	/// The Notification Center's Needs you section, while it shows.
 	center:    Surface,
 	/// The clocks' next tick.
@@ -131,6 +141,13 @@ pub struct Needs {
 	wake:      Option<(f64, TimerId)>,
 	/// The tab and pane ids the located card's pane highlights.
 	located:   Option<(Option<u64>, u64)>,
+}
+
+impl Needs {
+	/// Every surface.
+	const fn surfaces(&self) -> [&Surface; 3] {
+		[&self.stage, &self.middle, &self.center]
+	}
 }
 
 /// Where a selection enters a surface ([`enter`]).
@@ -284,6 +301,8 @@ enum Action {
 	Row(Key, usize),
 	Run(Key, Act),
 	Key(UiKey, Modifiers, NodeId),
+	/// The keys came into the surface by a press on its card.
+	Into,
 	Tick,
 	Wake,
 }
@@ -340,11 +359,16 @@ fn dispatch(app: &mut Tern, shelf: Shelf, root: NodeId, action: Action) {
 		},
 		Action::Key(k, m, target) => {
 			let edge = key(app, shelf, k, m, target);
-			if edge == Edge::Out && shelf == Shelf::Stage {
-				give_back(app);
+			if edge == Edge::Out && shelf != Shelf::Center {
+				give_back(app, shelf);
 			}
 			if shelf == Shelf::Center && matches!(edge, Edge::Above | Edge::Below | Edge::Out) {
 				inbox::needs_edge(app, edge);
+			}
+		},
+		Action::Into => {
+			if surface(app, shelf).sel.is_none() && focused_in(app, shelf) {
+				enter(app, shelf, At::First);
 			}
 		},
 		Action::Tick => {
@@ -375,6 +399,7 @@ struct Press {
 const fn surface(app: &Tern, shelf: Shelf) -> &Surface {
 	match shelf {
 		Shelf::Stage => &app.needs.stage,
+		Shelf::Middle => &app.needs.middle,
 		Shelf::Center => &app.needs.center,
 	}
 }
@@ -383,6 +408,7 @@ const fn surface(app: &Tern, shelf: Shelf) -> &Surface {
 const fn surface_mut(app: &mut Tern, shelf: Shelf) -> &mut Surface {
 	match shelf {
 		Shelf::Stage => &mut app.needs.stage,
+		Shelf::Middle => &mut app.needs.middle,
 		Shelf::Center => &mut app.needs.center,
 	}
 }
@@ -421,6 +447,36 @@ pub fn mount(app: &mut Tern) {
 		motion: motion::Motion::on(ghosts),
 		..Surface::default()
 	};
+	mount_middle(app);
+}
+
+/// Mounts the (empty) place in the middle of the window, in the stacks' tier.
+fn mount_middle(app: &mut Tern) {
+	let ui = &mut app.ui;
+	let body = ui.body();
+	let mut ghosts = NodeId::default();
+	let mut list = NodeId::default();
+	let root = ui!(retain ui, body =>
+		<div class="tn-nd middle" role="region" aria-label={tr!("stage.needs.needs_you")} tabindex="-1">
+			<div ref={&mut ghosts} class="tn-nd-ghosts" aria-hidden="true"/>
+			<div ref={&mut list} class="tn-nd-list" role="list"/>
+		</div>
+	);
+	ui.attach_component_sheets(root, HOST, &[SHEET, banners::SHEET]);
+	ui.show_top_layer(
+		root,
+		stencil_ui::top_layer::LayerTier::StageOverlay,
+		stencil_ui::top_layer::InputTrap::None,
+	);
+	ui.set_layer_key_scope(root, stencil_ui::top_layer::KeyScope::Passive);
+	ui.set_attr(root, "hidden", true);
+	wire_root(ui, Shelf::Middle, root);
+	// It is open before anything selects it, so that a press on its field does.
+	ui.on(root, EventKind::FocusIn, move |doc, _| {
+		doc.emit(root, Action::Into);
+	});
+	app.needs.middle =
+		Surface { root, list, motion: motion::Motion::on(ghosts), ..Surface::default() };
 }
 
 /// Mounts the Center's surface into `host`.
@@ -499,12 +555,25 @@ fn sync_surface(app: &mut Tern, shelf: Shelf, home: &std::path::Path) {
 	if !surface(app, shelf).mounted() {
 		return;
 	}
-	let off = shelf == Shelf::Stage && (phone::on(app) || inbox::is_open(app));
+	let off = match shelf {
+		Shelf::Stage => phone::on(app) || inbox::is_open(app),
+		Shelf::Middle => {
+			let shows = !surface(app, shelf).shown.is_empty();
+			phone::on(app)
+				|| inbox::is_open(app)
+				|| summon::shown(app)
+				|| (!shows && summon::pause(app).is_some())
+		},
+		Shelf::Center => false,
+	};
 	let mut stacks = if off {
 		Vec::new()
 	} else {
 		app.needs.model.stacks(shelf)
 	};
+	if shelf == Shelf::Middle {
+		one(&mut stacks, &surface(app, shelf).shown);
+	}
 	let overflow = if shelf == Shelf::Stage && stacks.len() > MAX_STACKS {
 		let n = stacks.len() - MAX_STACKS;
 		stacks.truncate(MAX_STACKS);
@@ -534,6 +603,9 @@ fn sync_surface(app: &mut Tern, shelf: Shelf, home: &std::path::Path) {
 		sf.hover = sf.hover.and_then(front);
 		let previous = std::mem::replace(&mut sf.shown, stacks);
 		sf.overflow = overflow;
+		if shelf == Shelf::Middle {
+			sf.expanded = sf.shown.first().map(|st| st.cards[0].front());
+		}
 		// What was selected went: the selection takes the first stop.
 		if had && sf.sel.is_none() {
 			sf.sel = sf.stops().first().copied();
@@ -562,6 +634,14 @@ fn sync_surface(app: &mut Tern, shelf: Shelf, home: &std::path::Path) {
 			inbox::focus_list(app);
 		}
 	}
+	if shelf == Shelf::Middle {
+		app.ui.toggle_class(root, "away", off);
+		let hidden = empty && !motion::leaving(app, shelf);
+		app.ui.set_attr(root, "hidden", hidden);
+		if empty && had_focus {
+			give_back(app, shelf);
+		}
+	}
 	if shelf == Shelf::Stage {
 		// What leaves the stage still shows on it, except under the Center:
 		// its cards are the column's then, the stage's go at once.
@@ -588,6 +668,25 @@ fn sync_surface(app: &mut Tern, shelf: Shelf, home: &std::path::Path) {
 	}
 	motion::settle(app, shelf, before, &cue, shape);
 	restyle(app, shelf);
+}
+
+/// Leaves one card of `stacks`: the one in `shown` while it is there, else the
+/// one that waits longest.
+fn one(stacks: &mut Vec<Stack>, shown: &[Stack]) {
+	let was = shown.first().map(|st| st.cards[0].front());
+	let at = stacks.iter().enumerate().find_map(|(i, st)| {
+		let j = st
+			.cards
+			.iter()
+			.position(|c| was.is_some_and(|k| c.keys.contains(&k)))?;
+		Some((i, j))
+	});
+	let (i, j) = at.unwrap_or_default();
+	if i < stacks.len() {
+		let mut stack = stacks.swap_remove(i);
+		stack.cards = vec![stack.cards.swap_remove(j)];
+		*stacks = vec![stack];
+	}
 }
 
 /// What surface `shelf`'s cards show, stack by stack.
@@ -679,9 +778,10 @@ fn apply(app: &mut Tern, shelf: Shelf, plan: Plan, previous: &[Stack]) -> motion
 				arm_later(app, shelf, front, ARM_MS);
 				cue.cards.push(front);
 			}
-			let Needs { model, stage, center, .. } = &mut *app.needs;
+			let Needs { model, stage, middle, center, .. } = &mut *app.needs;
 			let sf = match shelf {
 				Shelf::Stage => stage,
+				Shelf::Middle => middle,
 				Shelf::Center => center,
 			};
 			let c = sf
@@ -707,7 +807,7 @@ fn apply(app: &mut Tern, shelf: Shelf, plan: Plan, previous: &[Stack]) -> motion
 			app.ui.toggle_class(c.root, "e1", folded && ci == 1);
 			app.ui.toggle_class(c.root, "e2", folded && ci == 2);
 			app.ui.toggle_class(c.root, "far", folded && ci > 2);
-			let count_node = card::patch(&mut app.ui, c, &face, shelf == Shelf::Stage);
+			let count_node = card::patch(&mut app.ui, c, &face, shelf != Shelf::Center);
 			if let Some(item) = model.item(front) {
 				card::tick(&mut app.ui, c, item, now);
 			}
@@ -734,6 +834,7 @@ fn order(app: &mut Tern, shelf: Shelf, shape: &motion::Shape) {
 
 	let sf = match shelf {
 		Shelf::Stage => &app.needs.stage,
+		Shelf::Middle => &app.needs.middle,
 		Shelf::Center => &app.needs.center,
 	};
 	for (i, (stack, (_, _, keys))) in sf.stacks.iter().zip(shape).enumerate() {
@@ -766,7 +867,7 @@ fn mount_stack(app: &mut Tern, shelf: Shelf, list: NodeId, group: Group) -> Stac
 	);
 	ui.add_class(root, &format!("g-{}", group.key()));
 	ui.set_attr(root, "data-group", group.key());
-	if shelf == Shelf::Stage {
+	if shelf != Shelf::Center {
 		ui.set_native_hole(root, true);
 		ui.set_native_hole(all, true);
 	}
@@ -831,6 +932,7 @@ fn restyle(app: &mut Tern, shelf: Shelf) {
 	let Tern { ui, needs, .. } = &mut *app;
 	let sf = match shelf {
 		Shelf::Stage => &needs.stage,
+		Shelf::Middle => &needs.middle,
 		Shelf::Center => &needs.center,
 	};
 	let has_sel = sf.sel.is_some();
@@ -879,11 +981,11 @@ fn locate_nodes(app: &Tern, target: Option<(Option<u64>, u64)>) -> Vec<NodeId> {
 fn locate(app: &mut Tern) {
 	let target = app
 		.needs
-		.stage
-		.hover
-		.or(app.needs.center.hover)
+		.surfaces()
+		.into_iter()
+		.find_map(|sf| sf.hover)
 		.or_else(|| {
-			[Shelf::Stage, Shelf::Center]
+			[Shelf::Stage, Shelf::Middle, Shelf::Center]
 				.into_iter()
 				.find(|&s| focused_in(app, s))
 				.and_then(|s| surface(app, s).sel)
@@ -916,11 +1018,15 @@ fn schedule(app: &mut Tern) {
 	let now = app.ui.now;
 	if app.needs.tick.is_none() {
 		// An expanded card's preview follows its pane every second too.
-		let expanded = [&app.needs.stage, &app.needs.center]
+		let expanded = app
+			.needs
+			.surfaces()
 			.into_iter()
 			.any(|sf| sf.expanded.is_some())
 			.then_some(1000.0);
-		let next = [&app.needs.stage, &app.needs.center]
+		let next = app
+			.needs
+			.surfaces()
 			.into_iter()
 			.flat_map(|sf| sf.cards.keys())
 			.filter(|&&k| card::ticks(k))
@@ -936,7 +1042,12 @@ fn schedule(app: &mut Tern) {
 			app.needs.tick = Some(timer);
 		}
 	}
+	// A card held back while you type comes once that pauses.
+	let held =
+		app.needs.middle.shown.is_empty() && !app.needs.model.stacks(Shelf::Middle).is_empty();
+	let pause = summon::pause(app).filter(|_| held).map(|ms| now + ms);
 	let wake = app.needs.model.next_wake(now);
+	let wake = wake.into_iter().chain(pause).min_by(f64::total_cmp);
 	if app.needs.wake.map(|(at, _)| at) != wake {
 		let owner = app.needs.stage.root;
 		if let Some((_, timer)) = app.needs.wake.take() {
@@ -958,20 +1069,17 @@ fn tick(app: &mut Tern) {
 	if app.needs.center.mounted() && !app.ui.contains(app.needs.center.root) {
 		app.needs.center = Surface::default();
 	}
-	if [&app.needs.stage, &app.needs.center]
-		.into_iter()
-		.any(|sf| sf.expanded.is_some())
-	{
+	if app.needs.surfaces().iter().any(|sf| sf.expanded.is_some()) {
 		let home = crate::session::home_dir();
-		for shelf in [Shelf::Stage, Shelf::Center] {
+		for shelf in [Shelf::Stage, Shelf::Middle, Shelf::Center] {
 			if surface(app, shelf).expanded.is_some() {
 				sync_surface(app, shelf, &home);
 			}
 		}
 	}
 	let now = app.ui.now;
-	let Needs { model, stage, center, .. } = &mut *app.needs;
-	for sf in [stage, center] {
+	let Needs { model, stage, middle, center, .. } = &mut *app.needs;
+	for sf in [stage, middle, center] {
 		if sf.expanded.is_some() {
 			continue;
 		}
@@ -1021,7 +1129,9 @@ pub fn attend(app: &mut Tern, pane: u64) {
 /// button or field in the Center's section. Overlays that hold the keys ask
 /// ([`stage::focus_grid`]).
 pub fn focused(app: &Tern) -> bool {
-	focused_in(app, Shelf::Stage) || focused_in(app, Shelf::Center)
+	[Shelf::Stage, Shelf::Middle, Shelf::Center]
+		.into_iter()
+		.any(|shelf| focused_in(app, shelf))
 }
 
 /// Whether the keyboard is in surface `shelf`.
@@ -1040,10 +1150,14 @@ fn within(app: &Tern, node: NodeId, root: NodeId) -> bool {
 	within_doc(&app.ui, node, root)
 }
 
-/// Puts the keys in the stage's stacks, the first stack's front card
-/// selected (⇧⌘I); false when the stage shows none.
+/// Puts the keys in the card in the middle, else in the stage's stacks, the
+/// first stack's front card selected (⇧⌘I); false when neither shows any.
 pub fn focus(app: &mut Tern) -> bool {
-	let sf = &mut app.needs.stage;
+	focus_in(app, Shelf::Middle) || focus_in(app, Shelf::Stage)
+}
+
+fn focus_in(app: &mut Tern, shelf: Shelf) -> bool {
+	let sf = surface_mut(app, shelf);
 	let Some(&first) = sf.stops().first() else {
 		return false;
 	};
@@ -1051,7 +1165,7 @@ pub fn focus(app: &mut Tern) -> bool {
 	sf.row = None;
 	let root = sf.root;
 	app.ui.focus(root);
-	restyle(app, Shelf::Stage);
+	restyle(app, shelf);
 	true
 }
 
@@ -1102,13 +1216,14 @@ fn reveal(app: &mut Tern, shelf: Shelf) {
 	}
 }
 
-/// The stage's stacks give the keys back: no selection, the pane's grid
-/// focused.
-fn give_back(app: &mut Tern) {
-	app.needs.stage.sel = None;
-	app.needs.stage.row = None;
+/// Surface `shelf` over the stage gives the keys back: no selection, the
+/// pane's grid focused.
+fn give_back(app: &mut Tern, shelf: Shelf) {
+	let sf = surface_mut(app, shelf);
+	sf.sel = None;
+	sf.row = None;
 	app.ui.blur();
-	restyle(app, Shelf::Stage);
+	restyle(app, shelf);
 	stage::focus_grid(app);
 }
 
@@ -1135,7 +1250,7 @@ fn key_should_dispatch(
 			UiKey::Up | UiKey::Down | UiKey::Home | UiKey::End if !m.primary => {
 				(st.has_stops, st.has_stops)
 			},
-			UiKey::Escape if shelf == Shelf::Stage => (true, true),
+			UiKey::Escape if shelf != Shelf::Center => (true, true),
 			UiKey::Escape => (false, true),
 			_ => (false, false),
 		};
@@ -1313,7 +1428,7 @@ fn escape(app: &mut Tern, shelf: Shelf, sel: Key, inside: bool) -> Edge {
 		restyle(app, shelf);
 		return Edge::Handled;
 	}
-	if surface(app, shelf).expanded == Some(sel) {
+	if surface(app, shelf).expanded == Some(sel) && shelf != Shelf::Middle {
 		toggle_expand(app, shelf, sel, false);
 		return Edge::Handled;
 	}
@@ -1586,6 +1701,10 @@ fn fold(app: &mut Tern, shelf: Shelf, group: Group) {
 /// Expands card `front` in place, or collapses it; `keyed`: from the keys
 /// (it becomes the selection).
 fn toggle_expand(app: &mut Tern, shelf: Shelf, front: Key, keyed: bool) {
+	// The one in the middle is always open.
+	if shelf == Shelf::Middle {
+		return;
+	}
 	let sf = surface_mut(app, shelf);
 	sf.expanded = if sf.expanded == Some(front) {
 		None
@@ -1688,8 +1807,8 @@ fn run(app: &mut Tern, shelf: Shelf, front: Key, act: Act) {
 /// the Center closes.
 fn leave_for(app: &mut Tern, shelf: Shelf) {
 	match shelf {
-		Shelf::Stage => {
-			let sf = &mut app.needs.stage;
+		Shelf::Stage | Shelf::Middle => {
+			let sf = surface_mut(app, shelf);
 			sf.sel = None;
 			sf.row = None;
 			let root = sf.root;
@@ -1698,7 +1817,7 @@ fn leave_for(app: &mut Tern, shelf: Shelf) {
 				app.ui
 					.set_state(root, NeedsKeyState { has_sel: false, has_stops });
 			}
-			if focused_in(app, Shelf::Stage) {
+			if focused_in(app, shelf) {
 				app.ui.blur();
 			}
 		},
@@ -1965,11 +2084,14 @@ pub fn state(app: &Tern) -> serde_json::Value {
 					_ => None,
 				},
 				"stage": i.on(Shelf::Stage),
+				"middle": i.on(Shelf::Middle),
 			})
 		})
 		.collect();
 	let focus = if focused_in(app, Shelf::Stage) {
 		Some("stage")
+	} else if focused_in(app, Shelf::Middle) {
+		Some("middle")
 	} else if focused_in(app, Shelf::Center) {
 		Some("center")
 	} else {
@@ -1979,6 +2101,7 @@ pub fn state(app: &Tern) -> serde_json::Value {
 		"items": items,
 		"focus": focus,
 		"stage": surface_state(app, Shelf::Stage),
+		"middle": surface_state(app, Shelf::Middle),
 		"center": surface(app, Shelf::Center).mounted().then(|| surface_state(app, Shelf::Center)),
 	})
 }
@@ -2106,9 +2229,10 @@ mod tests {
 		assert_eq!(app.ui.copied(), Some("ABCD-1234"));
 	}
 
-	#[test]
-	fn a_teams_plan_is_approved_from_its_card() {
-		use crate::team::{Act as Do, Need, Role, TaskState, Team};
+	/// A window on its third tab, and a team whose lead, in the first, handed
+	/// in a plan of one task.
+	fn planned() -> (Session, Vec<u64>) {
+		use crate::team::{Act as Do, Role, Team};
 		let settings = Settings { reduce_motion: ReduceMotion::On, ..Settings::default() };
 		let mut session = Session::new(settings, std::env::temp_dir(), true);
 		for _ in 0..2 {
@@ -2125,21 +2249,54 @@ mod tests {
 		team.act(panes[0], add).expect("the lead adds");
 		team.act(panes[0], Do::Ready).expect("a plan");
 		session.teams.push(team);
+		(session, panes)
+	}
+
+	fn shown(session: Session) -> Tern {
 		let mut app = Tern::new(session);
 		app.ui.set_viewport(1280.0, 800.0, 1.0);
 		app.render();
 		app.ui.update(ARM_MS);
+		app
+	}
+
+	#[test]
+	fn a_teams_plan_is_approved_from_its_card() {
+		use crate::team::{Need, TaskState};
+		let (session, panes) = planned();
+		let mut app = shown(session);
 		let key = Key::Team(panes[0], Need::Approval);
-		let root = app.needs.stage.cards[&key].root;
+		let root = app.needs.middle.cards[&key].root;
 		assert!(app.ui.text_content(root).contains("one more"), "what it is about");
-		let expand = inbox::child(&app.ui, root, "tn-nd-more");
-		assert!(app.ui.click(expand));
-		app.drain_deferred();
-		app.ui.update(2.0 * ARM_MS);
-		let approve = card::buttons(&app.ui, &app.needs.stage.cards[&key])[0];
+		let approve = card::buttons(&app.ui, &app.needs.middle.cards[&key])[0];
 		assert!(app.ui.click(approve));
 		app.drain_deferred();
 		let team = &app.session.teams[0];
 		assert_ne!(team.tasks[0].state, TaskState::Proposed);
+	}
+
+	#[test]
+	fn a_stuck_task_is_answered_in_the_field_of_its_card() {
+		use crate::team::{Act as Do, Need, TaskState};
+		let (mut session, panes) = planned();
+		session.teams[0].approve_plan();
+		let stuck = Do::Block { task: 1, note: "which one?".into() };
+		session.teams[0].act(panes[1], stuck).expect("its own task");
+		let mut app = shown(session);
+		assert!(!focused_in(&app, Shelf::Middle), "it takes no keys by itself");
+		let key = Key::Team(panes[0], Need::Blocked);
+		let field = card::reply(&app.ui, &app.needs.middle.cards[&key]).expect("a field");
+		app.ui.focus(field);
+		app.ui.dispatch_pending();
+		app.drain_deferred();
+		app.ui.set_input_value(field, "the blue one");
+		app.ui.handle_input(stencil_ui::InputEvent::KeyDown {
+			key:      UiKey::Enter,
+			mods:     Modifiers::default(),
+			repeat:   false,
+			physical: Default::default(),
+		});
+		app.drain_deferred();
+		assert_ne!(app.session.teams[0].tasks[0].state, TaskState::Blocked);
 	}
 }

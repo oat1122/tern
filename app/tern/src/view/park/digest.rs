@@ -510,14 +510,6 @@ pub(in crate::view) fn todos(doc: &Document) -> Option<Plan> {
 	Some(plan(list))
 }
 
-/// What the working row of chat `doc` says; empty without one.
-pub(in crate::view) fn working(doc: &Document) -> String {
-	let row = doc
-		.get("dock")
-		.and_then(|dock| find(doc, dock, &|n| role(n) == "omp.working.label"));
-	row.map_or_default(|row| crate::agent_snapshot::node_text(doc, row))
-}
-
 /// The todo list of checklist `node`: its phases' items in order.
 fn plan(node: &Node) -> Plan {
 	let mut steps = Vec::new();
