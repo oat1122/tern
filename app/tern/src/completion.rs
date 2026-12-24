@@ -431,24 +431,29 @@ const COMMANDS: &[Cmd] = &[
 	Cmd {
 		flags: SCRIPT,
 		verbs: &[
-			Cmd {
-				flags: &[
-					valued(
-						"--with",
-						"who builds, as NAME=AGENT:MODEL:EFFORT joined by commas",
-						Arg::Text,
-					),
-					valued("--reviewer", "who reviews, as AGENT:MODEL:EFFORT", Arg::Text),
-				],
-				..cmd("start", "start a team this block's agent leads")
-			},
+			cmd("start", "start a team this block's agent leads"),
 			cmd("agents", "the agents a team can take, with their models and efforts"),
 			Cmd {
 				flags: &[
-					valued("--to", "the builder's name", Arg::Text),
+					valued("--part", "what it is there for, in a word or two", Arg::Text),
+					valued("--as", "what it runs, as AGENT:MODEL:EFFORT", Arg::Text),
+				],
+				..cmd("member", "propose a member (the lead)")
+			},
+			Cmd {
+				flags: &[
+					valued("--to", "the member's name", Arg::Text),
 					valued("--files", "what it may change, joined by commas", Arg::Text),
 				],
 				..cmd("add", "propose a task (the lead)")
+			},
+			cmd("drop", "take a task or a member out of the plan (the lead)"),
+			Cmd {
+				flags: &[
+					valued("--files", "what it has to change too, joined by commas", Arg::Text),
+					flag("--agreed", "whoever works on them now agreed"),
+				],
+				..cmd("take", "have a task change more files than planned (its builder)")
 			},
 			cmd("ready", "hand the plan to the user (the lead)"),
 			cmd("resume", "let the paused team or a blocked task go on (the lead)"),
@@ -456,6 +461,7 @@ const COMMANDS: &[Cmd] = &[
 			cmd("block", "say why a task cannot go on"),
 			cmd("pass", "accept a task (the reviewer)"),
 			cmd("reject", "send a task back (the reviewer)"),
+			cmd("committed", "keep which commit a task went into (the lead)"),
 			cmd("check", "run a command that checks a task and keep how it came out"),
 			cmd("note", "keep what whoever goes on with a task has to know"),
 			cmd("advise", "say what to do about a stuck task (the reviewer, while you are away)"),

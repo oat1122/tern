@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use jiff::Zoned;
 use serde_json::Value;
 use stencil_acp::{
 	acp,
@@ -20,7 +21,7 @@ use crate::{
 	mentions,
 	model::{self, Entry, Tone, User},
 	osc, peers, prompt,
-	transcript::{End, drawable, now_ms, used_up},
+	transcript::{End, back_at, drawable, now_ms, only_used_up, used_up},
 	view::dock::{Delivery, Queued},
 };
 
@@ -573,12 +574,23 @@ impl App {
 		let preempted = self.prompts.turn.take().is_some_and(|t| t.preempted);
 		let end = if preempted { preempted_end(end) } else { end };
 		let answered = matches!(end, End::Response(_));
-		// It does not say until when, so it is tried again in an hour.
-		self.agent.spent = match &end {
-			End::Failed { message, .. } if used_up(message) => Some(now_ms() / 1000 + 3600),
-			End::Response(_) => None,
-			_ => self.agent.spent,
+		let turned_down = match &end {
+			End::Failed { message, .. } if used_up(message) => Some(message.clone()),
+			End::Response(_) => {
+				self.agent.spent = None;
+				self
+					.transcript
+					.last_turn_text()
+					.filter(|text| only_used_up(text))
+			},
+			_ => None,
 		};
+		if let Some(message) = turned_down {
+			// One that does not say until when is tried again in an hour.
+			let back =
+				back_at(&message, &Zoned::now()).and_then(|at| u64::try_from(at.as_second()).ok());
+			self.agent.spent = Some(back.unwrap_or_else(|| now_ms() / 1000 + 3600));
+		}
 		self.status.settled = Some(settled_of(&end));
 		self.transcript.end_turn(end, now_ms());
 		ui.raw(osc::IDLE);

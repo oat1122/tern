@@ -1076,6 +1076,7 @@ pub fn fit(app: &mut Tern) {
 			pull: None,
 			git: None,
 			checkout: false,
+			seat: tern_surface::Seat::None,
 		};
 		let Some(term) = pane.term.as_mut().or(pane.ended.as_mut()) else {
 			continue;

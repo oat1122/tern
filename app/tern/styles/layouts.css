@@ -211,7 +211,8 @@
 		}
 	}
 	/* the Agent team button's dot while the team waits on the user
-	   (view/team.rs); the buttons' ::before and ::after are taken, below */
+	   (view/team.rs), and the Colab button's while an unused machine is about
+	   to be shut down (view/colab.rs); the buttons' ::before and ::after are taken, below */
 	.tb-team-dot {
 		display: none;
 		position: absolute;

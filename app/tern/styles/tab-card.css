@@ -6,6 +6,8 @@
    .tbc-pane               a block: its face (.tbc-ic > .tn-face, deck.css) · label (.tbc-label) · the shortcut
                            on the first when the tab has no name; the name and labels wrap
                            whole (up to four lines), as the tab itself cuts them short
+                           a team's card lists its agents: icon (.tbc-ico) · name (.tbc-who) · what it does ·
+                           for how long (.tbc-ago)
    .tbc-load               what its processes use, one .tbc-fig each for CPU and memory:
      .tbc-fig              icon (.tbc-ico) · value (.tbc-v) · gauge (.tbc-g > .tbc-gf), a
                            full-width fill scaled to its share (--v, tabcard.rs) on a spring;
@@ -73,6 +75,26 @@
 	.tbc-ic {
 		flex: none;
 		font-size: 16px;
+	}
+	.tbc-pane > .tbc-ico {
+		height: 16px;
+		color: var(--t3);
+	}
+	.tbc-who {
+		flex: none;
+		max-width: 110px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.tbc-who + .tbc-label {
+		color: var(--t2);
+		line-clamp: 2;
+	}
+	.tbc-ago {
+		flex: none;
+		color: var(--t3);
+		font-variant-numeric: tabular-nums;
 	}
 	.tbc-keys {
 		flex: none;

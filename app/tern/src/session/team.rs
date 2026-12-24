@@ -27,7 +27,7 @@ use crate::{
 		ops::agents::{chat, content, exited, listens},
 	},
 	settings::AgentPlacement,
-	team::{Act, Member, Phase, Role, Team, Tree},
+	team::{Act, Member, Phase, Proposal, Role, Team, Tree},
 };
 
 /// How long members may take to be there again before the user is asked.
@@ -445,19 +445,15 @@ impl Session {
 	}
 
 	/// Starts a team on `goal` led by the agent already running in block
-	/// `lead`: the team's room opens beside it, and `others` work out of sight
-	/// in the lead's folder ([`Self::arrange_team`]). The keyboard stays where
+	/// `lead`, which is alone in it for now: the team's room opens beside it,
+	/// and the members it proposes ([`Self::propose`]) get their blocks once the
+	/// user approves the plan ([`Self::approve_plan`]). The keyboard stays where
 	/// it is. The lead reads its brief as the reply.
 	///
 	/// # Errors
-	/// A block without an agent, one that works in a team already, what
-	/// [`Team::new`] refuses, or a team that cannot be kept; no block opens.
-	pub fn lead_team(
-		&mut self,
-		lead: u64,
-		goal: String,
-		others: Vec<(String, Role, String)>,
-	) -> Result<(), &'static str> {
+	/// A block without an agent, one that works in a team already, a blank
+	/// goal, or a team that cannot be kept; no block opens.
+	pub fn lead_team(&mut self, lead: u64, goal: String) -> Result<(), &'static str> {
 		let Some(pane) = self.pane(lead).filter(|pane| pane.is_agent()) else {
 			return Err("only an agent running in a block can lead a team");
 		};
@@ -470,18 +466,9 @@ impl Session {
 				"you work in a team already, so you can't lead another"
 			});
 		}
-		let leader = (lead, String::from("Lead"), Role::Lead);
-		let members = std::iter::once(leader).chain(unseated(&others));
-		let mut team = Team::new(goal, members.collect())?;
+		let mut team = Team::led(lead, goal)?;
 		team.dir = dir;
-		let commands = others.into_iter().map(|(.., command)| as_member(command));
-		for (member, command) in team
-			.members
-			.iter_mut()
-			.zip(std::iter::once(command).chain(commands))
-		{
-			member.command = command;
-		}
+		team.members[0].command = command;
 		self.number(&mut team);
 		#[cfg(native)]
 		self.kept.open(&self.window_key, &mut team)?;
@@ -490,6 +477,43 @@ impl Session {
 		self.kept.save(&mut team);
 		self.teams.push(team);
 		Ok(())
+	}
+
+	/// The agent in block `pane` would have `new` in its team
+	/// ([`Team::propose`]).
+	///
+	/// # Errors
+	/// No team, or what [`Team::propose`] refuses.
+	pub fn propose(&mut self, pane: u64, mut new: Proposal) -> Result<(), String> {
+		new.command = as_member(new.command);
+		self.on_team(pane, |team| team.propose(pane, new))
+	}
+
+	/// The user approves the plan of team number `id` and who does it: the
+	/// blocks of its new members open in its folder, out of sight
+	/// ([`Self::seat`]), and their tasks start.
+	pub fn approve_plan(&mut self, id: u64) {
+		let Some(at) = self.teams.iter().position(|team| team.id == id) else {
+			return;
+		};
+		let mut team = self.teams.remove(at);
+		team.admit();
+		let new: Vec<usize> = team
+			.there()
+			.filter(|(_, member)| member.pane == 0)
+			.map(|(at, _)| at)
+			.collect();
+		for &at in &new {
+			let command = team.members[at].command.clone();
+			self.seat(&mut team, at, command);
+		}
+		if !new.is_empty() {
+			self.lay_out_members(&team);
+			self.touch();
+		}
+		team.approve_plan();
+		self.kept.save(&mut team);
+		self.teams.insert(at, team);
 	}
 
 	/// Gives new `team` a number no other of the window has.
@@ -511,6 +535,16 @@ impl Session {
 	/// # Errors
 	/// No team, or what [`Team::act`] refuses.
 	pub fn team_act(&mut self, pane: u64, act: Act) -> Result<(), String> {
+		self.on_team(pane, |team| team.act(pane, act))
+	}
+
+	/// Does `act` for the agent in block `pane`, to the team it works for, and
+	/// keeps what it answers for the agent to read.
+	fn on_team(
+		&mut self,
+		pane: u64,
+		act: impl FnOnce(&mut Team) -> Result<String, String>,
+	) -> Result<(), String> {
 		if self.teams.is_empty() {
 			return Err(String::from("there is no team"));
 		}
@@ -519,7 +553,7 @@ impl Session {
 		let team = teams
 			.find(|team| Some(team.id) == id)
 			.ok_or("you are not in a team")?;
-		let reply = team.act(pane, act)?;
+		let reply = act(team)?;
 		if let Some(at) = team.member_of(pane) {
 			team.members[at].reply = reply;
 		}
@@ -657,8 +691,19 @@ impl Session {
 		let (mut lost, mut coming) = (false, false);
 		let (mut due, mut asleep, mut fallen) = (Vec::new(), Vec::new(), Vec::new());
 		#[cfg(desktop)]
-		let mut shift = Shift { agents: self.stand_ins(), ..Shift::default() };
+		let mut shift = Shift::default();
+		#[cfg(desktop)]
+		if team.alone.is_some() {
+			shift.agents = self.stand_ins();
+		} else {
+			self.note_spent();
+			shift.agents = self.others();
+		}
 		for at in 0..team.members.len() {
+			// One the user has yet to approve has no block.
+			if !team.members[at].is_in() {
+				continue;
+			}
 			self.find_member(&mut team.members[at]);
 			let Member { pane: id, gone, settled, .. } = team.members[at];
 			let pane = self.panes.iter_mut().find(|p| p.id == id);
@@ -738,9 +783,15 @@ impl Session {
 				.rounds
 				.relief(&shift.agents, team, at, Some(pane), &wake)
 			{
-				Relief::None => {},
+				Relief::None => changed |= team.plan_is_back(at),
 				Relief::Agent(agent, command) => {
-					team.hand_over(at, command.clone(), &agent);
+					if team.alone.is_some() {
+						team.hand_over(at, command.clone(), &agent);
+					} else {
+						let known = self.agents.list().iter().find(|known| known.id == agent);
+						let name = known.map_or(&agent, |known| &known.name);
+						team.swap(at, command.clone(), name, crate::team::crew::makes_images(&agent));
+					}
 					shift.starts.push((at, command));
 					(changed, lost, coming) = (true, true, true);
 					continue;
@@ -748,7 +799,9 @@ impl Session {
 				Relief::Rest(until) => {
 					shift.held.push(at);
 					shift.until = Some(shift.until.map_or(until, |first| first.min(until)));
-					if settled
+					if team.alone.is_none() {
+						changed |= team.waits_for_plan(at, until);
+					} else if settled
 						&& state(pane) == "working"
 						&& let Some(command) = team.rests(at)
 					{

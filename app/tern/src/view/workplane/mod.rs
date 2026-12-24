@@ -43,7 +43,7 @@ mod bar;
 mod chrome;
 pub mod drop;
 mod input;
-mod ring;
+pub(super) mod ring;
 mod threads;
 pub mod xp;
 

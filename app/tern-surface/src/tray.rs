@@ -12,7 +12,7 @@
 //! into the panel.
 //!
 //! DOM: `div.sf-col.sf-tray[data-role=omp.tray][.more-t][.more-b]
-//! [.tight][.peek][.closed][.under] > [div.sf-tray-peek (the
+//! [.tight][.peek][.closed][.under][.jobs] > [div.sf-tray-peek (the
 //! `omp.tray.peek` child), div.sf-tray-cards > [button.sf-tray-main,
 //! div.sf-tray-strip[role=listbox] (the cards, each
 //! `.sf-tray-card[role=option][aria-selected][data-item][data-status]
@@ -28,7 +28,7 @@
 //! composer's dock child and what follows it carry `.sf-tray-low`,
 //! `order: 1` in the dock's flex column). `.closed` only without a
 //! composer: the tray then closes with its own bottom radius instead of
-//! tucking behind it.
+//! tucking behind it. `.jobs` once a card is a job, not an agent.
 //!
 //! The list ([`fit`]): a [`ROW`] a card, its columns lined up from row to
 //! row: the state's glyph, the name, the state's word, what it does (or why
@@ -873,6 +873,8 @@ pub fn render(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted, pass: Pass) {
 	arrange(ui, t, strip);
 	if let Some(d) = &t.dom {
 		ui.toggle_class(d.root, "phone", phone);
+		let jobs = t.cards.iter().any(|c| !c.agent && c.r#ref != "done");
+		ui.toggle_class(d.root, "jobs", jobs);
 		ui.toggle_class(d.tape, "sf-hidden", t.readonly);
 	}
 	// The closer look the program sent: its card is the selection, and the

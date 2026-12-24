@@ -60197,9 +60197,25 @@ zh-Hant = "合併請求、議題和 Actions 執行會在 GitHub 區塊中開啟�
 en = "Compact team members' chats at"
 th = "ย่อแชตของสมาชิกทีมเมื่อถึง"
 
+[prefs.agents.colab_idle]
+en = "Shut unused Colab machines down after"
+th = "ปิดเครื่อง Colab ที่ไม่มีใครใช้หลังผ่านไป"
+
+[prefs.agents.colab_idle_detail]
+en = "Tern warns you 5 minutes before and saves the machine's logs. Tern has to be open. The Colab panel sets a time for a single machine."
+th = "Tern เตือนก่อน 5 นาทีและเก็บ log ของเครื่องให้ ต้องเปิด Tern ไว้ ตั้งเวลาเฉพาะเครื่องได้ในแผง Colab"
+
+[prefs.agents.colab_idle_never]
+en = "Never"
+th = "ไม่ปิด"
+
 [prefs.agents.team_compact_detail]
 en = "A member of an Agent team whose chat gets this long sums it up and goes on from there (Claude, Codex and Antigravity)."
 th = "เมื่อแชตของสมาชิกทีม agent ยาวถึงขนาดนี้ agent จะสรุปแชตแล้วทำต่อจากตรงนั้น (Claude, Codex และ Antigravity)"
+
+[prefs.units.minutes]
+en = "min"
+th = "นาที"
 
 [prefs.units.k_tokens]
 en = "k tokens"

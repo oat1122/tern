@@ -182,13 +182,42 @@ plans it, builders do the tasks and a reviewer checks each one. You can also tur
 on **Team** in the **+** menu of an agent's chat, and it starts a team when the
 job asks for one.
 
+The lead of such a team starts alone: it looks into the work, then proposes who
+does what, up to six members, each with an agent, model and effort that fit how
+hard its part is. You approve the members together with the tasks. In a git
+repository the lead commits each task once it passed its review.
+
 The team's room opens beside the lead's chat and shows who does what, the tasks
-and what they say to each other. Nobody changes a file before you press
+and what they say to each other. Nobody but the lead starts before you press
 **Approve plan** there. The other agents work in a tab of their own; click one in
 the room to go to its chat. You can close the room at any time: the team goes on,
 and the button opens it again. Several teams can work at once; the button then
-lists them. [Agent teams from a
-shell](../scripts/sessions.md#agent-teams-from-a-shell) has the commands.
+lists them.
+
+The lead's tab and the workers' tab beside it stand in one frame. Its head has
+the team's name and how many tasks are done: point at it to see who does what
+and for how long, click it to go to the room. Take one of the tabs away from the
+other and the frame goes; put it back and it returns.
+
+A plate at the top of each member's chat says who works there, which agent it is
+and what it does or waits for, and lists the subagents it runs; click one to see
+what it did. The workers get their work from the lead, so their text field is
+hidden: press **Write to it** or just type. When the team ends, its chats are
+ordinary chats again.
+
+When a member's plan is used up in the middle of its work, another installed agent
+takes its place and goes on from what is in the folder. Work on images goes to an
+agent that can make them, as long as one has some of its plan left. With no agent
+left, a card says when the work goes on, which it then does by itself. The lead is
+never replaced, as its chat is yours: it goes on once its plan is back. The start
+form says which agents are used up, and the lead cannot propose one.
+
+When a task is stuck or the team waits for you, a card comes to the middle of the
+window, unless what it is about is in sight. Close the card and it does not come
+back for that; the frame's head and Notification Center keep it.
+
+[Agent teams from a shell](../scripts/sessions.md#agent-teams-from-a-shell) has
+the commands.
 
 ### Teams at set times
 
@@ -254,11 +283,27 @@ notification while you are in another app.
   time, so an agent at work on it may have to wait for you.
 - **Shut down** ends a machine and loses everything on it. Machines use units
   until then.
-- The buttons at the bottom start a machine. An account runs one GPU at a
-  time, and the bigger ones are often taken.
+- **Start a machine** at the bottom offers the CPU machines with their cores,
+  memory and rough cost, up to three at once, under a name you choose. **Show
+  GPUs** has the others: an account runs one GPU at a time, and the bigger ones
+  are often taken. How many machines run together is up to Google.
 
-Tern knows of a job by two lines in `/content/tern.jobs` on the machine: `NAME
-start TIME` when it begins and `NAME exit CODE TIME` when it ends, with times
+A machine that nobody uses is shut down after 30 minutes. Set another time, or
+never, for all machines above the start form or in **Settings › Agents**, and
+for a single one with the clock on its row. A machine is in use while a job on
+it has not ended or its processors work, whoever started that. Five minutes
+before the end Tern warns you, with **Keep using** in the warning and on the
+row; then it saves the machine's `/content/*.log` files to `colab-logs` in
+Tern's state folder and shuts it down. Other files are lost. This needs Tern
+open and the computer awake: after sleep the time begins anew. Machines started
+elsewhere, which Tern cannot read, are left alone.
+
+Agents share machines: before one starts a machine it looks for one that runs
+already, and its job waits there until processors and memory are free. Every job
+has its own folder, and the row says how many work and wait.
+
+Tern knows of a job by lines in `/content/tern.jobs` on the machine: `NAME wait
+TIME` while it waits for its turn, `NAME start TIME` when it begins and `NAME exit CODE TIME` when it ends, with times
 from `date +%s`. Agents write them by themselves; add them to a script of your
 own to see it here too. A notebook that runs code shows as working without them.
 

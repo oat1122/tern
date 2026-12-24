@@ -390,6 +390,11 @@ impl View {
 			st.look.intro = env.intro;
 			changed = true;
 		}
+		// A plate over the view is the regions' classes, as an intro is.
+		if st.look.seat != env.seat {
+			st.look.seat = env.seat;
+			changed = true;
+		}
 		// Code blocks offer Run while rendering: a new answer redraws them.
 		if st.look.run_code != env.run_code {
 			st.look.run_code = env.run_code;
@@ -412,6 +417,7 @@ impl View {
 		let fresh = chat_skin
 			&& env.chat.docking() == Docking::Floating
 			&& !env.phone
+			&& env.seat == Seat::None
 			&& !env.surfaces.covers(surface)
 			&& env.surfaces.live_id() == Some(surface.key())
 			&& opening(surface.doc()).is_some_and(|opening| opening.welcome.is_some());
@@ -445,7 +451,9 @@ impl View {
 				.skin
 				.filter(|chat| chat.sized())
 				.and_then(|_| env.chat_width.class()),
-			chat_skin.then_some(env.intro.class()),
+			(chat_skin && env.seat == Seat::None).then_some(env.intro.class()),
+			env.seat.class(),
+			st.seals(surface.doc()).then_some("sf-sealed"),
 		];
 		if st.sync.classes != classes {
 			for (old, new) in st.sync.classes.iter_mut().zip(classes) {

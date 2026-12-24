@@ -239,7 +239,7 @@ fn drop_node(app: &mut Tern, node: NodeId) {
 fn ghost(app: &mut Tern, shelf: Shelf, node: NodeId, at: Rect, later: bool) {
 	let sf = surface(app, shelf);
 	let (layer, root, list) = (sf.motion.ghosts, sf.root, sf.list);
-	let stage = shelf == Shelf::Stage;
+	let stage = shelf != Shelf::Center;
 	let ui = &mut app.ui;
 	if !ui.contains(node) {
 		return;

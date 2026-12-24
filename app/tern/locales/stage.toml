@@ -57271,8 +57271,112 @@ en = "Everything on it will be lost."
 th = "ไฟล์ทั้งหมดบนเครื่องนี้จะหาย"
 
 [stage.colab.start]
-en = "Start a machine (uses units until you shut it down)"
-th = "เปิดเครื่องใหม่ (ใช้หน่วยจนกว่าจะปิดเครื่อง)"
+en = "Start a machine"
+th = "เปิดเครื่องใหม่"
+
+[stage.colab.memory]
+en = "{used} of {all} GB"
+th = "ใช้แรม {used} จาก {all} GB"
+
+[stage.colab.jobs]
+en = "{n} jobs"
+th = "{n} งาน"
+
+[stage.colab.waiting]
+en = "{n} waiting"
+th = "รอคิว {n}"
+
+[stage.colab.specs]
+en = "{cores} cores · {memory} GB memory"
+th = "{cores} คอร์ · แรม {memory} GB"
+
+[stage.colab.rate]
+en = "about {rate} units an hour"
+th = "ราว {rate} หน่วยต่อชั่วโมง"
+
+[stage.colab.name]
+en = "Name"
+th = "ชื่อเครื่อง"
+
+[stage.colab.count]
+en = "How many"
+th = "จำนวนเครื่อง"
+
+[stage.colab.gpus]
+en = "Show GPUs"
+th = "ดู GPU"
+
+[stage.colab.no_gpus]
+en = "Hide GPUs"
+th = "ซ่อน GPU"
+
+[stage.colab.go]
+en = "Start"
+th = "เปิดเครื่อง"
+
+[stage.colab.go_many]
+en = "Start {n} machines"
+th = "เปิด {n} เครื่อง"
+
+[stage.colab.busy_more]
+en = "Starting, {n} to go…"
+th = "กำลังเปิด เหลืออีก {n}…"
+
+[stage.colab.idle.title]
+en = "Shut down after"
+th = "ปิดเองหลัง"
+
+[stage.colab.idle.all]
+en = "Shut unused machines down after"
+th = "ปิดเครื่องที่ไม่มีใครใช้หลังผ่านไป"
+
+[stage.colab.idle.usual]
+en = "As the others ({time})"
+th = "ตามค่ากลาง ({time})"
+
+[stage.colab.idle.never]
+en = "Never"
+th = "ไม่ปิด"
+
+[stage.colab.idle.hours]
+en = "{n} h"
+th = "{n} ชม."
+
+[stage.colab.idle.stays]
+en = "Stays on until you shut it down"
+th = "เปิดค้างไว้จนกว่าคุณจะปิด"
+
+[stage.colab.idle.rests]
+en = "Not in use · shuts down in {time}"
+th = "ไม่มีใครใช้ · จะปิดใน {time}"
+
+[stage.colab.idle.ends]
+en = "Not in use · shuts down in {time}"
+th = "ไม่มีใครใช้ · จะปิดใน {time}"
+
+[stage.colab.idle.keep]
+en = "Keep using"
+th = "ใช้ต่อ"
+
+[stage.colab.idle.warn]
+en = "Colab: {machine} shuts down in 5 minutes"
+th = "Colab: {machine} จะปิดในอีก 5 นาที"
+
+[stage.colab.idle.warn_why]
+en = "Nobody has used it for {time}. The files on it will be lost."
+th = "ไม่มีใครใช้มา {time} ไฟล์บนเครื่องจะหาย"
+
+[stage.colab.idle.gone]
+en = "Colab: {machine} was shut down"
+th = "Colab: ปิดเครื่อง {machine} แล้ว"
+
+[stage.colab.idle.gone_why]
+en = "Nobody had used it for {time}."
+th = "ไม่มีใครใช้มา {time}"
+
+[stage.colab.idle.gone_logs]
+en = "Nobody had used it for {time}. Its logs are in {folder}"
+th = "ไม่มีใครใช้มา {time} เก็บ log ไว้ที่ {folder}"
 
 [stage.colab.busy]
 en = "Colab is working on it…"
@@ -57403,36 +57507,12 @@ en = "Needs you"
 th = "รอคุณ"
 
 [stage.team.plan_ready]
-en = "The plan is ready. Approve it to start."
-th = "แผนพร้อมแล้ว อนุมัติเพื่อเริ่มงาน"
+en = "The plan and who does it are ready. Approve to start."
+th = "แผนและคนทำพร้อมแล้ว อนุมัติเพื่อเริ่มงาน"
 
 [stage.team.paused]
 en = "Paused"
 th = "หยุดชั่วคราว"
-
-[stage.progress.under_way]
-en = "Work under way"
-th = "งานที่กำลังทำ"
-
-[stage.progress.put_away]
-en = "Hide until there is news"
-th = "ซ่อนจนกว่าจะมีเรื่องใหม่"
-
-[stage.progress.check_failed]
-en = "A check failed: {cmd}"
-th = "ตรวจไม่ผ่าน: {cmd}"
-
-[stage.progress.asks]
-en = "Waits for your answer"
-th = "รอคำตอบจากคุณ"
-
-[stage.progress.failed]
-en = "Stopped by an error"
-th = "หยุดเพราะเกิดข้อผิดพลาด"
-
-[stage.progress.done]
-en = "All steps are done"
-th = "เสร็จครบทุกขั้น"
 
 [stage.team.led_result]
 en = "Result"
@@ -57570,6 +57650,38 @@ th = "ตีกลับงานที่ {task}"
 en = "Stuck on task {task}"
 th = "ติดที่งานที่ {task}"
 
+[stage.team.plan_count]
+en = "Members: {members} · Tasks: {tasks}"
+th = "สมาชิก {members} · งาน {tasks}"
+
+[stage.team.widens]
+en = "Has to change more for task {task}"
+th = "ต้องแก้ไฟล์เพิ่มในงานที่ {task}"
+
+[stage.team.part_researcher]
+en = "Researcher"
+th = "นักค้นข้อมูล"
+
+[stage.team.part_builder]
+en = "Builder"
+th = "คนทำ"
+
+[stage.team.part_designer]
+en = "Designer"
+th = "นักออกแบบ"
+
+[stage.team.part_tester]
+en = "Tester"
+th = "คนทดสอบ"
+
+[stage.team.part_writer]
+en = "Writer"
+th = "คนเขียน"
+
+[stage.team.part_reviewer]
+en = "Reviewer"
+th = "ผู้ตรวจ"
+
 [stage.team.takes_back]
 en = "Takes back task {task}"
 th = "ถอนงานที่ {task}"
@@ -57629,6 +57741,30 @@ th = "{who} หลุดไปเอง Tern เปิดให้ใหม่�
 [stage.team.relieved]
 en = "Plan nearly used up: {who}"
 th = "โควตาใกล้หมด: {who}"
+
+[stage.team.swapped]
+en = "Plan used up, another agent goes on: {who}"
+th = "โควตาหมด ให้ตัวอื่นทำต่อ: {who}"
+
+[stage.team.nobody_left]
+en = "Plan used up and no other agent can go on: {who}"
+th = "โควตาหมด และไม่มีตัวอื่นทำต่อได้: {who}"
+
+[stage.team.plan_out]
+en = "An agent's plan is used up"
+th = "โควตาของ agent หมด"
+
+[stage.team.goes_on_at]
+en = "{who} goes on by itself {when}, when a plan starts over"
+th = "{who} ทำต่อเอง {when} เมื่อโควตากลับมา"
+
+[stage.team.plan_back]
+en = "Plan used up · goes on {when}"
+th = "โควตาหมด · ทำต่อ {when}"
+
+[stage.team.agent_spent]
+en = "{agent} · used up until {when}"
+th = "{agent} · โควตาหมดถึง {when}"
 
 [stage.team.units_spent]
 en = "The Colab units for this round are used up"
@@ -57933,6 +58069,50 @@ th = "เริ่มทีมใหม่"
 [stage.team.room]
 en = "Team room"
 th = "ห้องทีม"
+
+[stage.team.workers]
+en = "Workers {count}"
+th = "คนทำงาน {count}"
+
+[stage.member.write]
+en = "Write to it"
+th = "พิมพ์คุย"
+
+[stage.member.hide]
+en = "Hide the text field"
+th = "ซ่อนช่องพิมพ์"
+
+[stage.member.plan]
+en = "Waiting for the lead's plan"
+th = "รอหัวหน้าวางแผน"
+
+[stage.member.approval]
+en = "Waiting for you to approve the plan"
+th = "รอคุณอนุมัติแผน"
+
+[stage.member.turn]
+en = "Next: task {task}"
+th = "รอทำงานที่ {task}"
+
+[stage.member.review]
+en = "Task {task} is being checked"
+th = "รอผลตรวจงานที่ {task}"
+
+[stage.member.stuck]
+en = "Task {task} needs you"
+th = "งานที่ {task} รอคุณ"
+
+[stage.member.leads]
+en = "Leading the team"
+th = "กำลังดูแลทีม"
+
+[stage.member.crew]
+en = "Waiting for the workers"
+th = "รอคนทำงานส่งงาน"
+
+[stage.member.more]
+en = "{count} more"
+th = "อีก {count} ตัว"
 
 [stage.team.tab]
 en = "Team · {goal}"

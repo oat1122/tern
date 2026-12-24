@@ -25,15 +25,21 @@ versions (`src/changelog.rs`).
 
 - **Agents in new terminals**: an empty terminal shows your installed agents; click one to open it there (Settings › Agents › Show agents in new terminals)
 - **Agent team**: agents plan, build and review one goal together; in the team's room beside the lead's chat you read and approve the plan, watch them at their desks, write to them and answer who is stuck, there or in the lead's chat (the Agent team button in the tab bar)
-- Several Agent teams can work at once: a ring on each lead's tab shows how far its team is, and the Agent team button lists them
+- Several Agent teams can work at once: each one's tabs stand in one frame, led by its name and how far it is, and the Agent team button lists them
+- **Name plates in teams**: each member's chat says who works there and on what, lists the subagents it runs, and hides its text field until you want to write to it
 - An Agent team goes on by itself after Tern was closed or an agent crashed: chats resume, and each task in its room unfolds to what was decided, tried and checked
 - **Agent teams at set times**: a team works alone in the files you name, switches agents before a plan runs out, and leaves a summary (Agent team button › At a set time)
-- **Work under way**: a pill at the foot of the window shows in every tab how far teams and chats with a to-do list are, opens for trouble and at the end, and leads there
+- **Work under way**: a ring in the tabs shows how far teams and chats with a to-do list are; only a job that is stuck or waits for you comes to the middle of the window
 - **Tidier composer bar**: the mode, Team, Colab and settings of an ACP chat are in one + menu, the bar names the mode only while it is not the usual one, and of the plan's limits only the one you are nearest shows
-- **The team's lead picks its members**: it knows what each installed agent is good at (Codex and Antigravity make images, Claude doesn't) and gives each a name, model and effort that fit its part
+- **The team's lead picks its members**: it looks into the work, then proposes up to six, each with an agent, model and effort that fit; you approve them with the plan
+- **A used-up plan no longer stops a team**: another agent takes over the member's work, one that makes images for image work; with none left, the work goes on by itself once a plan is back
+- Agents in a team keep their own subagents and workflows, may ask for more files, tasks or members, and the lead commits each task that passed its review
 - An Agent team member's chat is compacted once it gets long, and its agent reads its task again before it goes on (Settings › Agents › ACP chats › Compact team members' chats at)
 - Turn on Team in an ACP chat's + menu to let its agent start and lead an Agent team; you approve the plan and answer its questions on a card that stays until you do
 - **Google Colab**: start, watch and shut down Colab machines from the tab bar, see each one work, and hear when its job ends or fails
+- **Unused Colab machines shut down by themselves**: after 30 minutes, a time you set, or never, for all or for one; Tern warns you first and saves the logs
+- Start up to three Colab machines at once, named and with their cores, memory and cost shown; each row tells how busy its machine is
+- Agents share Colab machines: they use one that runs already and wait for their turn when it is full
 - An ACP chat's agent runs heavy work on Google Colab once `colab` is installed, unless you turn Colab off in the + menu
 - **To-do list over the composer**: an ACP chat keeps the agent's steps in view while it works; its arrow or Ctrl+T folds them to the current step, and Tern gives a list to agents that have none
 - **Chats in `@`**: type `@` in a Claude chat to name another open one; it lists what each said last, lights its block or tab, and puts a chip in the prompt (macOS and Linux)

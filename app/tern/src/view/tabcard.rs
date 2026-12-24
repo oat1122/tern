@@ -12,6 +12,9 @@
 //!   whose gradient runs from calm to hot as it fills, the icon warning and
 //!   alarming past [`LEVELS`] (`data-level`).
 //!
+//! The head of an agent team's frame ([`super::tabgroup`]) has one too: the
+//! whole goal, then who does what and for how long.
+//!
 //! **Timing**, a tooltip's: the pointer resting [`DELAY_MS`] on a tab shows
 //! its card; while one shows, or for [`WARM_MS`] after one hid, another tab's
 //! shows at once. Leaving the tab hides it; a press, key or scroll hides it
@@ -94,11 +97,32 @@ pub struct TabCard {
 	load:       Option<Load>,
 }
 
-/// A tab row under the pointer.
+/// What a card tells about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum About {
+	/// The tab with this id.
+	Tab(u64),
+	/// The agent team with this number.
+	Team(u64),
+}
+
+/// One agent of a team, for its card.
+pub(super) struct Doing {
+	/// Its agent's.
+	pub icon:  Icon,
+	/// What it is called.
+	pub who:   String,
+	/// What it does.
+	pub what:  String,
+	/// When it took that up (Unix seconds), where known.
+	pub since: Option<i64>,
+}
+
+/// A tab row, or the head of a team's frame, under the pointer.
 #[derive(Clone, Copy)]
 struct Hover {
-	/// The tab.
-	tab:        u64,
+	/// What its card tells about.
+	about:      About,
 	/// Its row: a strip's tab button or a vertical list's row.
 	node:       NodeId,
 	/// The list it is in: the card goes under a strip's tab, beside a
@@ -138,14 +162,14 @@ struct Measure {
 	every:   Duration,
 }
 
-/// Has tab `tab`'s row `root` in `list` show the tab's card while the
-/// pointer rests on it. Read the shortcut from the retained row at paint
-/// time: reordering a tab can change its shortcut without replacing it.
-pub fn watch(ui: &mut Document, root: NodeId, tab: u64, list: List) {
+/// Has `root` in `list` show the card about `about`, whose row or head it is,
+/// while the pointer rests on it. Read the shortcut from the retained row at
+/// paint time: reordering a tab can change its shortcut without replacing it.
+pub(super) fn watch(ui: &mut Document, root: NodeId, about: About, list: List) {
 	ui.on_event(root, EventKind::PointerEnter, move |doc, _| {
 		let dismissals = doc.input().dismissals();
 		super::defer(doc, move |app| {
-			enter(app, Hover { tab, node: root, list, dismissals });
+			enter(app, Hover { about, node: root, list, dismissals });
 		});
 	});
 	ui.on_event(root, EventKind::PointerLeave, move |doc, _| {
@@ -232,7 +256,7 @@ fn enter(app: &mut Tern, hover: Hover) {
 	}
 	if let Some(previous) = card.hover
 		&& card.tooltip.is_some()
-		&& previous.tab == hover.tab
+		&& previous.about == hover.about
 	{
 		let node = hover.node;
 		let old = previous.node;
@@ -354,11 +378,18 @@ fn draw(app: &mut Tern) {
 	if !live(app, hover.node) {
 		return;
 	}
+	let id = match hover.about {
+		About::Tab(id) => id,
+		About::Team(team) => {
+			draw_team(app, root, team);
+			return;
+		},
+	};
 	if app.tabcard.measured != Some(app.session.version) {
-		measure(app, hover.tab);
+		measure(app, id);
 	}
 	let s = &app.session;
-	let Some(tab) = s.tabs.iter().find(|t| t.id == hover.tab) else {
+	let Some(tab) = s.tabs.iter().find(|t| t.id == id) else {
 		forget(app);
 		return;
 	};
@@ -370,7 +401,8 @@ fn draw(app: &mut Tern) {
 		.filter_map(|id| s.pane(id))
 		.map(|pane| {
 			let card = Card::of(s, pane);
-			(card, card.beside(pane.label()))
+			let part = super::team::part_of(s, pane.id);
+			(card, part.unwrap_or_else(|| card.beside(pane.label())))
 		});
 	let measuring = !app.tabcard.measures.is_empty();
 	let load = app.tabcard.load;
@@ -417,6 +449,33 @@ fn draw(app: &mut Tern) {
 			</div>
 		);
 	}
+}
+
+/// The card of team number `team`: its goal whole, and who does what.
+fn draw_team(app: &mut Tern, root: NodeId, team: u64) {
+	let s = &app.session;
+	let Some(team) = s.team(team) else {
+		forget(app);
+		return;
+	};
+	let now = stencil_time::clock::now().as_second();
+	let crew = super::member::crew(s, team);
+	let goal = team.goal.trim();
+	ui!(patch &mut app.ui, root =>
+		<div>
+			<div class="tbc-head"><span class="tbc-name">{goal}</span></div>
+			for (i, doing) in crew.iter().enumerate(), key = i {
+				<div class="tbc-pane">
+					<span class="tbc-ico"><Icon props={doing.icon}/></span>
+					<span class="tbc-who">{doing.who.as_str()}</span>
+					<span class="tbc-label">{doing.what.as_str()}</span>
+					if let Some(since) = doing.since {
+						<span class="tbc-ago">{stencil_time::ago(now, since, stencil_time::Format::COMPACT)}</span>
+					}
+				</div>
+			}
+		</div>
+	);
 }
 
 fn level(share: Option<f32>) -> Option<&'static str> {
@@ -583,9 +642,9 @@ mod tests {
 		app.render();
 		stencil_window::update(&mut app, 0.0);
 		let row = app.ui.query_all("#tabbar .tt").unwrap()[0];
-		let tab = app.session.tabs[0].id;
+		let about = About::Tab(app.session.tabs[0].id);
 		let dismissals = app.ui.input().dismissals();
-		app.tabcard.hover = Some(Hover { tab, node: row, list: List::Bar, dismissals });
+		app.tabcard.hover = Some(Hover { about, node: row, list: List::Bar, dismissals });
 		open(&mut app, true);
 		stencil_window::update(&mut app, 100.0);
 		let body = app.ui.body();

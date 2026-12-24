@@ -744,6 +744,8 @@ struct PaneView {
 	wake_told: bool,
 	/// Its program's sleep, worn drained to grey ([`super::asleep`]).
 	asleep:    super::asleep::Asleep,
+	/// The name plate over a team's member ([`super::member`]).
+	plate:     super::member::Plate,
 	/// A terminal's agents, offered while its shell is fresh.
 	#[cfg(desktop)]
 	agents:    Option<super::agent_tiles::AgentTiles>,
@@ -1711,6 +1713,7 @@ fn mount_pane(app: &mut Tern, id: u64) {
 		pace: PanePace::default(),
 		wake_told: false,
 		asleep: super::asleep::Asleep::default(),
+		plate: super::member::Plate::default(),
 		#[cfg(desktop)]
 		agents,
 	});
@@ -2269,6 +2272,7 @@ fn fit_warm(app: &mut Tern, cx: &super::surface::Cx) {
 	let run_code = super::runs::here(&app.session, w.pane);
 	let tags = app.session.chat_tags(w.pane);
 	let checkout = app.session.shows_checkout(w.pane);
+	let seat = super::member::seat(&app.session, w.pane);
 	let Tern { ui, session, stage, .. } = app;
 	let settled = match (
 		stage.grid_handle(w.pane),
@@ -2290,6 +2294,7 @@ fn fit_warm(app: &mut Tern, cx: &super::surface::Cx) {
 				pull: tags.pull.as_ref(),
 				git: tags.git.as_ref(),
 				checkout,
+				seat,
 			};
 			handle
 				.with_term(ui, pane.term.as_mut().or(pane.ended.as_mut()), |grid, doc, term| {
@@ -2405,6 +2410,7 @@ fn sync(app: &mut Tern, change: Change) {
 		app.session.fit(floor(app));
 		// The headers' git parts: read the directories now on screen.
 		app.session.watch_git();
+		app.subagents.retain(&app.session);
 	}
 	let alive: Vec<u64> = app.session.panes.iter().map(|p| p.id).collect();
 	let tab = shown(app).cloned();
@@ -2677,7 +2683,7 @@ fn sync(app: &mut Tern, change: Change) {
 		.collect();
 	// The panes typing in the focused terminal reaches, which wear the mark.
 	let broadcasting = super::broadcast::members(app);
-	let Tern { ui, session, stage, pip, recorder, .. } = app;
+	let Tern { ui, session, stage, pip, recorder, subagents, .. } = app;
 	// The rows' room off the stage's foot, for what clears the home
 	// indicator, and the unfocused panes' wash (stage.css).
 	ui.style(stage.root)
@@ -2879,6 +2885,7 @@ fn sync(app: &mut Tern, change: Change) {
 					super::runs::here(session, view.id),
 					session.chat_tags(view.id),
 					session.shows_checkout(view.id),
+					super::member::seat(session, view.id),
 				))
 			} else {
 				view.pace.deferred = true;
@@ -2887,10 +2894,14 @@ fn sync(app: &mut Tern, change: Change) {
 			}
 		});
 		let wait = wait_of(session, view.id);
-		let part = super::team::part_of(session, view.id);
+		let plate = super::member::facts(session, subagents, view.id, ui.now);
+		view.plate.sync(ui, view.inner, view.id, plate);
+		// The plate names it.
+		let part = super::team::part_of(session, view.id).filter(|_| !view.plate.on());
 		#[cfg(desktop)]
 		if let Some(tiles) = &mut view.agents {
-			let show = !one && !floating && super::agent_tiles::wanted(session, me);
+			let wanted = !view.plate.on() && super::agent_tiles::wanted(session, me);
+			let show = !one && !floating && wanted;
 			tiles.sync(ui, me, &session.agents, show);
 		}
 		let Some(pane) = session.pane_mut(view.id) else {
@@ -2901,7 +2912,7 @@ fn sync(app: &mut Tern, change: Change) {
 		// Workplane under them wears none, its tab names it.
 		let headed = lying.is_some() || (!floating && worn.headed && !pane.is_workplane());
 		ui.toggle_class(view.root, "headed", standing || headed);
-		if let Some((handle, run_code, tags, checkout)) = grid {
+		if let Some((handle, run_code, tags, checkout, seat)) = grid {
 			let label = pane.label();
 			let me = super::surface::PaneCx {
 				id: view.id,
@@ -2915,6 +2926,7 @@ fn sync(app: &mut Tern, change: Change) {
 				pull: tags.pull.as_ref(),
 				git: tags.git.as_ref(),
 				checkout,
+				seat,
 			};
 			let cx = if warming.is_some() {
 				hidden.as_ref().unwrap_or(&shown)
@@ -4843,6 +4855,7 @@ pub fn fit(app: &mut Tern) {
 					run_code,
 					session.chat_tags(view.id),
 					session.shows_checkout(view.id),
+					super::member::seat(session, view.id),
 				)
 			});
 		let Some(pane) = session.pane_mut(view.id) else {
@@ -4852,7 +4865,7 @@ pub fn fit(app: &mut Tern) {
 		let gen_before = ui.generation();
 		let mut laid_out = true;
 		handle.with_grid(ui, |grid, doc| {
-			if let Some((planned, place, run_code, tags, checkout)) = prep {
+			if let Some((planned, place, run_code, tags, checkout, seat)) = prep {
 				let label = pane.label();
 				let caption = super::surface::caption(pane, &label);
 				let me = super::surface::PaneCx {
@@ -4867,6 +4880,7 @@ pub fn fit(app: &mut Tern) {
 					pull: tags.pull.as_ref(),
 					git: tags.git.as_ref(),
 					checkout,
+					seat,
 				};
 				if let Some(term) = pane.term.as_mut().or(pane.ended.as_mut()) {
 					resized |= super::surface::finish(
@@ -5096,6 +5110,7 @@ pub fn tick(app: &mut Tern) -> bool {
 			let run_code = super::runs::here(session, view.id);
 			let tags = session.chat_tags(view.id);
 			let checkout = session.shows_checkout(view.id);
+			let seat = super::member::seat(session, view.id);
 			if let Some(pane) = session.pane_mut(view.id) {
 				let label = pane.label();
 				let caption = super::surface::caption(pane, &label);
@@ -5111,6 +5126,7 @@ pub fn tick(app: &mut Tern) -> bool {
 					pull: tags.pull.as_ref(),
 					git: tags.git.as_ref(),
 					checkout,
+					seat,
 				};
 				if let Some(style) = style {
 					view.sync_grid(doc, grid, pane, &me, &shown, style);

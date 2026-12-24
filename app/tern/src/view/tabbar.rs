@@ -95,15 +95,17 @@ use super::{
 	commands::Command,
 	deck::{self, Card, Deck},
 	keymap, menus, palette, panedrag,
+	progress::{Head, Ring},
 	reactive::{self, Change, Phase, Reaction},
 	tabdrag::{self, List},
+	tabgroup::{self, Frame, Part},
 	tabrow,
 	touch::{self, Haptic},
 };
 use crate::{
 	layout::Node,
 	limits::Limits,
-	session::{Pane, Session, TabColor},
+	session::{Pane, Session, Tab, TabColor},
 	settings::Layout,
 };
 
@@ -122,7 +124,7 @@ impl Reaction for Tabbar {
 	const PHASE: Phase = Phase::Details;
 	const SCREENS: bool = true;
 	const SHEET: Option<(&'static str, &'static Sheet)> = Some(("tn-tabbar", &TABS));
-	const SKINS: &'static [Sheet] = &[super::hosts::HOSTS];
+	const SKINS: &'static [Sheet] = &[super::hosts::HOSTS, tabgroup::SHEET];
 
 	fn react(app: &mut Tern, _: NodeId, _: &(), _: Change) {
 		sync(app);
@@ -180,47 +182,49 @@ const SWAP_IN_MS: f64 = 160.0;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabRow {
 	/// Its tab's id (stable across closes and moves, unlike `index`).
-	pub id:       u64,
+	pub id:           u64,
 	/// Its index into [`Session::tabs`] (what selecting it passes).
-	pub index:    usize,
+	pub index:        usize,
 	/// Title, without the session icon its focused leaf's icon wears
 	/// ([`Deck::beside`]).
-	pub title:    String,
+	pub title:        String,
 	/// Its color label.
-	pub color:    Option<TabColor>,
+	pub color:        Option<TabColor>,
 	/// Its resource limits (a gauge shows while it has any).
-	pub limits:   Limits,
-	/// How far the agent team led from it is ([`Session::tab_progress`]).
-	pub work:     Option<(usize, usize)>,
+	pub limits:       Limits,
+	/// How far the job in it is ([`super::progress::Jobs::on_tab`]).
+	pub(super) work:  Option<Ring>,
+	/// Its place in the frame of an agent team ([`super::tabgroup`]).
+	pub(super) frame: Frame,
 	/// The focused leaf's directory, and the pane count when split; in Rail
 	/// with [`Settings::tab_activity`](crate::settings::Settings), its
 	/// agent's activity instead while it reports one ([`Self::activity`]).
-	pub sub:      String,
+	pub sub:          String,
 	/// `sub` is its agent's activity, which the tab's label speaks too.
-	pub activity: bool,
+	pub activity:     bool,
 	/// Pane count.
-	pub panes:    usize,
+	pub panes:        usize,
 	/// Active.
-	pub on:       bool,
+	pub on:           bool,
 	/// Picked with other tabs ([`picked`]).
-	pub picked:   bool,
+	pub picked:       bool,
 	/// Its Deck icon.
-	pub deck:     Deck,
+	pub deck:         Deck,
 	/// Its title is a name ([`tab_name`]): its `title` heads its blocks with
 	/// it ([`tooltip`]).
-	pub named:    bool,
+	pub named:        bool,
 	/// Its blocks' labels ([`Session::tab_labels`]): its `title`'s lines.
-	pub labels:   Vec<String>,
+	pub labels:       Vec<String>,
 	/// The open, unnamed tab of a split whose panes wear their headers
 	/// (Preferences › Panes): the headers name its panes, so the strip
 	/// keeps its icons and drops the title rather than say one twice.
-	pub headed:   bool,
+	pub headed:       bool,
 	/// Where tabs are text alone ([`Layout::tab_icons`]): its blocks
 	/// (leaves and `PiPs`) whose icons lead the title, the others in
 	/// reading order, then the focused leaf the title names.
-	pub faces:    Vec<Card>,
+	pub faces:        Vec<Card>,
 	/// How often another client changed it (each change flashes it).
-	pub peer:     u32,
+	pub peer:         u32,
 }
 
 /// The strip's motion under way: its animations, the gliding fill, closing
@@ -353,7 +357,9 @@ fn rows_in(app: &Tern, space: u64, picked: &[u64]) -> Vec<TabRow> {
 			let lead = t.focused_leaf();
 			let pane = s.pane(lead);
 			let cwd = pane.map_or_default(|p| s.place(p).label);
+			let head = app.progress.head_of(t.id);
 			let name = tab_name(s, plugins, t);
+			let name = crew_name(s, head, t).or(name);
 			let named = name.is_some();
 			let on = i == s.nav.active;
 			let headed = on
@@ -409,7 +415,8 @@ fn rows_in(app: &Tern, space: u64, picked: &[u64]) -> Vec<TabRow> {
 				title: deck.beside(title),
 				color: t.color,
 				limits: t.limits,
-				work: s.tab_progress(t),
+				work: app.progress.on_tab(s, t).cloned(),
+				frame: tabgroup::frame(head, t.id),
 				// Where the tab lists show a second line (rail, side lists), it
 				// leads with what the tab's icons say in words: the state a
 				// glyph's tint and badge alone would leave to guess. With
@@ -457,6 +464,13 @@ pub fn tab_name(
 		.then(|| plugins.tab_title(&crate::plugins::TabInput::of(s, t)))
 		.flatten()
 		.or_else(|| t.name.clone())
+}
+
+/// What the workers' tab of an agent team is called in the team's frame, whose
+/// head has the name it goes by elsewhere.
+pub(super) fn crew_name(s: &Session, head: Option<&Head>, t: &Tab) -> Option<String> {
+	let count = s.crew_in(&head?.group, t)?;
+	Some(stencil_i18n::tr!("stage.team.workers", count = count))
 }
 
 type Buttons = SmallVec<[(u64, NodeId); 16]>;
@@ -958,7 +972,7 @@ pub fn mount(app: &mut Tern) {
 						on:click={|doc, _| super::defer(doc, |app| Command::AgentTeam.run(app))}><i:users/><span ref={&mut team_count} class="tb-team-n"/><i class="tb-team-dot"/></button>
 					<button ref={&mut colab} class="icon-btn tb-colab" title={Command::Colab.title()}
 						aria-label="Colab" aria-haspopup="dialog" aria-expanded="false"
-						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/></button>
+						on:click={|doc, _| super::defer(doc, |app| Command::Colab.run(app))}><i:server/><i class="tb-team-dot"/></button>
 					<button ref={&mut problems} class="icon-btn tb-problems" title={Command::AgentProblems.title()}
 						aria-label={stencil_i18n::tr!("stage.problems.title")} aria-haspopup="dialog" aria-expanded="false"
 						on:click={|doc, _| super::defer(doc, |app| Command::AgentProblems.run(app))}><i:octagon-alert/><span ref={&mut problem_count} class="tb-problems-n none" aria-hidden="true"/></button>
@@ -1190,7 +1204,12 @@ pub fn sync(app: &mut Tern) {
 	{
 		app.tabbar.reveal = Some(Reveal::Reflow(app.ui.layout_revision(app.tabbar.tabs)));
 	}
-	if live.len() == rows.len() && live.iter().zip(&rows).all(|((id, _), row)| *id == row.id) {
+	let heads: Vec<&Head> = app.progress.heads(app.session.space).collect();
+	let next = tabgroup::parts(rows.iter().map(|row| row.id), &heads);
+	let same = standing(app)
+		.into_iter()
+		.eq(next.into_iter().map(|(part, _)| part));
+	if same {
 		update_tabs(app, &rows, &live, active, selected);
 	} else {
 		end_motion(app);
@@ -1303,6 +1322,15 @@ fn update_tabs(
 	};
 	// No key joined, left or moved. Keep the key table and any flight
 	// layer intact, even when the selection or its following neighbor changed.
+	for (team, node) in heads(app).collect::<Vec<_>>() {
+		if let Some(head) = app
+			.progress
+			.heads(app.session.space)
+			.find(|h| h.group.team == team)
+		{
+			tabgroup::patch(&mut app.ui, node, head);
+		}
+	}
 	let mut next = None;
 	for (i, &(_, node)) in live.iter().enumerate() {
 		patch_tab(&mut app.ui, node, rows, i);
@@ -1376,7 +1404,8 @@ fn patch_tab(doc: &mut Document, node: NodeId, rows: &[TabRow], i: usize) {
 		on:      row.on,
 		picked:  row.picked,
 		nth:     Some(i),
-		work:    row.work,
+		work:    row.work.as_ref(),
+		frame:   row.frame,
 		content: tabrow::Content::Bar {
 			faces:    &row.faces,
 			sub:      &row.sub,
@@ -1390,16 +1419,43 @@ fn patch_tab(doc: &mut Document, node: NodeId, rows: &[TabRow], i: usize) {
 
 fn patch_tabs(app: &mut Tern, rows: &[TabRow]) {
 	let host = app.tabbar.tabs;
+	let heads: Vec<&Head> = app.progress.heads(app.session.space).collect();
+	let parts = tabgroup::parts(rows.iter().map(|row| row.id), &heads);
 	app.ui.reconcile_children(
 		host,
-		rows.iter().enumerate().map(|(i, row)| (host, row.id, i)),
-		|doc, parent, &id, &i| {
-			let root = tabrow::mount(doc, parent, id, List::Bar);
-			patch_tab(doc, root, rows, i);
-			root
+		parts.into_iter().map(|(part, entry)| (host, part, entry)),
+		|doc, parent, part, entry| match (part, entry) {
+			(&Part::Tab(id), &Ok(i)) => {
+				let root = tabrow::mount(doc, parent, id, List::Bar);
+				patch_tab(doc, root, rows, i);
+				root
+			},
+			(_, Err(head)) => tabgroup::mount(doc, parent, head, List::Bar),
+			(Part::Head(_), Ok(_)) => unreachable!("a head's part is its head"),
 		},
-		|doc, node, _, &i| patch_tab(doc, node, rows, i),
+		|doc, node, _, entry| match entry {
+			&Ok(i) => patch_tab(doc, node, rows, i),
+			Err(head) => tabgroup::patch(doc, node, head),
+		},
 	);
+}
+
+/// The heads of the teams' frames in the strip, by team, as mounted.
+fn heads(app: &Tern) -> impl Iterator<Item = (u64, NodeId)> + '_ {
+	app.ui
+		.children(app.tabbar.tabs)
+		.iter()
+		.filter_map(|&node| Some((tabgroup::team_of(&app.ui, node)?, node)))
+}
+
+/// What stands in the strip, in order.
+fn standing(app: &Tern) -> Vec<Part> {
+	let part = |&node: &NodeId| {
+		let head = tabgroup::team_of(&app.ui, node).map(Part::Head);
+		head.or_else(|| tabrow::id(&app.ui, node).map(Part::Tab))
+	};
+	let nodes = app.ui.children(app.tabbar.tabs);
+	nodes.iter().filter_map(part).collect()
 }
 
 /// Positions `node` absolutely at `place`, in its parent's px.
@@ -1539,6 +1595,9 @@ fn animate_tabs(
 		.iter()
 		.map(|&(id, node)| (id, place(app, node, zoom) + tabdrag::shift(app, node) - origin))
 		.collect();
+	let heads_was: HashMap<u64, Rect> = heads(app)
+		.map(|(team, node)| (team, place(app, node, zoom) + tabdrag::shift(app, node) - origin))
+		.collect();
 	let active_was =
 		previous.map(|(tab, root)| Spot { tab, rect: was[&tab], color: tint_of(&app.ui, root) });
 	let next: HashSet<_> = rows.iter().map(|row| row.id).collect();
@@ -1633,6 +1692,19 @@ fn animate_tabs(
 		};
 		for part in ui.children(node).to_vec() {
 			motion.anims.push(ui.animate(part, keys.clone(), t));
+		}
+	}
+	// A team's head slides with its tabs, or comes in with its frame.
+	for (team, node) in heads(app).collect::<Vec<_>>() {
+		let to = place(app, node, zoom) - origin;
+		let Some(&from) = heads_was.get(&team).filter(|_| !swap) else {
+			let t = timing(ARRIVE_MS, OUT, Fill::Backwards);
+			motion.anims.push(app.ui.animate(node, fade(0.0, 1.0), t));
+			continue;
+		};
+		if let Some((anim, ms)) = flip_motion.play(&mut app.ui, node, from, to) {
+			motion.anims.push(anim);
+			span = span.max(ms);
 		}
 	}
 	let pill = pill(app);

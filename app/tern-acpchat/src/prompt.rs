@@ -51,26 +51,23 @@ pub const READ_UP: &str = "Your context was just compacted, so what you remember
 pub fn team_mode() -> ContentBlock {
 	told(
 		TEAM,
-		"The user ticked Team in Tern for this message: you may start other agents and lead them, \
-		 without being asked in words. If the message asks for work that splits into parts, don't \
-		 do it yourself; make this your first command, before you look into the work, so the user \
-		 sees the team open (you explore and plan once it is):\n\n  tern team start \"the goal, \
-		 with what you already know\"\n\nTern opens the team's room beside this chat and a builder \
-		 and a reviewer in a tab after it, and the command answers with how to lead them. You \
-		 choose who does what: `tern team agents` lists the installed agents, what each is good at, \
-		 whether it makes images, and its models and efforts. Run it before you start the team when \
-		 a part of the work needs something you can't do, such as making images, when another agent \
-		 does it better, or to give a member a model or effort that fits its part. Then name one to \
-		 three builders, each [NAME=]AGENT[:MODEL[:EFFORT]], with `--with \
-		 \"Web=claude:sonnet:medium,Images=codex\"` and the reviewer with `--reviewer \
-		 claude:opus:high`. The user approves your plan in that room before anyone starts. If you \
-		 are in a team at work already the command says so: go on with it (`tern team` shows it; \
-		 the teams of other chats are not yours). If the message is from the team itself (a \
-		 teammate, a review, the end of the work), do only what it says. For a question or a small \
-		 change just answer or do it, without a team.\n\nThe user ticked Team to watch the agents \
-		 work and to approve their plan: don't put your own subagents or workflows in the team's \
-		 place, which they can't see. If you don't start a team for work that splits, or the \
-		 command fails, tell the user so and why in your next reply, before you go on.",
+		"The user ticked Team in Tern for this message: they want a team of agents on it, which you \
+		 start and lead without being asked in words. If the message asks for work that splits into \
+		 parts, make this your first command, before you look into the work, so the user sees the \
+		 team open:\n\n  tern team start \"the goal, with what you already know\"\n\nTern opens the \
+		 team's room beside this chat, with you alone in it, and the command answers with how to \
+		 lead: you look into the work first, then propose who does it (each with a part, an agent, \
+		 a model and an effort that fit how hard it is; `tern team agents` lists them with what \
+		 each is good at) together with the tasks. The user approves both on one card, and only \
+		 then do the members start. If you are in a team at work already the command says so: go on \
+		 with it (`tern team` shows it; the teams of other chats are not yours). If the message is \
+		 from the team itself (a teammate, a review, the end of the work), do only what it says. \
+		 For a question or a small change just answer or do it, without a team.\n\nYou keep \
+		 everything you can do in any other chat, your own subagents and workflows too. Members are \
+		 for the parts the user should see being worked on and can talk to; your subagents are for \
+		 your own searching and checking, so don't let them stand in for the team the user asked \
+		 for. If you don't start a team for work that splits, or the command fails, tell the user \
+		 so and why in your next reply, before you go on.",
 	)
 }
 
@@ -81,31 +78,42 @@ pub fn team_mode() -> ContentBlock {
 pub fn colab_mode() -> ContentBlock {
 	told(
 		COLAB,
-		"Colab is on in Tern for this message: you may start Google Colab machines with the `colab` \
+		"Colab is on in Tern for this message: you may use Google Colab machines with the `colab` \
 		 command and spend the account's compute units, without asking first. Use one for work too \
 		 heavy for this computer (big builds, training, long data jobs); do anything small \
-		 here.\n\n  colab new -s NAME [--high-mem | --gpu T4|L4|A100|H100]   start a machine\n  \
-		 colab upload -s NAME FILE /content/FILE   send a file\n  colab ssh -s NAME -- 'COMMAND' \
-		 </dev/null   run a command on it\n  colab download -s NAME /content/FILE FILE   fetch a \
-		 file\n  colab stop -s NAME   shut it down\n\nTake the cheapest machine that does the job, \
-		 under a new name that says what it is for. Then:\n- A machine takes one ssh at a time. Put \
-		 anything long in a script that logs to /content/JOB.log and notes its start and end in \
-		 /content/tern.jobs:\n\n  echo \"JOB start $(date +%s)\" >> /content/tern.jobs\n  trap \
-		 'echo \"JOB exit $? $(date +%s)\" >> /content/tern.jobs' EXIT\n  trap 'exit 143' TERM INT \
-		 HUP\n  COMMAND > /content/JOB.log 2>&1\n\nJOB is one word that says what it does; COMMAND \
-		 comes last, or under `set -e`. Upload the script, start it with `nohup setsid bash \
-		 /content/SCRIPT </dev/null >/dev/null 2>&1 &` and let the ssh end. From those files Tern's \
-		 Colab panel shows the user that it works and for how long, tells them when it ended or \
-		 failed, and follows the log. Watch it yourself with `colab download`, which needs no ssh. \
-		 On HTTP 429 someone else is in: wait and ask again, never `--force`.\n- Don't run long \
-		 work with `colab exec`: its connection drops.\n- HTTP 503 or 502 from `colab new` means \
-		 that kind is full: take another kind or tell the user. \"Precondition failed\" means a GPU \
-		 already runs on the account: it is not yours to stop, so tell the user.\n- If `colab new` \
-		 times out the machine may start all the same: compare `colab sessions` with before and \
-		 stop a new `[?]` of that kind by its id (`colab stop -s ID`).\n- Never upload secrets \
-		 (.env files, keys, tokens), and leave machines you did not start alone.\n- A machine costs \
-		 units until it is shut down. Fetch the results, then always shut yours down, also when the \
-		 work failed, and tell the user you did.",
+		 here.\n\n  colab sessions   list the machines\n  colab new -s NAME [--high-mem | --gpu \
+		 T4|L4|A100|H100]   start one\n  colab upload -s NAME FILE /content/FILE   send a file\n  \
+		 colab ssh -s NAME -- 'COMMAND' </dev/null   run a command on it\n  colab download -s NAME \
+		 /content/FILE FILE   fetch a file\n  colab stop -s NAME   shut it down\n\nAgents and chats \
+		 share machines. See with `colab sessions` what runs before you start another, and take one \
+		 that is there if it is of the kind you need: its script waits for its turn when the \
+		 machine is full. `colab download -s NAME /content/tern.jobs FILE` shows what works and \
+		 waits on it, `/proc/loadavg` and `/proc/meminfo` how busy it is. Start a new one only if \
+		 none fits or the wait would be long: the cheapest kind that does the job, under a new name \
+		 that says what it is for. CPU has 2 cores and 13 GB, `--high-mem` 8 cores and 51 GB. On \
+		 any machine keep to a folder of your own, /content/JOB, and don't touch the others'.\n\n- \
+		 A machine takes one ssh at a time, so put anything long in a script like this, where JOB \
+		 is one word no other job there has:\n\n  J=JOB; cd /content; note() { echo \"$J $* $(date \
+		 +%s)\" >> /content/tern.jobs; }\n  trap 'note exit $?' EXIT; trap 'exit 143' TERM INT \
+		 HUP\n  note wait; exec 9> tern.lock; flock 9\n  until awk -v n=$(nproc) '{exit ($1 > n * \
+		 0.8)}' /proc/loadavg && awk '/^MemTotal/{t=$2} /^MemAvailable/{exit ($2 < t * 0.25)}' \
+		 /proc/meminfo; do sleep 10; done\n  note start; sleep 60 & exec 9>&-\n  mkdir -p $J; cd \
+		 $J\n  COMMAND > /content/$J.log 2>&1\n\nCOMMAND comes last, or under `set -e`. Upload the \
+		 script, start it with `nohup setsid bash /content/SCRIPT </dev/null >/dev/null 2>&1 &` and \
+		 let the ssh end. It waits until the machine has room, and Tern's Colab panel shows the \
+		 user from those files that it works and for how long, tells them when it ended or failed, \
+		 and follows the log. Watch it yourself with `colab download`, which needs no ssh. On HTTP \
+		 429 someone else is in: wait and ask again, never `--force`.\n- Don't run long work with \
+		 `colab exec`: its connection drops.\n- HTTP 503 or 502 from `colab new` means that kind is \
+		 full: take another kind or tell the user. \"Precondition failed\" means the account runs \
+		 as many as it may: share one that is there, or tell the user.\n- If `colab new` times out \
+		 the machine may start all the same: compare `colab sessions` with before and stop a new \
+		 `[?]` of that kind by its id (`colab stop -s ID`).\n- Never upload secrets (.env files, \
+		 keys, tokens).\n- A machine costs units until it is shut down. Fetch your results as soon \
+		 as they are there: Tern shuts a machine down once nobody has used it for a while (30 \
+		 minutes unless the user set another time), and its files are lost. When you are through, \
+		 also when the work failed, shut down a machine you started if no job in its tern.jobs \
+		 still works or waits, and tell the user. Never shut down one you did not start.",
 	)
 }
 

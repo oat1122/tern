@@ -520,6 +520,8 @@ pub struct PaneCx<'a> {
 	/// Pictures and files can be attached to its program's prompt
 	/// ([`tern_surface::Env::attach`], [`attaches`]).
 	pub attach:   bool,
+	/// How the chat stands in the window ([`super::member::seat`]).
+	pub seat:     tern_surface::Seat,
 }
 
 /// Whether pictures and files can be attached to `pane`'s program's prompt:
@@ -1033,6 +1035,7 @@ fn env<'a>(
 		// The draft editor stands over the tab as a glimpse does: the
 		// phone, which has no glimpses, keeps the composer's own.
 		draft_editor: !cx.phone,
+		seat: pane.seat,
 		web: window.route(pane.id),
 	}
 }
@@ -1207,7 +1210,7 @@ impl Views {
 					cx.stage_tick,
 					ui.now,
 					cx.inputs(pane.id),
-					(pane.focused, held, pane.place.is_some(), pane.run_code, pane.attach),
+					(pane.focused, held, pane.place.is_some(), pane.run_code, pane.attach, pane.seat),
 					cell,
 					screen.version(),
 					surfaces.blob_version(),

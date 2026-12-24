@@ -18,14 +18,7 @@ const UNKNOWN: SignedDuration = SignedDuration::from_hours(1);
 /// the [`RESERVE`], else by the fullest one. Windows that started over since
 /// don't count.
 pub fn read(said: &str, now: Timestamp) -> (f32, Option<Timestamp>) {
-	let windows = said.split_whitespace().filter_map(|window| {
-		let (used, resets) = window.split_once('@')?;
-		let resets = resets
-			.parse()
-			.ok()
-			.and_then(|at| Timestamp::from_second(at).ok());
-		Some((used.parse::<f32>().ok()?, resets))
-	});
+	let windows = said.split_whitespace().filter_map(window);
 	let open = windows.filter(|(_, resets)| resets.is_none_or(|at| at > now));
 	let over = |used: f32| used >= 100.0 - RESERVE;
 	open
@@ -38,6 +31,34 @@ pub fn read(said: &str, now: Timestamp) -> (f32, Option<Timestamp>) {
 				.then(if a_over { longest } else { fullest })
 		})
 		.unwrap_or_default()
+}
+
+/// One window of a plan, `<used>@<resets>`.
+fn window(word: &str) -> Option<(f32, Option<Timestamp>)> {
+	let (used, resets) = word.split_once('@')?;
+	let resets = resets
+		.parse()
+		.ok()
+		.and_then(|at| Timestamp::from_second(at).ok());
+	Some((used.parse().ok()?, resets))
+}
+
+/// Until when an agent can do nothing at all: its last turn was turned down
+/// for its plan (`tern_acp_plan` starts with `spent`, then when to try again).
+/// A plan that is only full may still work, on units the user pays for.
+pub fn spent(said: &str, now: Timestamp) -> Option<Timestamp> {
+	let windows = said.strip_prefix("spent ")?.split_whitespace();
+	let mut full = windows
+		.filter_map(window)
+		.filter(|(used, _)| *used >= 100.0)
+		.filter_map(|(_, resets)| resets);
+	let again = full.next()?;
+	// What the plan itself says is better than a guess.
+	full
+		.filter(|at| *at > now)
+		.max()
+		.or(Some(again))
+		.filter(|at| *at > now)
 }
 
 /// An agent whose plan is used up.
@@ -222,6 +243,17 @@ mod tests {
 		assert_eq!(plans.next(&agents(), &[], at(40)), Next::Rest(at(90)));
 		assert_eq!(plans.next(&agents(), &["codex"], at(40)), Next::Rest(at(100)));
 		assert_eq!(plans.next(&["codex".into()], &["codex"], at(40)), Next::Nobody);
+	}
+
+	#[test]
+	fn only_a_turn_that_was_turned_down_makes_an_agent_spent() {
+		let unix = |minute| at(minute).as_second();
+		assert_eq!(spent(&format!("100@{}", unix(60)), at(0)), None, "it may have paid units");
+		let said = format!("spent 100@{} 75@{}", unix(60), unix(9000));
+		assert_eq!(spent(&said, at(0)), Some(at(60)));
+		assert_eq!(spent(&said, at(61)), None, "it tries again");
+		let said = format!("spent 100@{} 100@{}", unix(60), unix(9000));
+		assert_eq!(spent(&said, at(61)), Some(at(9000)), "the plan knows better");
 	}
 
 	#[test]

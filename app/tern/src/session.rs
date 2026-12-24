@@ -2267,7 +2267,7 @@ impl Session {
 		let at = self
 			.tab()
 			.filter(|t| t.space == space && self.nav.landing != Landing::Tab)
-			.map_or(self.tabs.len(), |_| self.nav.active + 1);
+			.map_or(self.tabs.len(), |_| self.clear_of_team(self.nav.active + 1));
 		self.tabs.insert(at, Tab::alone(id, space, pane));
 		self.nav.active = at;
 	}

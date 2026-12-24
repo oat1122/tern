@@ -75,7 +75,7 @@ pub(crate) const COMMANDS: [&str; 37] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 67] = [
+pub(crate) const SYNTAX: [(&str, &str); 71] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -107,12 +107,16 @@ pub(crate) const SYNTAX: [(&str, &str); 67] = [
 	("agents", "tern agents wait AGENT [--timeout SECONDS] [--json]"),
 	("team", "tern team                                 "),
 	("team", "tern team agents                          "),
-	("team", "tern team start [--with MEMBER,...] [--reviewer MEMBER] GOAL|-"),
+	("team", "tern team start GOAL|-                    "),
+	("team", "tern team member NAME --part PART --as AGENT[:MODEL[:EFFORT]] WHY|-"),
 	("team", "tern team add --to NAME [--files PATH,...] TEXT|-"),
+	("team", "tern team drop TASK|NAME TEXT|-"),
 	("team", "tern team ready                           "),
-	("team", "tern team done|block|drop TASK TEXT|-"),
+	("team", "tern team take TASK --files PATH,... [--agreed] TEXT|-"),
+	("team", "tern team done|block TASK TEXT|-"),
 	("team", "tern team resume [TASK TEXT|-]            "),
 	("team", "tern team pass|reject TASK TEXT|-"),
+	("team", "tern team committed TASK COMMIT           "),
 	("team", "tern team check TASK -- COMMAND...         "),
 	("team", "tern team note TASK decided|failed|next TEXT|-"),
 	("team", "tern team send NAME TEXT|-"),
@@ -182,12 +186,16 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	None,
 	Some("daemon.cli.team_summary"),
 	Some("daemon.cli.team_agents_summary"),
+	Some("daemon.cli.team_start_summary"),
+	None,
 	None,
 	None,
 	Some("daemon.cli.team_ready_summary"),
 	None,
+	None,
 	Some("daemon.cli.team_resume_summary"),
 	None,
+	Some("daemon.cli.team_committed_summary"),
 	Some("daemon.cli.team_check_summary"),
 	None,
 	None,
@@ -335,8 +343,8 @@ const VALUED: [&str; 22] = [
 	"--out",
 	"--to",
 	"--files",
-	"--with",
-	"--reviewer",
+	"--part",
+	"--as",
 	"--at",
 	"--note",
 ];
@@ -350,8 +358,9 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 	use crate::team::{Act, Kind};
 	let wrong = || Fail::Usage(stencil_i18n::tr!("daemon.cli.team_wrong_call").into_owned());
 	args.allow(match words {
-		["start", ..] => &["--with", "--reviewer"],
+		["member", ..] => &["--part", "--as"],
 		["add", ..] => &["--to", "--files"],
+		["take", ..] => &["--files", "--agreed"],
 		_ => &[],
 	})?;
 	let text = |words: &[&str]| -> Result<String, Fail> {
@@ -379,7 +388,7 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 	};
 	#[cfg(desktop)]
 	if let ["agents"] = words {
-		let agents = crate::team::crew::describe(&crate::team::crew::installed());
+		let agents = crate::team::crew::describe(&crate::team::crew::asked());
 		if json {
 			print_json(&agents)?;
 		} else {
@@ -395,10 +404,12 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 	};
 	let act = match words {
 		[] => None,
-		["start", rest @ ..] => Some(Act::Start {
-			goal:     text(rest)?,
-			with:     list("--with"),
-			reviewer: args.value("--reviewer").map(str::to_owned),
+		["start", rest @ ..] => Some(Act::Start { goal: text(rest)? }),
+		["member", name, rest @ ..] => Some(Act::Member {
+			name: (*name).to_owned(),
+			part: args.value("--part").ok_or_else(wrong)?.to_owned(),
+			pick: args.value("--as").ok_or_else(wrong)?.to_owned(),
+			why:  text(rest)?,
 		}),
 		["add", rest @ ..] => Some(Act::Add {
 			to:    args.value("--to").ok_or_else(wrong)?.to_owned(),
@@ -412,7 +423,20 @@ fn team(args: &Args, words: &[&str], json: bool) -> Result<ExitCode, Fail> {
 		["pass", id, rest @ ..] => Some(Act::Pass { task: task(id)?, note: text(rest)? }),
 		["reject", id, rest @ ..] => Some(Act::Reject { task: task(id)?, note: text(rest)? }),
 		["block", id, rest @ ..] => Some(Act::Block { task: task(id)?, note: text(rest)? }),
+		// A member's name never starts with a digit.
+		["drop", name, rest @ ..] if name.starts_with(char::is_alphabetic) => {
+			Some(Act::Dismiss { name: (*name).to_owned(), note: text(rest)? })
+		},
 		["drop", id, rest @ ..] => Some(Act::Drop { task: task(id)?, note: text(rest)? }),
+		["take", id, rest @ ..] => Some(Act::Take {
+			task:   task(id)?,
+			files:  list("--files"),
+			agreed: args.has("--agreed"),
+			note:   text(rest)?,
+		}),
+		["committed", id, commit] => {
+			Some(Act::Committed { task: task(id)?, commit: (*commit).to_owned() })
+		},
 		["check", id] if !args.command.is_empty() => Some(Act::Check { task: task(id)? }),
 		["note", id, about, rest @ ..] => {
 			Some(Act::Note { task: task(id)?, kind: kind(about)?, text: text(rest)? })

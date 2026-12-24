@@ -95,6 +95,10 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
+use jiff::{
+	Timestamp, Zoned,
+	civil::{DateTime, Time},
+};
 use serde_json::{Value, json};
 use stencil_acp::{
 	acp,
@@ -363,7 +367,7 @@ fn quota_limit(pool: &ext::QuotaPool, meter: &ext::QuotaMeter) -> RateLimit {
 /// Whether an agent that failed with `message` has used its plan up, by the
 /// words agents have for it.
 pub fn used_up(message: &str) -> bool {
-	const WORDS: [&str; 7] = [
+	const WORDS: [&str; 11] = [
 		"usage limit",
 		"rate limit",
 		"rate_limit",
@@ -371,9 +375,45 @@ pub fn used_up(message: &str) -> bool {
 		"hit your limit",
 		"quota",
 		"too many requests",
+		"session limit",
+		"weekly limit",
+		"resource_exhausted",
+		"out of extra usage",
 	];
 	let message = message.to_lowercase();
 	WORDS.iter().any(|words| message.contains(words))
+}
+
+/// Whether an agent that ended its turn as if all was well said nothing but
+/// that its plan is used up (`text` is the whole of its answer).
+pub fn only_used_up(text: &str) -> bool {
+	const LONGEST: usize = 300;
+	const STARTS: [&str; 4] =
+		["you've hit your", "you've reached your", "you're out of", "claude ai usage limit"];
+	let text = text.trim().to_lowercase().replace('’', "'");
+	text.len() <= LONGEST && STARTS.iter().any(|start| text.starts_with(start)) && used_up(&text)
+}
+
+/// When the plan starts over, as an agent that used it up says in `message`
+/// (`try again at Dec 27th, 2026 10:59 AM`, or only the time when that is
+/// within a day), in the time zone of `now`.
+pub fn back_at(message: &str, now: &Zoned) -> Option<Timestamp> {
+	let (_, at) = message.split_once("try again at ")?;
+	let at = at.lines().next()?.trim_end().trim_end_matches('.');
+	let zoned = |at: DateTime| at.to_zoned(now.time_zone().clone()).ok();
+	if let Ok(time) = Time::strptime("%I:%M %p", at) {
+		let today = zoned(now.date().to_datetime(time))?;
+		let next = if today > *now {
+			today
+		} else {
+			zoned(now.date().tomorrow().ok()?.to_datetime(time))?
+		};
+		return Some(next.timestamp());
+	}
+	let (day, rest) = at.split_once(',')?;
+	let day = day.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+	let at = DateTime::strptime("%b %d, %Y %I:%M %p", format!("{day},{rest}")).ok()?;
+	zoned(at).map(|at| at.timestamp())
 }
 
 /// Whether `limit` is worth a warning: near its cap (`allowed_warning`, or
@@ -1512,6 +1552,15 @@ impl Transcript {
 			Entry::Turn(turn) => turn_text(turn),
 			_ => None,
 		})
+	}
+
+	/// All that the agent said in its last turn.
+	pub fn last_turn_text(&self) -> Option<String> {
+		let mut items = self.items.iter().rev();
+		items.find_map(|item| match &item.entry {
+			Entry::Turn(turn) => Some(turn_text(turn)),
+			_ => None,
+		})?
 	}
 
 	/// The text of the turn entry with id `id` (a turn footer's Copy).

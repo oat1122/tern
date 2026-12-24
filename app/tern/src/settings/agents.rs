@@ -19,6 +19,9 @@ const BUILT_IN: &[&str] = &["claude", "codex", "copilot", "agy", "vibe"];
 /// Code takes no less, and no agent's context holds more.
 pub const COMPACT_TOKENS: (u32, u32) = (100_000, 1_000_000);
 
+/// The most of [`AgentSettings::colab_idle_minutes`].
+pub const COLAB_IDLE_MOST: u32 = 1440;
+
 /// The agents section of `settings.json`: the agents run on the host whose
 /// shell they are typed in, which reads these from its own file, all but the
 /// notifications the window posts.
@@ -55,6 +58,10 @@ pub struct AgentSettings {
 	/// agent compacts it, within [`COMPACT_TOKENS`].
 	#[side(host)]
 	pub team_compact_tokens:    u32 = 200_000,
+	/// After how many minutes without use Tern shuts a Google Colab machine
+	/// down, at most a day; 0: never. A machine can have a time of its own (the
+	/// Colab panel).
+	pub colab_idle_minutes:     u32 = 30,
 	/// Agent ids that use their own file and terminal tools instead of
 	/// Tern's.
 	#[side(host)]
@@ -442,6 +449,7 @@ impl AgentSettings {
 	pub fn clamp(&mut self) {
 		let (least, most) = COMPACT_TOKENS;
 		self.team_compact_tokens = self.team_compact_tokens.clamp(least, most);
+		self.colab_idle_minutes = self.colab_idle_minutes.min(COLAB_IDLE_MOST);
 		let mut seen = HashSet::new();
 		self.custom.retain(|agent| {
 			let id = agent.id.as_str();

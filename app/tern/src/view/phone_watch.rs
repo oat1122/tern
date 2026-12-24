@@ -349,6 +349,7 @@ fn draw_hidden(app: &mut Tern, pane: u64) {
 		pull:     None,
 		git:      None,
 		checkout: false,
+		seat:     tern_surface::Seat::None,
 	};
 	let Some(term) = p.term.as_mut().or(p.ended.as_mut()) else {
 		return;

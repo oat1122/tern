@@ -213,6 +213,39 @@ pub(crate) fn choices(id: &str) -> Choices {
 	Dirs::current().map_or_default(|dirs| Choices::read(&state_dir(&dirs), id))
 }
 
+/// [`choices`] of each of `agents`, of which those that never said it are asked
+/// now, all at once ([`Choices::ask`]).
+pub(crate) fn ask_choices(agents: &[Agent]) -> Vec<Choices> {
+	let Some(dirs) = Dirs::current() else {
+		return vec![Choices::default(); agents.len()];
+	};
+	let (dirs, state) = (&dirs, &state_dir(&dirs));
+	let path = &std::env::var_os("PATH").unwrap_or_default();
+	std::thread::scope(|scope| {
+		#[expect(clippy::needless_collect, reason = "all are asked before the first is waited for")]
+		let asked: Vec<_> = agents
+			.iter()
+			.map(|agent| {
+				let known = Choices::read(state, &agent.id);
+				if !known.models.is_empty() {
+					return (known, None);
+				}
+				let ask = move || {
+					// One folder each, so that none reads what another left there.
+					let empty = tempfile::tempdir().ok()?;
+					Choices::ask(agent, dirs, path, empty.path(), state)
+				};
+				let thread = stencil_thread::Builder::new("ask-agent", stencil_thread::Qos::User);
+				(known, thread.spawn_scoped(scope, ask).ok())
+			})
+			.collect();
+		asked
+			.into_iter()
+			.map(|(known, asked)| asked.and_then(|said| said.join().ok()?).unwrap_or(known))
+			.collect()
+	})
+}
+
 /// Where chats keep what the next ones need; the first that writes there
 /// creates it.
 fn state_dir(dirs: &Dirs) -> PathBuf {
