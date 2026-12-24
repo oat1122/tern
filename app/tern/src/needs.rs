@@ -402,6 +402,22 @@ fn asked(
 	prompt
 }
 
+/// Whether the team of the failure's block goes on by itself: an agent whose
+/// plan is used up is replaced, or waits and has its own card
+/// ([`crate::team::Need::Spent`]).
+#[cfg_attr(not(desktop), expect(clippy::missing_const_for_fn, reason = "as where chats run"))]
+fn seen_to(s: &Session, failure: &inbox::Entry) -> bool {
+	#[cfg(desktop)]
+	let seen_to = tern_acpchat::used_up(&failure.detail)
+		&& s.team_of(failure.pane).is_some_and(|team| team.live());
+	#[cfg(not(desktop))]
+	let seen_to = {
+		let _ = (s, failure);
+		false
+	};
+	seen_to
+}
+
 impl Needs {
 	/// Brings the items up to session `s` at document time `now`: new waits
 	/// and failures come in, stamped `now`; those resolved go (an answered
@@ -505,7 +521,7 @@ impl Needs {
 			.inbox
 			.entries()
 			.iter()
-			.filter(|e| e.alert == Alert::Failed)
+			.filter(|e| e.alert == Alert::Failed && !seen_to(s, e))
 		{
 			let Some(pane) = s.pane(e.pane) else {
 				continue;
@@ -1397,6 +1413,25 @@ mod tests {
 		let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(1)).collect();
 		let answered = |text: &String| text.contains("which one?") && text.contains("the blue one");
 		assert!(heard.iter().any(answered), "{heard:?}");
+	}
+
+	#[test]
+	fn a_member_out_of_its_plan_does_not_call_the_user_but_a_chat_of_their_own_does() {
+		let (mut s, lead) = teamed();
+		let member = s.teams[0].members[1].pane;
+		let limit = "You\u{2019}ve hit your usage limit.";
+		for (pane, says) in [(member, limit), (member, "Internal error")] {
+			let mut needs = Needs::default();
+			s.record(pane, Alert::Failed, says.into());
+			needs.sync(&s, 0.0);
+			let calls = needs.items().iter().any(|item| item.group == Group::Failed);
+			assert_eq!(calls, says != limit, "{says}");
+		}
+		s.teams.clear();
+		s.record(lead, Alert::Failed, limit.into());
+		let mut needs = Needs::default();
+		needs.sync(&s, 0.0);
+		assert!(needs.items().iter().any(|item| item.group == Group::Failed));
 	}
 
 	#[test]

@@ -45,6 +45,7 @@ pub use app::{alone::Alone, run};
 pub use chats::{ChatState, ChatsHook, OpenChat};
 pub use choices::{Choice, Choices};
 pub use offer::{Offer, offer};
+pub use transcript::used_up;
 
 /// What a fork asks the pane to open.
 pub struct ForkRequest<'a> {

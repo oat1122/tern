@@ -438,9 +438,9 @@ fn a_builder_out_of_its_plan_is_replaced_by_one_that_can_do_the_work() {
 		let pane = session.pane_mut(panes[1]).unwrap();
 		(pane.exited, pane.restarting) = (None, false);
 		chatting(&mut session, panes[1], &format!("{goes_on}:d"), &[]);
-		let told = |session: &Session| prompt(session, panes[1]).contains(task);
+		let told = |session: &Session| hears(session, panes[1]).contains(task);
 		until(&mut session, &sent, &[], told);
-		assert!(!prompt(&session, panes[1]).contains("You ended your turn"));
+		assert!(!hears(&session, panes[1]).contains("You ended your turn"));
 	}
 }
 
@@ -451,12 +451,12 @@ fn with_every_plan_used_up_the_work_waits_and_goes_on_by_itself() {
 	let team = &session.teams[0];
 	assert_eq!(team.tasks[0].state, TaskState::Working);
 	assert_eq!(team.needs_user(), Some(Need::Spent));
-	assert_eq!(prompt(&session, panes[1]), "", "it would only be turned down again");
+	assert_eq!(hears(&session, panes[1]), "", "it would only be turned down again");
 	assert!(command_of(&session, panes[1]).contains("codex"));
 
 	uses(&mut session, panes[1], "spent 100@1");
 	assert_eq!(session.teams[0].needs_user(), None);
-	assert!(prompt(&session, panes[1]).contains("task 1"), "it goes on");
+	assert!(hears(&session, panes[1]).contains("task 1 is still open"), "it goes on");
 }
 
 #[test]

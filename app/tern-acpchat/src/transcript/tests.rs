@@ -7,7 +7,9 @@ use stencil_acp::{
 };
 use tern_sdk::ui::Node;
 
-use super::{Effect, End, ForkPoint, Limits, PINNED_PLAN, Rewind, Transcript};
+use super::{
+	Effect, End, ForkPoint, Limits, PINNED_PLAN, Rewind, Transcript, back_at, only_used_up, used_up,
+};
 use crate::{
 	model::{Block, CompactionStatus, Entry, Tone, ToolStatus, TurnStatus, User},
 	msg::Msg,
