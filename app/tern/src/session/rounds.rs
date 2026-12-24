@@ -258,8 +258,9 @@ impl Rounds {
 
 	/// [`Self::relief`] in a team whose user is there. Only an agent that turned
 	/// its work down for its plan is relieved, and never the lead, whose chat is
-	/// the user's own. Anyone who can go on does, best for the work first: that
-	/// it is on the other side of the review only counts between equals.
+	/// the user's own. Whoever can go on does: first one that can do the work at
+	/// all, then one that isn't on the other side of the review, if there is
+	/// any.
 	fn swap(
 		&mut self,
 		agents: &[(String, String)],

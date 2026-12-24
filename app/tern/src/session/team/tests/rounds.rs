@@ -422,9 +422,14 @@ fn in_an_hour() -> i64 {
 
 #[test]
 fn a_builder_out_of_its_plan_is_replaced_by_one_that_can_do_the_work() {
-	for (task, goes_on) in [("paint hero.png", "agy"), ("fix the build", "claude")] {
+	for (task, reviews, goes_on) in [
+		("fix the build", "codex", "claude"),
+		("fix the build", "claude", "agy"),
+		("paint hero.png", "codex", "agy"),
+		("paint hero.png", "agy", "agy"),
+	] {
 		let ((mut session, sent), panes) =
-			day(["claude", "codex", "claude"], &["claude", "codex", "agy"], task);
+			day(["claude", "codex", reviews], &["claude", "codex", "agy"], task);
 		uses(&mut session, panes[1], &format!("100@{}", in_an_hour()));
 		says(&mut session, panes[1], RESTS);
 		assert!(command_of(&session, panes[1]).contains("codex"), "it may have paid units");
