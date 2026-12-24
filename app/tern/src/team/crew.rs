@@ -1,13 +1,13 @@
 //! Who a team can be made of: what each installed agent is good at, the
 //! models and thinking levels it offers, and the words a lead asks for one
-//! with (`tern team start --with "Images=codex,Web=claude:sonnet:medium"`).
+//! with (`tern team member Web --as claude:sonnet:medium`).
 
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 use tern_acpchat::{Choice, Choices};
 
-use super::{Role, USER};
+use super::{MAX_MEMBERS, Role};
 use crate::browse::quote;
 
 /// Who leads and reviews unless the lead says otherwise, the first one
@@ -15,9 +15,7 @@ use crate::browse::quote;
 pub const THINKERS: [&str; 3] = ["claude", "omp", "codex"];
 /// Who builds unless the lead says otherwise.
 pub const MAKERS: [&str; 3] = ["codex", "claude", "omp"];
-/// What Tern itself calls the members a lead doesn't name.
-const TAKEN: [&str; 3] = ["Lead", "Reviewer", USER];
-/// What it calls a builder, numbered when there are several.
+/// What Tern itself calls a builder, numbered when there are several.
 const BUILDER: &str = "Builder";
 /// The words agents use for a thinking level, for an agent that never said
 /// which it has.
@@ -48,7 +46,10 @@ pub struct Seat {
 }
 
 /// The agents installed for this user, omp first, as this process finds them.
-pub fn installed() -> Vec<Agent> {
+/// Those that never told a chat which models they have are asked now, which
+/// takes some seconds.
+#[cfg(desktop)]
+pub fn asked() -> Vec<Agent> {
 	let path = std::env::var_os("PATH").unwrap_or_default();
 	let omp = stencil_os::path::which("omp", &path, None).map(|_| Agent {
 		id:      String::from("omp"),
@@ -56,16 +57,21 @@ pub fn installed() -> Vec<Agent> {
 		command: crate::settings::DEFAULT_AGENT.into(),
 		choices: Choices::default(),
 	});
-	let chats = crate::acp::agents()
-		.into_iter()
-		.filter(|agent| agent.available);
+	let mut chats = crate::acp::agents();
+	chats.retain(|agent| agent.available);
+	let choices = crate::acp::ask_choices(&chats);
 	omp.into_iter()
-		.chain(chats.map(|agent| Agent {
-			command: crate::agents::acp_command(&agent.id),
-			choices: crate::acp::choices(&agent.id),
-			id:      agent.id,
-			name:    agent.name,
-		}))
+		.chain(
+			chats
+				.into_iter()
+				.zip(choices)
+				.map(|(agent, choices)| Agent {
+					command: crate::agents::acp_command(&agent.id),
+					choices,
+					id: agent.id,
+					name: agent.name,
+				}),
+		)
 		.collect()
 }
 
@@ -84,6 +90,22 @@ fn good_at(id: &str) -> Option<&'static str> {
 		"omp" => "code, with whichever model the user set it to",
 		_ => return None,
 	})
+}
+
+/// What is known of a model of agent `id` beside its name, for a lead that has
+/// to pick one; `None` for most: their names and their makers' words are all
+/// there is.
+fn known_for(id: &str, model: &str) -> Option<&'static str> {
+	let is = |part: &str| model.to_lowercase().contains(part);
+	match id {
+		"claude" if is("haiku") => Some("small and fast: plain work and look-ups"),
+		"claude" if is("sonnet") => Some("everyday code, cheaper than opus"),
+		"claude" if is("opus") => Some("the strong one: design, hard bugs, review"),
+		"agy" if is("helium") => {
+			Some("fast: looking things up, reading a lot; more effort the deeper it has to dig")
+		},
+		_ => None,
+	}
 }
 
 /// Whether agent `id` makes images ([`good_at`] says so too).
@@ -116,55 +138,37 @@ pub fn describe(agents: &[Agent]) -> String {
 	for agent in agents {
 		let good = good_at(&agent.id).unwrap_or("an agent the user added; ask them what it is for");
 		let _ = writeln!(out, "{}  {}\n  good at: {good}", agent.id, agent.name);
-		if agent.choices.models.is_empty() {
-			out.push_str("  models: not known until a chat with it was opened; leave the model out\n");
+		let Choices { models, efforts } = &agent.choices;
+		if models.is_empty() {
+			out.push_str("  models: not known, as it did not say; leave the model out\n");
 		} else {
-			let _ = writeln!(out, "  models: {}", list(&agent.choices.models));
+			let _ = writeln!(out, "  models: {}", list(models));
 		}
-		if !agent.choices.efforts.is_empty() {
-			let _ = writeln!(out, "  effort: {}", list(&agent.choices.efforts));
+		for model in models {
+			if let Some(known) = known_for(&agent.id, &model.id) {
+				let _ = writeln!(out, "    {}: {known}", model.id);
+			}
+		}
+		if !efforts.is_empty() {
+			let _ = writeln!(out, "  effort: {}", list(efforts));
 		}
 	}
-	out.push_str(
-		"\nGive each part of the work to an agent that can do it, and say why in your plan. Take a \
-		 strong model at high effort for design, hard bugs and review; a smaller one, or lower \
-		 effort, for plain work you can describe exactly: it is faster and uses less of the user's \
-		 plan. What the user asks for goes before all of this.\n\nA member is \
-		 [NAME=]AGENT[:MODEL[:EFFORT]], for example:\n\n  tern team start --with \
-		 \"Web=claude:sonnet:medium,Images=codex\" --reviewer claude:opus:high \"the goal\"\n",
+	let _ = write!(
+		out,
+		"\nHow to choose:\n- As few members as the work needs: one builder and a reviewer for \
+		 something easy, more only where parts can go on side by side; at most {MAX_MEMBERS} beside \
+		 the lead.\n- Each part goes to an agent that is good at it. For looking things up, in the \
+		 project or on the web, take agy:gemini-helium if it is there: `low` for a fact, `high` for \
+		 a thorough look.\n- A strong model at high effort for design, hard bugs and review; a \
+		 small or fast one, or lower effort, for plain work you can describe exactly: it is done \
+		 sooner and uses less of the user's plan.\n- Leave out a model or effort you know nothing \
+		 of: the agent then takes its own.\n- What the user asks for goes before all of \
+		 this.\n\nPropose each one with AGENT[:MODEL[:EFFORT]], for example:\n\n  tern team member \
+		 Scout --part researcher --as agy:gemini-helium:low \"finds what others do, fast\"\n  tern \
+		 team member Reviewer --part reviewer --as claude:opus:high \"careful, and not the one who \
+		 builds\"\n",
 	);
 	out
-}
-
-/// The builders `with` and the `reviewer` an agent asks for, of `agents`;
-/// Tern picks those it leaves out.
-///
-/// # Errors
-/// An agent, model or thinking level that isn't there, or a name that can't
-/// be; the error lists what is, for the agent.
-pub fn crew(
-	agents: &[Agent],
-	with: &[String],
-	reviewer: Option<&str>,
-) -> Result<Vec<Seat>, String> {
-	if agents.is_empty() {
-		return Err(String::from("no agent is installed; the user adds one in Settings › Agents"));
-	}
-	let mut chosen = Vec::new();
-	for member in with {
-		let (name, command) = asked(agents, member)?;
-		chosen.push((name, Role::Builder, command));
-	}
-	if chosen.is_empty() {
-		chosen.push((None, Role::Builder, pick(agents, &MAKERS)));
-	}
-	let reviewer = match reviewer {
-		// One reviewer needs no name of its own.
-		Some(reviewer) => asked(agents, reviewer)?.1,
-		None => pick(agents, &THINKERS),
-	};
-	chosen.push((None, Role::Reviewer, reviewer));
-	seats(chosen)
 }
 
 /// The members `(name, role, command)` with a name each, one word as the
@@ -210,23 +214,17 @@ pub fn pick(agents: &[Agent], ids: &[&str]) -> String {
 		.clone()
 }
 
-/// The member `[NAME=]AGENT[:MODEL[:EFFORT]]` asks for: its name, if it has
-/// one, and what its block runs.
-fn asked(agents: &[Agent], member: &str) -> Result<(Option<String>, String), String> {
-	let (name, rest) = match member.split_once('=') {
-		Some((name, rest)) => (Some(name.trim()), rest),
-		None => (None, member),
-	};
-	if let Some(name) = name
-		&& (name.is_empty()
-			|| name.contains(|c: char| c.is_whitespace() || c.is_control() || "\"'`$\\:".contains(c))
-			|| TAKEN.iter().any(|taken| taken.eq_ignore_ascii_case(name)))
-	{
-		return Err(format!(
-			"a member can't be called \"{name}\"; use one word, not Lead or Reviewer"
-		));
+/// What a block runs for `AGENT[:MODEL[:EFFORT]]`, one of `agents`, and the
+/// same for the user to read (`Claude Code · Sonnet 5.6 · Medium`).
+///
+/// # Errors
+/// An agent, model or thinking level that isn't there; the error lists what
+/// is, for the agent that asked.
+pub fn choice(agents: &[Agent], pick: &str) -> Result<(String, String), String> {
+	if agents.is_empty() {
+		return Err(String::from("no agent is installed; the user adds one in Settings › Agents"));
 	}
-	let (agent, rest) = rest.split_once(':').unwrap_or((rest, ""));
+	let (agent, rest) = pick.split_once(':').unwrap_or((pick, ""));
 	let agent = agent.trim();
 	let agent = agents
 		.iter()
@@ -242,7 +240,7 @@ fn asked(agents: &[Agent], member: &str) -> Result<(Option<String>, String), Str
 		efforts.iter().any(known) || EFFORTS.iter().any(|e| e.eq_ignore_ascii_case(word))
 	};
 	let whole = models.iter().any(|m| m.id == rest);
-	let (model, effort) = match rest.rsplit_once(':') {
+	let (mut model, mut effort) = match rest.rsplit_once(':') {
 		Some((model, effort)) if !whole && (effort.is_empty() || is_effort(effort.trim())) => {
 			(model.trim(), effort.trim())
 		},
@@ -251,6 +249,24 @@ fn asked(agents: &[Agent], member: &str) -> Result<(Option<String>, String), Str
 		},
 		_ => (rest.trim(), ""),
 	};
+	let same =
+		|c: &Choice, word: &str| c.id.eq_ignore_ascii_case(word) || c.name.eq_ignore_ascii_case(word);
+	// Some lists name a model once for each level (`gemini-helium-low`), and
+	// others apart from them: either way of asking finds it.
+	let joined = format!("{model}-{effort}");
+	if !effort.is_empty() && !models.iter().any(|m| same(m, model)) {
+		if models.iter().any(|m| same(m, &joined)) {
+			(model, effort) = (&joined, "");
+		}
+	} else if effort.is_empty()
+		&& !model.is_empty()
+		&& !models.iter().any(|m| same(m, model))
+		&& let Some((base, level)) = model.rsplit_once('-')
+		&& efforts.iter().any(|e| same(e, level))
+		&& models.iter().any(|m| same(m, base))
+	{
+		(model, effort) = (base, level);
+	}
 	let model = choose(agent, "model", model, models)?;
 	let effort = choose(agent, "effort", effort, efforts)?;
 	let (model_flag, effort_flag) = if agent.id == "omp" {
@@ -258,16 +274,17 @@ fn asked(agents: &[Agent], member: &str) -> Result<(Option<String>, String), Str
 	} else {
 		("--model", "--effort")
 	};
-	let mut command = agent.command.clone();
+	let (mut command, mut runs) = (agent.command.clone(), agent.name.clone());
 	for (flag, value) in [(model_flag, model), (effort_flag, effort)] {
-		if let Some(value) = value {
-			let _ = write!(command, " {flag}={}", quote(&value));
+		if let Some(Choice { id, name }) = value {
+			let _ = write!(command, " {flag}={}", quote(&id));
+			let _ = write!(runs, " · {name}");
 		}
 	}
-	Ok((name.map(str::to_owned), command))
+	Ok((command, runs))
 }
 
-/// The id of the one of `choices` that `wanted` names: its id or name, else
+/// The one of `choices` that `wanted` names: its id or name, else
 /// the only one it is a part of. An agent that never said what it offers
 /// takes any word.
 fn choose(
@@ -275,24 +292,24 @@ fn choose(
 	what: &str,
 	wanted: &str,
 	choices: &[Choice],
-) -> Result<Option<String>, String> {
+) -> Result<Option<Choice>, String> {
 	if wanted.is_empty() {
 		return Ok(None);
 	}
 	if choices.is_empty() {
-		return Ok(Some(wanted.to_owned()));
+		return Ok(Some(Choice { id: wanted.to_owned(), name: wanted.to_owned() }));
 	}
 	let same =
 		|c: &&Choice| c.id.eq_ignore_ascii_case(wanted) || c.name.eq_ignore_ascii_case(wanted);
 	if let Some(choice) = choices.iter().find(same) {
-		return Ok(Some(choice.id.clone()));
+		return Ok(Some(choice.clone()));
 	}
 	let part = wanted.to_lowercase();
 	let mut near = choices
 		.iter()
 		.filter(|c| c.id.to_lowercase().contains(&part) || c.name.to_lowercase().contains(&part));
 	match (near.next(), near.next()) {
-		(Some(choice), None) => Ok(Some(choice.id.clone())),
+		(Some(choice), None) => Ok(Some(choice.clone())),
 		_ => Err(none_such(agent, what, wanted, choices)),
 	}
 }
@@ -332,75 +349,79 @@ mod tests {
 		]
 	}
 
-	/// The seats as `(name, command after "tern acp ")`.
-	fn seated(with: &[&str], reviewer: Option<&str>) -> Result<Vec<(String, String)>, String> {
-		let with: Vec<String> = with.iter().map(|&w| w.to_owned()).collect();
-		let seats = crew(&agents(), &with, reviewer)?;
-		assert_eq!(seats.last().map(|s| s.role), Some(Role::Reviewer));
-		Ok(seats
-			.into_iter()
-			.map(|s| (s.name, s.command.trim_start_matches("tern acp ").to_owned()))
-			.collect())
-	}
-
-	fn pairs(list: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
-		Ok(list
-			.iter()
-			.map(|&(name, command)| (name.to_owned(), command.to_owned()))
-			.collect())
+	/// What `pick` runs after `tern acp `, and what the user reads.
+	fn chosen(pick: &str) -> Result<(String, String), String> {
+		let (command, runs) = choice(&agents(), pick)?;
+		Ok((command.trim_start_matches("tern acp ").to_owned(), runs))
 	}
 
 	#[test]
-	fn an_agent_picks_its_crew_by_name_or_leaves_it_to_tern() {
-		assert_eq!(seated(&[], None), pairs(&[("Builder", "codex"), ("Reviewer", "claude")]));
-		assert_eq!(
-			seated(&["claude code", "CODEX"], Some("codex")),
-			pairs(&[("Builder1", "claude"), ("Builder2", "codex"), ("Reviewer", "codex")])
-		);
-		let error = seated(&["gemini"], None).expect_err("not installed");
-		assert!(error.contains("claude, codex, local"), "names what it can pick: {error}");
-	}
-
-	#[test]
-	fn a_member_gets_the_name_model_and_effort_the_lead_gave_it() {
-		assert_eq!(
-			seated(
-				&["Web=claude:sonnet:medium", "Images=codex", "claude::low"],
-				Some("claude:opus:high")
+	fn a_member_runs_the_agent_model_and_effort_the_lead_asked_for() {
+		for (pick, command, runs) in [
+			("claude code", "claude", "Claude Code"),
+			(
+				"claude:sonnet:medium",
+				"claude --model=sonnet --effort=medium",
+				"Claude Code · Sonnet 5.6 · medium",
 			),
-			pairs(&[
-				("Web", "claude --model=sonnet --effort=medium"),
-				("Images", "codex"),
-				("Builder", "claude --effort=low"),
-				("Reviewer", "claude --model='opus[1m]' --effort=high"),
-			])
+			(
+				"claude:opus:high",
+				"claude --model='opus[1m]' --effort=high",
+				"Claude Code · Opus 5.6 · high",
+			),
+			("claude::low", "claude --effort=low", "Claude Code · low"),
+			// An agent that never said what it has takes the lead's word, and an
+			// id may hold a colon.
+			("codex:gpt-5.6:xhigh", "codex --model=gpt-5.6 --effort=xhigh", "Codex · gpt-5.6 · xhigh"),
+			("local:qwen:8b", "local --model=qwen:8b", "Local · Qwen 8B"),
+		] {
+			assert_eq!(chosen(pick), Ok((command.to_owned(), runs.to_owned())), "{pick}");
+		}
+	}
+
+	#[test]
+	fn a_model_listed_with_its_level_or_apart_from_it_is_found_either_way() {
+		let apart =
+			agent("agy", "Antigravity", &[("gemini-helium", "Gemini Helium")], &["low", "high"]);
+		let joined = agent(
+			"agy",
+			"Antigravity",
+			&[("gemini-helium-low", "Gemini Helium (Low)"), ("gemini-helium-high", "Helium (High)")],
+			&[],
 		);
-		// An agent that never said what it has takes the lead's word, and an id
-		// may hold a colon.
-		assert_eq!(
-			seated(&["codex:gpt-5.6:xhigh", "local:qwen:8b"], None),
-			pairs(&[
-				("Builder1", "codex --model=gpt-5.6 --effort=xhigh"),
-				("Builder2", "local --model=qwen:8b"),
-				("Reviewer", "claude"),
-			])
-		);
+		for (agent, runs) in [
+			(apart, "tern acp agy --model=gemini-helium --effort=low"),
+			(joined, "tern acp agy --model=gemini-helium-low"),
+		] {
+			let agents = [agent];
+			for pick in ["agy:gemini-helium:low", "agy:gemini-helium-low"] {
+				assert_eq!(choice(&agents, pick).expect(pick).0, runs, "{pick}");
+			}
+		}
 	}
 
 	#[test]
 	fn a_wrong_choice_names_the_right_ones() {
-		for (member, says) in [
+		for (pick, says) in [
+			("gemini", "claude, codex, local"),
 			("claude:gpt-5.6", "claude has no model gpt-5.6; it has: opus[1m], sonnet, haiku"),
 			("claude:sonnet:huge", "claude has no effort huge; it has: low, medium, high"),
 			("local:qwen", "local has no model qwen; it has: qwen:8b, qwen:32b"),
-			("Lead=codex", "can't be called \"Lead\""),
-			("two words=codex", "can't be called \"two words\""),
 		] {
-			let error = seated(&[member], None).expect_err(member);
-			assert!(error.contains(says), "{member}: {error}");
+			let error = chosen(pick).expect_err(pick);
+			assert!(error.contains(says), "{pick}: {error}");
 		}
-		let error = seated(&["Web=codex", "web=claude"], None).expect_err("one name twice");
-		assert!(error.contains("called web"), "{error}");
+	}
+
+	#[test]
+	fn two_seats_never_share_a_name() {
+		let seat = |name: Option<&str>| {
+			(name.map(str::to_owned), Role::Builder, String::from("tern acp codex"))
+		};
+		let names = |seats: Vec<Seat>| seats.into_iter().map(|s| s.name).collect::<Vec<_>>();
+		let two = seats(vec![seat(None), seat(None)]).map(names);
+		assert_eq!(two, Ok(vec!["Builder1".to_owned(), "Builder2".to_owned()]));
+		assert!(seats(vec![seat(Some("Web")), seat(Some("web"))]).is_err());
 	}
 
 	#[test]

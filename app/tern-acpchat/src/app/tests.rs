@@ -1254,10 +1254,39 @@ fn a_saved_antigravity_model_lands_before_the_launch_prompt() {
 }
 
 #[test]
+fn a_launch_effort_waits_until_the_agent_has_the_launch_model() {
+	let config = |model: &str, level: &str| {
+		json!([
+			{"id": "model", "name": "Model", "category": "model", "type": "select",
+				"currentValue": model, "options": [
+					{"value": "gemini-4-neon", "name": "Gemini Neon"},
+					{"value": "gemini-helium", "name": "Gemini Helium"}]},
+			{"id": "thought_level", "name": "Thinking Level", "category": "thought_level",
+				"type": "select", "currentValue": level, "options": [
+					{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}])
+	};
+	let set = |p: &Pending| matches!(p, Pending::SetConfig { .. });
+	let mut chat = Chat::agy();
+	chat.app.launch.model = Some("gemini-helium".to_owned());
+	chat.app.launch.effort = Some("low".to_owned());
+	let options = serde_json::from_value(config("gemini-4-neon", "high")).expect("options");
+	let id = acp::SessionId::new("s1");
+	// The model the CLI has saved is not even asked for.
+	chat
+		.app
+		.adopt(&mut chat.ui, id, None, Some(options), Some("Gemini Neon"));
+	assert_eq!(chat.app.requests.ids(set).len(), 1, "one change at a time");
+	assert_eq!(chat.wire(1)[0]["params"]["value"], "gemini-helium");
+	chat.reply(set, Ok(json!({"configOptions": config("gemini-helium", "high")})));
+	let level = &chat.wire(2)[1]["params"];
+	assert_eq!((&level["configId"], &level["value"]), (&json!("thought_level"), &json!("low")));
+}
+
+#[test]
 fn only_antigravity_takes_a_model_name_for_the_id_it_spells() {
 	let mut agy = Chat::agy();
 	agy.app.session.legacy = legacy::Models::from_response(&agy_session());
-	agy.app.apply_model("Gemini 4 Neon (XHigh)");
+	agy.app.apply_model("Gemini 4 Neon (XHigh)", None);
 	assert_eq!(agy.wire(1)[0]["params"]["modelId"], "gemini-4-neon-xhigh");
 	// Grok lists `grok-4` as `Grok 4`: `grok/4` names neither.
 	let mut grok = Chat::agy();
@@ -1265,7 +1294,7 @@ fn only_antigravity_takes_a_model_name_for_the_id_it_spells() {
 	grok.app.session.legacy = legacy::Models::from_response(&json!({"sessionId": "s1", "models": {
 		"currentModelId": "grok-3", "availableModels": [
 			{"modelId": "grok-3", "name": "Grok 3"}, {"modelId": "grok-4", "name": "Grok 4"}]}}));
-	grok.app.apply_model("grok/4");
+	grok.app.apply_model("grok/4", None);
 	assert!(grok.app.requests.ids(|_| true).is_empty(), "no model change");
 	let warned = grok.app.transcript.items().iter().any(|item| {
 		matches!(&item.entry, Entry::Notice { tone: Tone::Warning, text, .. } if text.contains("grok/4"))

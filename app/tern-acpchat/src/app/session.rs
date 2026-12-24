@@ -694,22 +694,25 @@ impl App {
 				params: json!({}),
 			});
 		}
-		if let Some(saved) = default_model
-			&& let Some((model, effort)) =
-				saved_model(&self.transcript.session.config, self.session.legacy.as_ref(), saved)
-		{
-			// A launch override has precedence over the CLI's stored level.
-			let effort = effort.filter(|_| self.session.started || self.launch.effort.is_none());
-			self.switch_model(model, effort);
+		let first = !std::mem::replace(&mut self.session.started, true);
+		let model = self.launch.model.clone().filter(|_| first);
+		let effort = self.launch.effort.clone().filter(|_| first);
+		// One change at a time, each once the one before is answered: Antigravity
+		// works on two requests at once, and then one of them gets lost.
+		let picked = model.is_some_and(|model| self.apply_model(&model, effort.as_deref()));
+		if !picked {
+			let effort = effort.map(acp::SessionConfigValueId::new);
+			if let Some(saved) = default_model
+				&& let Some((model, level)) =
+					saved_model(&self.transcript.session.config, self.session.legacy.as_ref(), saved)
+			{
+				// A launch override has precedence over the CLI's stored level.
+				self.switch_model(model, effort.or(level));
+			} else if let Some(effort) = effort {
+				self.apply_effort(&effort.0);
+			}
 		}
-		if !self.session.started {
-			self.session.started = true;
-			if let Some(model) = self.launch.model.clone() {
-				self.apply_model(&model);
-			}
-			if let Some(effort) = self.launch.effort.clone() {
-				self.apply_effort(&effort);
-			}
+		if first {
 			if let Some(mode) = self.launch.mode.clone()
 				&& self.launch.alone.is_none()
 			{
@@ -791,14 +794,18 @@ impl App {
 
 	/// `--model`: the model option's value matching `model` by id, else by
 	/// name (case-insensitively), else the legacy model list's (for
-	/// Antigravity, also the one whose id the name spells).
-	pub(super) fn apply_model(&mut self, model: &str) {
+	/// Antigravity, also the one whose id the name spells); then thought level
+	/// `effort`, once the agent agreed to the model. Whether there is such a
+	/// model.
+	pub(super) fn apply_model(&mut self, model: &str, effort: Option<&str>) -> bool {
 		let config = &self.transcript.session.config;
 		let agy = self.launch.agent.id == "agy" && self.launch.agent.source == Source::BuiltIn;
-		match config_pick(config, &acp::SessionConfigOptionCategory::Model, model) {
-			Some((_, _, true)) => {},
+		let level = effort.map(acp::SessionConfigValueId::new);
+		let current = match config_pick(config, &acp::SessionConfigOptionCategory::Model, model) {
+			Some((_, _, true)) => true,
 			Some((id, value, false)) => {
-				self.set_config(id, acp::SessionConfigOptionValue::value_id(value));
+				self.change_config(id, acp::SessionConfigOptionValue::value_id(value), level);
+				false
 			},
 			// A model only the legacy list has: Antigravity lists each model's
 			// thinking levels there as models of their own.
@@ -807,8 +814,11 @@ impl App {
 					.or_else(|| if agy { spelled(m, model) } else { None })
 					.map(|hit| (hit.id.clone(), hit.id == m.current))
 			}) {
-				Some((_, true)) => {},
-				Some((id, false)) => self.set_legacy_model(id, None),
+				Some((_, true)) => true,
+				Some((id, false)) => {
+					self.set_legacy_model(id, level);
+					false
+				},
 				None => {
 					self.transcript.notice(
 						Tone::Warning,
@@ -818,9 +828,14 @@ impl App {
 							model = model
 						),
 					);
+					return false;
 				},
 			},
+		};
+		if let Some(effort) = effort.filter(|_| current) {
+			self.apply_effort(effort);
 		}
+		true
 	}
 
 	/// `--effort`: the thought-level option's value matching `effort` by id,

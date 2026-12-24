@@ -188,8 +188,9 @@ impl Sess {
 				let pane = resolve_spec(&app.session, agent)
 					.ok_or_else(|| CommandError::Failed(tr!("daemon.cli.team_outside").into_owned()))?;
 				match act {
-					Act::Start { goal, with, reviewer } => {
-						super::team::start_led(app, pane, goal, &with, reviewer.as_deref())
+					Act::Start { goal } => super::team::start_led(app, pane, goal),
+					Act::Member { name, part, pick, why } => {
+						super::team::propose(app, pane, name, part, pick, why)
 					},
 					act => app.session.team_act(pane, act),
 				}

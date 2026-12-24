@@ -146,25 +146,30 @@ from any block with a bare `tern team`.
 
 An agent can start a team too, and leads it: turn on **Team** in the **+** menu
 of an ACP chat's composer and it knows it may. The team's room opens beside its
-chat and the builders and the reviewer in a tab after it; without `--with` and
-`--reviewer` it picks them from the installed agents.
+chat, with the lead alone in it. It looks into the work first, then proposes the
+tasks together with who does them, up to six members beside itself. You approve
+both at once, and only then do their blocks open, in a tab after the lead's.
 
-The lead decides who does what. `tern team agents` tells it what each installed
-agent is good at (Codex and Antigravity make images, Claude doesn't) and which
-models and efforts it offers, as far as a chat with it was opened before. A
-member is `[NAME=]AGENT[:MODEL[:EFFORT]]`; a model may be a part of its name, as
-long as only one matches.
+`tern team agents` tells the lead what each installed agent is good at (Codex and
+Antigravity make images, Claude doesn't) and which models and efforts it offers;
+one that never had a chat is asked for them, which takes a few seconds. A member
+runs `AGENT[:MODEL[:EFFORT]]`; a model may be a part of its name, as long as only
+one matches. `--part` says what it is there for; the one that checks every task
+is `reviewer`, and a team has exactly one.
 
 ```text
 tern team agents                                       who can join, and what each is good at
-tern team start --with claude,codex "GOAL"             start a team and lead it
-tern team start --with "Web=claude:sonnet:medium,Images=codex" --reviewer claude:opus:high "GOAL"
+tern team start "GOAL"                                 start a team and lead it
 tern team                                              the members and tasks
-tern team add --to Builder --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
+tern team member Scout --part researcher --as agy:gemini-helium:low "WHY"   propose a member (lead)
+tern team member Reviewer --part reviewer --as claude:opus:high "WHY"
+tern team add --to Scout --files "src/a.rs,src/b/" "TEXT"   propose a task (lead)
 tern team ready                                        hand the plan to you (lead)
-tern team drop 1 "TEXT"                                take back a task you did not approve yet (lead)
+tern team drop 1 "TEXT" | tern team drop Scout "TEXT"  take back what you did not approve yet (lead)
+tern team take 1 --files "src/c.rs" "TEXT"             the task has to change this too (its builder)
 tern team done 1 "TEXT"                                finished, review it (builder)
 tern team pass 1 "TEXT" | tern team reject 1 "TEXT"    the review (reviewer)
+tern team committed 1 COMMIT                           which commit it went into (lead)
 tern team block 1 "TEXT"                               it needs you
 tern team resume                                       the paused team goes on, as you told it (lead)
 tern team resume 1 "TEXT"                              so does a stuck task, with what you said (lead)
@@ -176,13 +181,24 @@ tern team send Builder "TEXT"                          a message to a member
 tern team send User "TEXT"                             a message to you
 ```
 
+The agents work as in any other chat, with their own subagents and workflows. The
+lead may take a task itself (`--to Lead`), which is checked like the others. A
+builder that has to change a file the plan doesn't name says so with `tern team
+take`; if another task works on that file, the two settle it first, and it runs
+the command again with `--agreed`. When a builder runs `tern team add` or `tern
+team member`, the lead hears of it and decides what goes in the plan. In a git
+repository the lead commits each task once it passed the review, only what that
+task changed, and never pushes; your project's own rules come first.
+
 In the team's room the members sit at their desks along the top, each with what
 it does now and the model it runs; the one at work types, letters fly from one
 to the other, and a click goes to its block. Below are what they told each
 other, as a chat, and the tasks. What you write there goes to the lead, which
 answers in the same chat. Once the plan is ready, the room lists it by who does
-what, over the **Approve plan** button; click a task to read all of it and where
-its files are. Only that button starts the work, not a word to the lead. A task
+what, over the **Approve plan** button: each new member with what it is there for,
+the agent, model and effort it runs and why, and its tasks; click a task to read
+all of it and where its files are. Take out a member's last task and it doesn't
+join. Only that button starts the work, not a word to the lead. A task
 that is stuck says what it needs: type your answer in its row, and it goes on.
 
 Agents that write each other 120 messages without finishing a task have the lead
@@ -206,7 +222,7 @@ ready. A bare `tern team` in a block outside every team shows all that are at
 work.
 
 A TEXT of `-` is read from standard input. Nothing starts before you approve
-the plan, tasks the lead adds later included. Tasks that name the same file
+the plan, tasks and members the lead adds later included. Tasks that name the same file
 never run at once. An agent hears a message between its turns, with its
 sender's name and a note that it is not from you. A task sent back three
 times, one whose builder ends its turn twice without reporting, and one whose

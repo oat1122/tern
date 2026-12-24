@@ -765,13 +765,13 @@ impl Needs {
 		}
 		let team = s.team_of(key.pane()).map(|team| team.id);
 		let Some(team) = team
-			.and_then(|id| s.team_mut(id))
+			.and_then(|id| s.team(id))
 			.filter(|team| team.awaits_approval())
+			.map(|team| team.id)
 		else {
 			return false;
 		};
-		team.approve_plan();
-		s.keep_team();
+		s.approve_plan(team);
 		self.say(key, Outcome::Approved, now)
 	}
 

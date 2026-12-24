@@ -62,6 +62,7 @@ impl Session {
 			let command = team.members[at].command.clone();
 			self.seat(team, at, command);
 		}
+		self.lay_out_members(team);
 		// Last, so that a window whose only tab held it keeps a tab.
 		for room in away {
 			self.close_pane(room);
@@ -97,6 +98,22 @@ impl Session {
 			let goal: String = goal.chars().take(NAMED).collect();
 			let name = stencil_i18n::tr!("stage.team.tab", goal = goal);
 			self.tab_after(lead, pane, Some(name));
+		}
+	}
+
+	/// Lays the members of `team` out in two rows where five or six share a tab
+	/// that holds nothing else, so that each keeps a readable width; fewer stay
+	/// as they were placed.
+	pub(super) fn lay_out_members(&mut self, team: &Team) {
+		let others: Vec<u64> = team.there().skip(1).map(|(_, m)| m.pane).collect();
+		let tab = others.first().and_then(|&first| self.tab_of(first));
+		let Some(tab) = tab.filter(|_| others.len() > 4) else {
+			return;
+		};
+		let root = &mut self.tabs[tab].root;
+		let leaves = root.leaves();
+		if leaves.len() == others.len() && others.iter().all(|pane| leaves.contains(pane)) {
+			root.two_rows();
 		}
 	}
 

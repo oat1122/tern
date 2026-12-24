@@ -1114,3 +1114,214 @@ mod alone {
 		assert_eq!(team.needs_user(), Some(Need::Paused));
 	}
 }
+
+/// A member called `name` as a lead wants it.
+fn proposal(name: &str, part: &str) -> Proposal {
+	Proposal {
+		name:    name.into(),
+		part:    part.into(),
+		pick:    "agy:gemini-helium:low".into(),
+		command: "tern acp agy --model=gemini-helium --effort=low".into(),
+		runs:    "Antigravity · Gemini Helium · Low".into(),
+		why:     "fast".into(),
+	}
+}
+
+/// A team that is only its lead, which has heard the goal.
+fn led() -> Team {
+	let mut team = Team::led(LEAD, "ship it".into()).expect("a lead");
+	assert!(
+		team
+			.next_prompt(0)
+			.expect("the goal")
+			.contains("tern team member")
+	);
+	team
+}
+
+#[test]
+fn a_lead_that_starts_alone_has_its_members_and_tasks_approved_together() {
+	let mut team = led();
+	assert!(team.sound());
+	team
+		.propose(LEAD, proposal("Scout", "researcher"))
+		.expect("a member");
+	assert!(team.act(LEAD, Act::Ready).is_err(), "nothing to do yet");
+	add(&mut team, "scout", "notes.md");
+	let error = team.act(LEAD, Act::Ready).expect_err("nobody reviews");
+	assert!(error.contains("--part reviewer"), "{error}");
+	team
+		.propose(LEAD, proposal("Eye", "Reviewer"))
+		.expect("who reviews");
+	assert!(team.propose(LEAD, proposal("Second", "reviewer")).is_err(), "one reviews");
+	team
+		.propose(LEAD, proposal("Extra", "tester"))
+		.expect("a member");
+	let error = team
+		.act(LEAD, Act::Ready)
+		.expect_err("Extra has nothing to do");
+	assert!(error.contains("Extra"), "{error}");
+	add(&mut team, "Extra", "tests");
+	team.act(LEAD, Act::Ready).expect("a whole plan");
+
+	assert!(team.awaits_approval() && team.sound());
+	assert_eq!(team.there().count(), 1, "only the lead is there");
+	let send = Act::Send { to: "Scout".into(), text: "hi".into() };
+	assert!(team.act(LEAD, send).is_err(), "nobody hears it");
+	// The user takes a task out, and nobody is left to do it.
+	team.drop_task(2);
+	team.approve_plan();
+	let names: Vec<&str> = team.there().map(|(_, m)| m.name.as_str()).collect();
+	assert_eq!(names, ["Lead", "Scout", "Eye"]);
+	assert_eq!(states(&team), [TaskState::Working]);
+	assert!(!team.text(Some(LEAD)).contains("Extra"));
+
+	// One more later waits for the user again, and the work goes on.
+	team
+		.propose(LEAD, proposal("Extra", "tester"))
+		.expect("it is wanted after all");
+	add(&mut team, "Extra", "tests");
+	team.act(LEAD, Act::Ready).expect("more of the plan");
+	assert_eq!(states(&team), [TaskState::Working, TaskState::Proposed]);
+	team.approve_plan();
+	assert_eq!(team.there().count(), 4);
+	assert_eq!(states(&team), [TaskState::Working, TaskState::Working]);
+}
+
+#[test]
+fn a_member_can_be_changed_or_taken_back_until_the_user_approved_it() {
+	let mut team = led();
+	for name in ["Lead", "user", "two words", "7th", "a=b", ""] {
+		assert!(team.propose(LEAD, proposal(name, "builder")).is_err(), "{name}");
+	}
+	assert!(team.propose(LEAD, proposal("Reviewer", "builder")).is_err(), "it would mislead");
+	team
+		.propose(LEAD, proposal("Web", "builder"))
+		.expect("a member");
+	let other = Proposal { runs: "Codex".into(), ..proposal("web", "designer") };
+	team.propose(LEAD, other).expect("the same one, changed");
+	let web: Vec<_> = team
+		.proposed()
+		.map(|(_, m)| (m.part.as_str(), m.runs.as_str()))
+		.collect();
+	assert_eq!(web, [("designer", "Codex")]);
+	add(&mut team, "Web", "a");
+	assert!(team.propose(LEAD, proposal("Web", "reviewer")).is_err(), "it would check its own work");
+	team
+		.propose(LEAD, proposal("Reviewer", "reviewer"))
+		.expect("who reviews");
+	team.act(LEAD, Act::Ready).expect("a whole plan");
+	let dismiss = || Act::Dismiss { name: "Web".into(), note: "not needed".into() };
+	team.act(LEAD, dismiss()).expect("not approved yet");
+	assert!(team.tasks.is_empty() && !team.awaits_approval(), "its task goes with it");
+	assert_eq!(team.proposed().count(), 1);
+
+	team
+		.propose(LEAD, proposal("Web", "builder"))
+		.expect("again");
+	add(&mut team, "Web", "a");
+	team.act(LEAD, Act::Ready).expect("a whole plan");
+	team.approve_plan();
+	assert!(team.act(LEAD, dismiss()).is_err(), "the user approved it");
+	assert!(team.propose(LEAD, proposal("Web", "tester")).is_err());
+}
+
+#[test]
+fn what_a_builder_would_add_is_the_leads_to_decide() {
+	let mut team = running(&[("Ann", "a")]);
+	let more =
+		Act::Add { to: "Bob".into(), files: vec!["b".into()], text: "fix the menu".into() };
+	team.act(ANN, more).expect("it proposes");
+	team
+		.propose(ANN, proposal("Scout", "researcher"))
+		.expect("it proposes");
+	assert_eq!((team.tasks.len(), team.proposed().count()), (1, 0));
+	let heard: Vec<String> = std::iter::from_fn(|| team.next_prompt(0)).collect();
+	assert!(heard[0].contains("fix the menu") && heard[0].contains("from Ann"), "{heard:?}");
+	assert!(heard[1].contains("agy:gemini-helium:low"), "{heard:?}");
+	// It waits for no answer, so it still has to report on its own task.
+	team.next_prompt(1).expect("its task");
+	team.observe(1, false);
+	assert!(
+		team
+			.next_prompt(1)
+			.expect("a reminder")
+			.contains("still open")
+	);
+}
+
+#[test]
+fn a_builder_takes_another_file_unless_somebody_works_on_it() {
+	let mut team = running(&[("Ann", "src/a"), ("Bob", "src/b"), ("Bob", "src/c")]);
+	let take = |file: &str, agreed| {
+		let (files, note) = (vec![file.to_owned()], "the types moved".into());
+		Act::Take { task: 1, files, agreed, note }
+	};
+	assert!(team.act(BOB, take("src/d", false)).is_err(), "not Bob's task");
+	team
+		.act(ANN, take("src/c/x.rs", false))
+		.expect("nobody is on it yet");
+	assert_eq!(team.tasks[0].files, ["src/a", "src/c/x.rs"]);
+	let error = team
+		.act(ANN, take("src/b/y.rs", false))
+		.expect_err("Bob is on it");
+	assert!(error.contains("Bob") && error.contains("--agreed"), "{error}");
+	team
+		.act(ANN, take("src/b/y.rs", true))
+		.expect("they agreed");
+	// What it took holds back the tasks that name it.
+	done(&mut team, BOB, 2).expect("Bob's");
+	pass(&mut team, REVIEWER, 2).expect("in review");
+	assert_eq!(team.tasks[2].state, TaskState::Todo);
+}
+
+#[test]
+fn a_lead_does_a_task_of_its_own_that_another_agent_checks() {
+	let mut team = running(&[("Lead", "a"), ("Ann", "b")]);
+	assert_eq!(states(&team), [TaskState::Working, TaskState::Working]);
+	assert!(team.next_prompt(0).expect("its task").contains("task 1"));
+	done(&mut team, LEAD, 1).expect("the lead's");
+	assert!(pass(&mut team, LEAD, 1).is_err(), "no one passes their own work");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert!(team.letters.iter().all(|(from, to)| from != to), "nothing flies to itself");
+}
+
+#[test]
+fn the_lead_commits_what_passed_in_one_turn_and_the_last_with_its_summary() {
+	let mut team = running(&[("Ann", "a"), ("Bob", "b"), ("Ann", "c")]);
+	let head = |team: &mut Team| team.begun(|_| Some("0123456789".into()));
+	head(&mut team);
+	for (pane, task) in [(ANN, 1), (BOB, 2)] {
+		done(&mut team, pane, task).expect("theirs");
+		pass(&mut team, REVIEWER, task).expect("in review");
+	}
+	head(&mut team);
+	let word = team.next_prompt(0).expect("what to commit");
+	assert!(word.contains("Task 1:") && word.contains("Task 2:"), "{word}");
+	assert!(team.next_prompt(0).is_none(), "it is woken once for both");
+	let committed = |task, commit: &str| Act::Committed { task, commit: commit.into() };
+	team.act(LEAD, committed(1, "abc1234")).expect("a commit");
+	assert_eq!(team.tasks[0].commit.as_deref(), Some("abc1234"));
+	assert!(team.act(LEAD, committed(2, "done!")).is_err(), "no commit");
+	assert!(team.act(LEAD, committed(3, "abc1234")).is_err(), "it has not passed");
+	assert!(team.act(ANN, committed(2, "abc1234")).is_err(), "only the lead");
+
+	done(&mut team, ANN, 3).expect("Ann's");
+	pass(&mut team, REVIEWER, 3).expect("in review");
+	let last = team.next_prompt(0).expect("the end");
+	assert!(last.contains("Task 3:") && last.contains("Every task passed review"), "{last}");
+	team.taken(0);
+	assert_eq!(team.phase, Phase::Finished);
+	team
+		.act(LEAD, committed(3, "def5678"))
+		.expect("it commits as it sums up");
+}
+
+#[test]
+fn outside_a_repository_nobody_is_told_to_commit() {
+	let mut team = running(&[("Ann", "a"), ("Bob", "b")]);
+	team.begun(|_| None);
+	done(&mut team, ANN, 1).expect("Ann's");
+	pass(&mut team, REVIEWER, 1).expect("in review");
+	assert!(team.next_prompt(0).is_none());
+}

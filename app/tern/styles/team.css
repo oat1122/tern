@@ -854,6 +854,46 @@
 		flex: 0 0 100%;
 		font-weight: 600;
 	}
+	/* a member that comes with the plan: what it is there for, what it runs and
+	   why; its tasks follow without a line between */
+	.tn-team-mem {
+		flex: 0 0 100%;
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		> svg {
+			flex: none;
+			box-sizing: border-box;
+			width: 24px;
+			height: 24px;
+			padding: 2px;
+		}
+	}
+	.tn-team-mn {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 8px;
+		font-size: 14px;
+		line-height: 20px;
+		color: var(--t2);
+		.tn-team-by {
+			flex: none;
+			color: var(--t1);
+		}
+		> :empty {
+			display: none;
+		}
+	}
+	.tn-team-runs {
+		font-size: 12px;
+	}
+	.tn-team-mem .tn-team-why {
+		overflow-wrap: anywhere;
+	}
+	.tn-team-r + .tn-team-r.next {
+		padding-top: 0;
+		border-top: 0;
+	}
 	/* a task's number in a ring: turning at work, a check once done */
 	.tn-team-k {
 		position: relative;
@@ -1135,6 +1175,10 @@
 				display: grid;
 			}
 		}
+		/* six or seven desks side by side */
+		.tn-team-desks.many:not(.folded) .tn-team-bot {
+			font-size: 8px;
+		}
 		.tn-team-desks.folded {
 			padding-right: 48px;
 		}
@@ -1206,6 +1250,11 @@
 			display: flex;
 			flex-direction: column;
 			align-items: center;
+			span {
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
 		}
 	}
 }
@@ -1237,6 +1286,11 @@
 		.tn-team-side {
 			padding-left: 12px;
 		}
+	}
+}
+@container team (width < 640px) and (height >= 620px) {
+	:host .tn-team-desks.many:not(.folded) .tn-team-bot {
+		font-size: 5px;
 	}
 }
 @container team (width < 480px) and (height >= 620px) {

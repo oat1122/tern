@@ -1691,6 +1691,14 @@ th = "ทีม agent ของหน้าต่าง: สมาชิกแ�
 en = "the agents a team can take: what each is good at, its models and efforts"
 th = "AI ที่ชวนเข้าทีมได้: แต่ละตัวถนัดอะไร มีโมเดลและระดับความคิดอะไรบ้าง"
 
+[daemon.cli.team_start_summary]
+en = "start a team that this block's agent leads"
+th = "เริ่มทีมที่ agent ในบล็อกนี้เป็นหัวหน้า"
+
+[daemon.cli.team_committed_summary]
+en = "keep which commit a task went into"
+th = "จดว่างานอยู่ใน commit ไหน"
+
 [daemon.cli.team_ready_summary]
 en = "hand the proposed tasks to the user"
 th = "ส่งแผนงานให้ผู้ใช้อนุมัติ"
